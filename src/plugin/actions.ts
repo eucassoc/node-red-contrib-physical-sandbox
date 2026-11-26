@@ -28,6 +28,7 @@ export const PLAIN = {
   backgroundTooLarge: { ja: '背景のファイルが大きすぎます（50 MB まで）', en: 'The background file is too large (50 MB at most)' },
   notPicture: { ja: '背景には画像（PNG・JPEG・WebP）か動画（MP4・WebM・QuickTime）を選択してください', en: 'Choose an image (PNG, JPEG, WebP) or a video (MP4, WebM, QuickTime) for the background' },
   noBackground: { ja: '背景は選択されていません', en: 'No background is chosen' },
+  badGeoPlace: { ja: '緯度と経度を「42.65132, 143.18545」の形で指定してください', en: 'Give the latitude and longitude as "42.65132, 143.18545"' },
   badFloor: { ja: '床の角 4 つ（映像の上の位置と映像の大きさ）と、角 1→2・角 2→3 の長さ（m）を指定してください', en: 'Give the 4 corners of the floor (positions on the picture, and the size of the picture) and the lengths of edges 1→2 and 2→3 (m)' },
   reversed: { ja: '角の順番が逆です。角 1 から、同じ回り方でもう一度指定してください', en: 'The corners are in the wrong order. Start from corner 1 and give them again in the same direction' },
   newReversed: { ja: '床の角の順番が逆回りです。映像の上で、角 1 から時計回りにもう一度指定してください', en: 'The floor corners go the wrong way round. Click them again on the picture, clockwise from corner 1' },

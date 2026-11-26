@@ -5,8 +5,20 @@ This product is licensed under the Apache License, Version 2.0.
 
 This product bundles third-party code in the files it builds into dist/, for the pane in the Node-RED editor:
 
-- three.js r180 (MIT License, Copyright 2010-2025 three.js authors), to draw the robots and the site.
-  Its licence text is in THIRD_PARTY_LICENSES.
+- three.js r180 (MIT License, Copyright 2010-2025 three.js authors), to draw the robots and the site,
+  with its GLTFLoader and DRACOLoader.
+- 3d-tiles-renderer 0.4.28 (Apache License 2.0, Copyright California Institute of Technology), to draw
+  a public background's buildings (PLATEAU 3D Tiles).
+- @mapbox/vector-tile 1.3.1 and pbf 3.2.1 (BSD 3-Clause License, Copyright Mapbox), to read PLATEAU's
+  road tiles.
+- The Draco geometry decoder (Apache License 2.0, Copyright Google LLC), copied into dist/pane/draco/.
+
+  The licence texts of the MIT and BSD code are in THIRD_PARTY_LICENSES; the Apache License 2.0 is in LICENSE.
+
+A public background is drawn from open data fetched by the browser at run time, not bundled: the GSI Tiles
+(Geospatial Information Authority of Japan, under its content terms) and MLIT PLATEAU's 3D city models (the
+Public Data License 1.0, compatible with CC BY 4.0; copyright of each municipality). The pane shows their
+credit while the background is shown.
 
 The MCP server in the plugin uses the MCP TypeScript SDK (@modelcontextprotocol/sdk, MIT License) and zod
 (MIT License) as ordinary npm dependencies: they are installed beside this package with their own licences.

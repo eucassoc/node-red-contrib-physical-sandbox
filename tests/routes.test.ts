@@ -91,6 +91,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['GET', '/physical-sandbox/bundles/local/0/x/bundle.json', 'flows.read'],
       ['POST', '/physical-sandbox/scene/background', 'flows.write'],
       ['POST', '/physical-sandbox/scene/site', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/background-geo', 'flows.write'],
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
@@ -142,6 +143,43 @@ test('a background still or video is kept in the user directory, set on the scen
     assert.deepEqual(r.json.background, { kind: 'video', name: 'walk.mp4' });
     assert.deepEqual(readdirSync(dir), ['walk.mp4'], 'only the picture in use is kept');
     assert.equal(s.red.retained('ps-pane/scene').background.kind, 'video');
+  } finally { await s.close(); }
+});
+
+// 2026-11-26: a public background by latitude and longitude (PS.com geo-background.js)
+test('a public background is set by its place: the camera goes back to the orbit, the picture file is not touched', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'yard.png' } });
+    s.hub.setScene({ camera: { intr: { fx: 1 }, extr: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } } });
+    let r = await s.call('POST', '/physical-sandbox/scene/background-geo', { text: '42.65132, 143.18545' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.background, { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+    assert.deepEqual(s.hub.scene().background, { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+    assert.equal(s.hub.scene().camera, null, 'a camera solved on the picture does not look at the town');
+    assert.equal(s.red.retained('ps-pane/scene').background.kind, 'geo');
+    // nothing to send as a file
+    assert.equal((await fetch(`${s.base}/physical-sandbox/scene/background`)).status, 404);
+    // numbers given as numbers, and the way back to no background
+    r = await s.call('POST', '/physical-sandbox/scene/background-geo', { lat: 35.68, lon: 139.76 });
+    assert.deepEqual(r.json.background, { kind: 'geo', lat: 35.68, lon: 139.76, bearingDeg: 90 });
+    r = await s.call('POST', '/physical-sandbox/scene/background-geo', { off: true });
+    assert.equal(r.status, 200);
+    assert.equal(s.hub.scene().background, null);
+  } finally { await s.close(); }
+});
+
+test('a place that cannot be read is refused in both languages, and the background stays', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background-geo', { text: '42.65132, 143.18545' });
+    for (const body of [{ text: 'here' }, { text: '95, 10' }, { lat: '42', lon: 143 }, {}]) {
+      const r = await s.call('POST', '/physical-sandbox/scene/background-geo', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json.reason, 'bad-place');
+      assert.ok(r.json.message.ja && r.json.message.en);
+    }
+    assert.equal(s.hub.scene().background?.kind, 'geo');
   } finally { await s.close(); }
 });
 

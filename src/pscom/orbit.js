@@ -1,5 +1,5 @@
-// Copied from app/src/orbit.js of ps-com (commit 615120e).
-// Copied 2026-11-11, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/orbit.js of ps-com (commit 8f3ac76).
+// Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * An orbit camera's numbers: where it looks (`target`), which way round and how high (`azimuth`,
@@ -49,9 +49,33 @@ export function dragOrbit(orbit, dx, dy) {
 }
 
 /** The orbit zoomed by a factor on its distance (> 1 moves away), within the limits. */
-export function zoomOrbit(orbit, factor) {
+export function zoomOrbit(orbit, factor, limits = DISTANCE_LIMITS) {
   if (!(factor > 0)) return orbit;
-  return { ...orbit, distance: clamp(orbit.distance * factor, DISTANCE_LIMITS) };
+  return { ...orbit, distance: clamp(orbit.distance * factor, limits) };
+}
+
+/** The limits on a public background (geo-background.js): a town, not a tabletop. */
+export const WIDE_DISTANCE_LIMITS = Object.freeze({ min: 1, max: 600 });
+
+/** Metres of ground a pixel of panning covers, per metre of the eye's distance. */
+export const PAN_RATE = 0.0016;
+
+/**
+ * The orbit after the ground was grabbed and dragged `dx`, `dy` pixels (y down the screen): the
+ * point looked at slides the other way over the ground, more the farther off the eye is.
+ */
+export function panOrbit(orbit, dx, dy) {
+  const k = orbit.distance * PAN_RATE;
+  const sin = Math.sin(orbit.azimuth), cos = Math.cos(orbit.azimuth);
+  // the screen's right is (cos, 0, -sin); into the screen, along the ground, is (-sin, 0, -cos)
+  return {
+    ...orbit,
+    target: {
+      x: orbit.target.x - cos * dx * k - sin * dy * k,
+      y: orbit.target.y,
+      z: orbit.target.z + sin * dx * k - cos * dy * k,
+    },
+  };
 }
 
 /** The factor one wheel event zooms by: away from you (deltaY < 0) comes closer. */

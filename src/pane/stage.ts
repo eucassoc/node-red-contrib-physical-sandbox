@@ -19,7 +19,8 @@ import * as THREE from 'three';
 import * as defaultRobotBuild from '../pscom/robot-build.js';
 import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/camera-model.js';
 import { fitRect } from '../pscom/fit-rect.js';
-import { DISTANCE_LIMITS, defaultOrbit, dragOrbit, orbitEye, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 
 type Json = Record<string, any>;
@@ -30,12 +31,22 @@ type Xyz = [number, number, number];
 export interface PaneScene {
   site: string;
   siteFrameId?: string | null;
-  background?: { kind: 'still' | 'video'; name: string } | null;
+  background?: { kind: 'still' | 'video'; name: string } | GeoPlace | null;
   camera?: SolvedCamera | null;
   floor?: { corners: { x: number; y: number; z: number }[]; edgesM: [number, number] } | null;
   devices: Json[];
   names: Record<string, string>;
   streamNames?: Record<string, string>;
+}
+
+/** A public background's place (PS.com geo-frame.js anchor): the site's origin on the earth. */
+export interface GeoPlace { kind: 'geo'; lat: number; lon: number; bearingDeg: number }
+
+/** What the public background was drawn from (PS.com geo-lookup.js lookupBackground). */
+export interface GeoFound {
+  town: string | null;
+  credits: { id: string; href: string }[];
+  problem: null | 'no-town' | 'no-plateau' | 'lookup-failed';
 }
 
 export interface SolvedCamera {
@@ -57,6 +68,8 @@ export interface StageOptions {
   overlay?: any;
   /** Whether a drag on the stage may turn the orbit camera now (not while corners are clicked). */
   canOrbit?: () => boolean;
+  /** Where the Draco decoder's files are (a public background's buildings are Draco-compressed). */
+  dracoPath?: string;
 }
 
 export interface FrameOptions { states?: { topic: string; payload: Json }[]; maxSide?: number }
@@ -76,6 +89,12 @@ export interface PaneStage {
   setCamera(camera: SolvedCamera | null): void;
   /** The picture under the 3D (an <img> or <video>) and its own size in pixels, or none. */
   setBackground(media: any, size: { width: number; height: number } | null): void;
+  /**
+   * A public background round the site's origin (PS.com geo-background.js: PLATEAU and GSI, fetched
+   * by the browser straight from them), or none. Resolves with what it was drawn from, or null
+   * when another place came meanwhile.
+   */
+  setGeo(place: GeoPlace | null): Promise<GeoFound | null>;
   fit(): void;
   /** Size and place everything again (the canvas changed size). */
   layout(): void;
@@ -178,6 +197,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   let mediaSize: { width: number; height: number } | null = null;
   let rect = { x: 0, y: 0, w: 1, h: 1 };
   let orbit = defaultOrbit();
+  /** The public background shown, if any (geo-background.js). */
+  let geo: { place: GeoPlace; made: any } | null = null;
+  const limits = (): { min: number; max: number } => (geo ? WIDE_DISTANCE_LIMITS : DISTANCE_LIMITS);
 
   // ---- the scene ----
 
@@ -380,8 +402,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   /** PS.com video-view.js applyCamera: through the solved camera, else the orbit camera. */
   function applyCamera(): void {
-    camera.near = 0.05;
-    camera.far = 600;
+    camera.near = geo ? 0.2 : 0.05;
+    camera.far = geo ? 4000 : 600;
     if (solved) {
       const { intr, extr } = solved;
       const r = extr.R;
@@ -422,10 +444,43 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   function setBackground(next: any, size: { width: number; height: number } | null): void {
     media = next;
     mediaSize = next && size && size.width > 0 && size.height > 0 ? size : null;
-    // Over a picture: nothing but the 3D is drawn (no sky, no grid)
+    // Over a picture: nothing but the 3D is drawn (no sky, no grid). A public background has its own sky
+    if (!geo) scene.background = media ? null : new THREE.Color(COLOURS.sky);
+    grid.visible = !media && !geo;
+    layout();
+  }
+
+  function dropGeo(): void {
+    if (!geo) return;
+    geo.made.dispose();
+    geo = null;
     scene.background = media ? null : new THREE.Color(COLOURS.sky);
     grid.visible = !media;
+  }
+
+  async function setGeo(place: GeoPlace | null): Promise<GeoFound | null> {
+    const same = geo && place && geo.place.lat === place.lat && geo.place.lon === place.lon && geo.place.bearingDeg === place.bearingDeg;
+    if (same) return geo!.made.ready;
+    dropGeo();
+    if (!place) { layout(); return null; }
+    // The picture's camera does not look at a town: the orbit camera, from above the origin
+    solved = null;
+    scene.background = null;
+    const made = createGeoBackground({
+      renderer, camera, scene,
+      anchor: { lat: place.lat, lon: place.lon, bearingDeg: place.bearingDeg },
+      // Straight to the providers: never with Node-RED's token
+      fetchImpl: ((url: any, init?: any) => fetch(url, init)) as typeof fetch,
+      casters: () => [site],
+      dracoPath: opts.dracoPath ?? new URL('./draco/', import.meta.url).href,
+    });
+    geo = { place, made };
+    scene.add(made.group);
+    grid.visible = false;
+    orbit = { ...defaultOrbit(), distance: 60, elevation: 0.6 };
     layout();
+    const found = (await made.ready) as GeoFound;
+    return geo?.made === made ? found : null;
   }
 
   function fit(): void {
@@ -437,7 +492,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const fov = THREE.MathUtils.degToRad(50);
     const across = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * (rect.w / rect.h)));
     const distance = Math.max(1, (Math.max(sphere.radius, 0.4) / Math.sin(across / 2)) * 1.1);
-    const { min, max } = DISTANCE_LIMITS;
+    const { min, max } = limits();
     orbit = { ...orbit, target: { x: sphere.center.x, y: sphere.center.y, z: sphere.center.z }, distance: Math.min(max, Math.max(min, distance)) };
     applyCamera();
   }
@@ -543,22 +598,24 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   // ---- the orbit camera: dragged to turn, wheeled to zoom ----
 
-  let drag: { x: number; y: number } | null = null;
+  // On a public background, Shift held slides the ground instead (a town is wider than one look)
+  let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (event: any) => {
     if (solved || !canOrbit() || event.button > 0) return;
-    drag = { x: event.clientX, y: event.clientY };
+    drag = { x: event.clientX, y: event.clientY, pan: Boolean(geo) && Boolean(event.shiftKey) };
   };
   const onMove = (event: any) => {
     if (!drag) return;
-    orbit = dragOrbit(orbit, event.clientX - drag.x, event.clientY - drag.y);
-    drag = { x: event.clientX, y: event.clientY };
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    orbit = drag.pan ? panOrbit(orbit, dx, dy) : dragOrbit(orbit, dx, dy);
+    drag = { x: event.clientX, y: event.clientY, pan: drag.pan };
     applyCamera();
   };
   const onUp = () => { drag = null; };
   const onWheel = (event: any) => {
     if (solved) return;
     event.preventDefault?.();
-    orbit = zoomOrbit(orbit, wheelFactor(event.deltaY));
+    orbit = zoomOrbit(orbit, wheelFactor(event.deltaY), limits() as typeof DISTANCE_LIMITS);
     applyCamera();
   };
   const handlers: [string, (event: any) => void][] = [['pointerdown', onDown], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp], ['wheel', onWheel]];
@@ -567,7 +624,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   observer?.observe(canvas);
 
   setBackground(null, null);
-  renderer.setAnimationLoop((): void => { renderer.render(scene, camera); });
+  renderer.setAnimationLoop((): void => { geo?.made.update(); renderer.render(scene, camera); });
   void now; // not used yet (the option stays for the stages the tests make)
 
   return {
@@ -576,6 +633,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     clearStates,
     setCamera,
     setBackground,
+    setGeo,
     fit,
     layout,
     frame,
@@ -594,6 +652,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     camera,
     dispose() {
       renderer.setAnimationLoop(null);
+      dropGeo();
       for (const [type, fn] of handlers) canvas.removeEventListener?.(type, fn);
       observer?.disconnect();
       disposeObject(scene);

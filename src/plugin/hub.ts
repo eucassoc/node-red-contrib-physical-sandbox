@@ -28,7 +28,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 import { applyState, decode, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import {
-  asVersion3, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
+  asVersion3, backgroundOfAnchor, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
 } from '../core/stream.js';
 import { PsComClient, tokenFileIn, type LoginStatus } from '../core/pscom-client.js';
 import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type SentCopy } from '../core/unsent.js';
@@ -235,7 +235,8 @@ export function normalizeScene(raw: unknown, site: string): Scene {
     site: isTopicName(s.site) ? s.site : site,
     siteFrameId: typeof s.siteFrameId === 'string' && s.siteFrameId ? s.siteFrameId : null,
     background: isObject(bg) && (bg.kind === 'still' || bg.kind === 'video') && isFileName(bg.name)
-      ? { kind: bg.kind, name: bg.name } : null,
+      ? { kind: bg.kind, name: bg.name }
+      : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg) : null,
     camera: isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null,
     floor: isObject(floor) && Array.isArray(floor.corners) && floor.corners.length === 4 && floor.corners.every(isPoint)
       && Array.isArray(floor.edgesM) && floor.edgesM.length === 2 && floor.edgesM.every((e: unknown) => Number.isFinite(e) && (e as number) > 0)
@@ -310,7 +311,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     try { raw = JSON.parse(readFileSync(sceneFile, 'utf8')); } catch { /* none yet, or not readable */ }
     const restored = normalizeScene(raw, settings.site);
     // The picture is the person's file: when it is gone, so is the background
-    if (restored.background && !existsSync(join(dirs.backgrounds, restored.background.name))) restored.background = null;
+    // (a public background is no file: it stays)
+    const bg = restored.background;
+    if (bg && bg.kind !== 'geo' && !existsSync(join(dirs.backgrounds, bg.name))) restored.background = null;
     return restored;
   }
 
@@ -646,8 +649,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       // A record with no floor stands on the floor the pane has; one with its own brings it, and a
       // camera fitted to another floor no longer fits
       siteFrameId: from.siteFrameId ?? (from.floor ? null : scene.siteFrameId),
-      background: scene.background,
-      camera: from.floor && !sameFloor ? null : scene.camera,
+      // A record that says where it is brings its public background (and the orbit camera); any
+      // other keeps the background the pane has
+      background: from.background ?? scene.background,
+      camera: from.background || (from.floor && !sameFloor) ? null : scene.camera,
       floor: from.floor ?? scene.floor,
       devices: from.devices,
       names: from.names,

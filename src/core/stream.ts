@@ -15,6 +15,7 @@ import { applyState, isTopicName, newStore, parseTopic } from '../pscom/state.js
 import { SCHEMA_VERSION, upgradeProject } from '../pscom/record-upgrade.js';
 import { floorFromWorld, markersOfFrame, parseFloor } from '../pscom/floor-frame.js';
 import { toSite } from '../pscom/roundtrip.js';
+import { parseAnchor } from '../pscom/geo-frame.js';
 
 type Json = Record<string, any>;
 type Xyz = [number, number, number];
@@ -41,11 +42,31 @@ export interface Device {
 
 export interface Point3 { x: number; y: number; z: number }
 
+/** Where on the earth the site's origin is, and the bearing of its +x (clockwise from north). */
+export interface GeoBackground { kind: 'geo'; lat: number; lon: number; bearingDeg: number }
+
+/** A scene's public background as a record's `anchor` (PS.com record.js), or null. */
+export function anchorOfScene(scene: Pick<Scene, 'background'>): { lat: number; lon: number; bearingDeg: number } | null {
+  const bg = scene.background;
+  if (!bg || bg.kind !== 'geo') return null;
+  return parseAnchor(bg);
+}
+
+/** A record's `anchor` as a public background, or null. */
+export function backgroundOfAnchor(raw: unknown): GeoBackground | null {
+  const anchor = parseAnchor(raw);
+  return anchor ? { kind: 'geo', ...anchor } : null;
+}
+
 /** 「場」: what the pane shows a stream on. */
 export interface Scene {
   site: string;
   siteFrameId: string | null;
-  background: { kind: 'still' | 'video'; name: string } | null;
+  /**
+   * A picture of this computer (`still`, `video`), or a public background at a place (`geo`,
+   * PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26).
+   */
+  background: { kind: 'still' | 'video'; name: string } | GeoBackground | null;
   camera: { intr: unknown; extr: unknown } | null;
   /**
    * The floor's four corners in the site frame (y up, metres): corner 1 at the origin and 1→2
@@ -159,6 +180,7 @@ export function messagesToRecord(
     markers,
     ...(floor ? { floor } : {}),
     ...(scene.siteFrameId ? { siteFrameId: scene.siteFrameId } : {}),
+    ...(anchorOfScene(scene) ? { anchor: anchorOfScene(scene) } : {}),
     equipment: { site: { id: scene.site }, devices: structuredClone(scene.devices) },
     names: { ...scene.names },
     traces,
@@ -188,7 +210,7 @@ function moverFields(payload: Json): Fields {
  * The site is `opts.site`, else the record's `equipment.site.id`, else `local`. The names are the
  * record's (every device to itself when it has none, PS.com equipment-rules.js `defaultNames`); a
  * device with a trace but no outside name answers to its own id in `scene.streamNames`, so every
- * trace can be streamed without the record that is saved later gaining a name it did not have. A record carries no background or camera: those stay null.
+ * trace can be streamed without the record that is saved later gaining a name it did not have. A record carries no picture or camera; a record with an `anchor` brings its public background (2026-11-26).
  */
 export function recordToMessages(
   record: Json,
@@ -233,7 +255,7 @@ export function recordToMessages(
   const scene: Scene = {
     site,
     siteFrameId: typeof rec.siteFrameId === 'string' && rec.siteFrameId ? rec.siteFrameId : null,
-    background: null,
+    background: backgroundOfAnchor(rec.anchor),
     camera: null,
     floor: sceneFloor(rec.floor),
     devices,
@@ -310,6 +332,10 @@ export function mergeStreamInto(baseRecord: Json, scene: Scene, messages: Messag
     if (x === pose.xyz[0] && y === pose.xyz[1] && yaw === pose.rpy[2]) continue;
     held.pose = { ...pose, xyz: [x, y, pose.xyz[2]], rpy: [pose.rpy[0], pose.rpy[1], yaw] };
   }
+
+  // On a public background the record says where it is now; on a picture its own place is kept
+  const anchor = anchorOfScene(scene);
+  if (anchor) out.anchor = anchor;
 
   const { record: streamed } = messagesToRecord(scene, messages);
   if (!Array.isArray(out.traces)) out.traces = [];

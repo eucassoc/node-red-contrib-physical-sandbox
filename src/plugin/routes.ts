@@ -18,6 +18,7 @@
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import * as poseSolve from '../pscom/pose-solve.js';
+import { parseAnchor, parseLatLon } from '../pscom/geo-frame.js';
 import {
   contentTypeOf, fetchCatalogBundleFile, listMachines, resolveBundle, resolveListed, serveBundleFile,
 } from '../core/machines.js';
@@ -240,13 +241,30 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
 
   app.get(`${P}/scene/background`, read, handle((req, res) => {
     const bg = hub.scene().background;
-    const file = bg ? join(hub.dirs.backgrounds, bg.name) : null;
+    // A public background is drawn by the pane from its place: there is no file to send
+    const file = bg && bg.kind !== 'geo' ? join(hub.dirs.backgrounds, bg.name) : null;
     if (!file || !existsSync(file)) throw new Answer(404, WORDS.noBackground, 'no-background');
     const head = Buffer.alloc(16);
     const fd = openSync(file, 'r');
     try { readSync(fd, head, 0, 16, 0); } finally { closeSync(fd); }
     res.type(mediaKind(head)?.type ?? 'application/octet-stream');
     res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
+  }));
+
+  // A public background (PS.com geo-background.js, 2026-11-26): `{text: "lat, lon"}` or
+  // `{lat, lon}`, drawn by the pane round the site's origin with +x to the east; `{off: true}` takes
+  // it away. A camera solved on a picture does not look at a town: the orbit camera comes back.
+  app.post(`${P}/scene/background-geo`, write, jsonBody, handle((req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    if (body.off === true) {
+      if (hub.scene().background?.kind === 'geo') hub.setScene({ background: null });
+      res.json({ background: hub.scene().background });
+      return;
+    }
+    const place = typeof body.text === 'string' ? parseLatLon(body.text) : parseAnchor({ lat: body.lat, lon: body.lon });
+    if (!place) throw new Answer(400, WORDS.badGeoPlace, 'bad-place');
+    const scene = hub.setScene({ background: { kind: 'geo', lat: place.lat, lon: place.lon, bearingDeg: 90 }, camera: null });
+    res.json({ background: scene.background });
   }));
 
   // The site whose messages the scene takes: `{site}`, or the plugin's own with none (「現地をもとに戻す」)

@@ -14,7 +14,8 @@ the same text as its source. Three exceptions, all marked:
 
 | Here | PS.com (app/src/) |
 | --- | --- |
-| camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js, catalog-client.js, orbit.js | the same name |
+| camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js, catalog-client.js | the same name |
+| orbit.js, geo-frame.js, geo-lookup.js, geo-background.js (copied again or first on 2026-11-26, from commit `8f3ac76`) | the same name |
 | state.js | devices/state.js |
 | fit-rect.js | excerpt of video-rules.js |
 
@@ -26,5 +27,8 @@ this set were left out: `camera-model` (floor-pose.js), `record-upgrade` (the st
 registry.js, drive-geometry.js, placing-rules.js), `robot-build` (the `loadRobot` cases of robot.js).
 `state.test.js` uses a one-line stand-in for registry.js's `parseDevices`. `video-rules.test.js` is
 not copied; its `fitRect` cases are in `fit-rect.test.js`.
+
+`geo-background.js` imports `../vendor/tiles.js` and `../vendor/vector-tile.js`: they are in `src/vendor/`
+(see its README), the same files as PS.com's `app/vendor/`.
 
 When PS.com changes one of these files, copy it again by hand (header, seam) and update the commit.

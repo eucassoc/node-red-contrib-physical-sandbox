@@ -282,3 +282,29 @@ test('a bare product names a local machine and stays bare, new or saved over', (
   assert.deepEqual(merged.traces, [{ deviceId: 'a1', samples: [{ t: 0, position: [1, 0, 0] }] }]);
   assert.equal(v2.equipment.devices[0].product, 'mycam', 'the record given is not changed');
 });
+
+// 2026-11-26: a public background by latitude and longitude (PS.com geo-frame.js). A record made
+// on one says where its origin is (`anchor`), and opening such a record brings the background back.
+const GEO = { kind: 'geo' as const, lat: 42.65132, lon: 143.18545, bearingDeg: 90 };
+
+test('a record made on a public background carries its anchor, and one made on a picture does not', () => {
+  const { record } = messagesToRecord(emptyScene({ background: GEO }), []);
+  assert.deepEqual(record.anchor, { lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+  const { record: plain } = messagesToRecord(emptyScene({ background: { kind: 'still', name: 'yard.jpg' } }), []);
+  assert.equal('anchor' in plain, false);
+});
+
+test('a record with an anchor opens with its public background; a bad anchor is left out', () => {
+  const record = { ...appRecordWithItem(), anchor: { lat: 42.65132, lon: 143.18545, bearingDeg: 90 } };
+  assert.deepEqual(recordToMessages(record).scene.background, GEO);
+  assert.equal(recordToMessages({ ...record, anchor: { lat: 95, lon: 0 } }).scene.background, null);
+  assert.equal(recordToMessages(appRecordWithItem()).scene.background, null);
+});
+
+test('saving over a record on a public background writes the place it is on now', () => {
+  const merged = mergeStreamInto(appRecordWithItem(), emptyScene({ background: GEO }), []);
+  assert.deepEqual(merged.anchor, { lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+  // on a picture, a place the record had is kept as it was
+  const placed = { ...appRecordWithItem(), anchor: { lat: 35, lon: 139, bearingDeg: 90 } };
+  assert.deepEqual(mergeStreamInto(placed, emptyScene(), []).anchor, { lat: 35, lon: 139, bearingDeg: 90 });
+});

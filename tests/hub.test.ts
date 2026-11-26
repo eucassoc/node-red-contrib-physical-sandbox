@@ -146,6 +146,15 @@ test('the scene survives a restart: a new hub on the same user directory has it,
   assert.deepEqual(second.red.retained('ps-pane/scene'), first.hub.scene());
 });
 
+// 2026-11-26: a record that says where it is (PS.com's anchor) brings its public background
+test('opening a record with an anchor brings its public background and the orbit camera back', () => {
+  const { hub } = setup(tmp());
+  hub.setScene({ background: { kind: 'still', name: 'x.png' }, camera: { intr: { fx: 1 }, extr: { R: [] } } });
+  const scene = hub.open({ ...twoDeviceRecord, anchor: { lat: 42.65132, lon: 143.18545, bearingDeg: 90 } }, { file: 'placed', record: twoDeviceRecord });
+  assert.deepEqual(scene.background, { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+  assert.equal(scene.camera, null);
+});
+
 test('a background whose file is gone is not restored; one whose file is there is', () => {
   const userDir = tmp();
   const first = setup(userDir);
@@ -308,6 +317,14 @@ test('a scene\'s background name with a path separator or .. is not taken', () =
     assert.equal(normalizeScene({ background: { kind: 'still', name } }, 'local').background, null, name);
   }
   assert.deepEqual(normalizeScene({ background: { kind: 'still', name: 'site photo.png' } }, 'local').background, { kind: 'still', name: 'site photo.png' });
+});
+
+test('a public background is taken by its place, checked; anything else on it is dropped', () => {
+  assert.deepEqual(normalizeScene({ background: { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 450, name: 'x' } }, 'local').background,
+    { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 90 });
+  for (const bg of [{ kind: 'geo', lat: 95, lon: 0 }, { kind: 'geo', lat: '42', lon: 143 }, { kind: 'geo' }]) {
+    assert.equal(normalizeScene({ background: bg }, 'local').background, null, JSON.stringify(bg));
+  }
 });
 
 test('a message for another site than the scene\'s moves nothing: not sent, not counted, not kept, not in the snapshot', () => {

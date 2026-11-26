@@ -7,8 +7,8 @@ import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, li
 import { mountFloorUi } from './floor-ui.js';
 import { mountPlaceUi } from './place-ui.js';
 import { mountRecordsUi, type PaneStatus } from './records-ui.js';
-import { createPaneStage, type PaneScene } from './stage.js';
-import { labelOf, lang, say as word, setLang } from './words.js';
+import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
+import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
 
@@ -92,11 +92,41 @@ function dropBackground(): void {
   stage.setBackground(null, null);
 }
 
+// ---- a public background: the credit, always on the stage while it is shown ----
+
+const credit = byId<HTMLDivElement>('ps-credit');
+function drawCredit(found: GeoFound | null): void {
+  credit.hidden = !found;
+  if (!found) return;
+  const links = found.credits.map((c) => {
+    const link = labelOf(c.id === 'plateau' ? 'creditPlateau' : 'creditGsi', 'a') as HTMLAnchorElement;
+    Object.assign(link, { href: c.href, target: '_blank', rel: 'noopener noreferrer' });
+    return link;
+  });
+  credit.replaceChildren(labelOf('creditLead'), ...links.flatMap((link, i) => (i ? [' ／ ', link] : [link])), labelOf('creditTail'));
+}
+
+const PROBLEM_WORD: Record<string, WordKey> = { 'no-plateau': 'geoNoPlateau', 'no-town': 'geoNoTown', 'lookup-failed': 'geoLookupFailed' };
+
+async function showGeo(place: GeoPlace): Promise<void> {
+  dropBackground();
+  drawCredit({ town: null, credits: [{ id: 'gsi', href: 'https://maps.gsi.go.jp/development/ichiran.html' }], problem: null });
+  say(word('geoLoading'));
+  const found = await stage.setGeo(place);
+  if (!found) return;   // another place came meanwhile
+  drawCredit(found);
+  say(found.problem ? word(PROBLEM_WORD[found.problem] ?? 'geoLookupFailed') : word('geoShown', { town: found.town ?? '' }));
+}
+
 /** The scene's background, fetched again when it changed (or this pane just sent a new one). */
 async function showBackground(bg: PaneScene['background'], force = false): Promise<void> {
-  const key = bg ? `${bg.kind}:${bg.name}` : null;
+  const key = bg ? (bg.kind === 'geo' ? `geo:${bg.lat},${bg.lon},${bg.bearingDeg}` : `${bg.kind}:${bg.name}`) : null;
   if (key === backgroundKey && !force) return;
   backgroundKey = key;
+  if (bg?.kind === 'geo') { await showGeo(bg); return; }
+  // A picture, or nothing: the public background is taken down
+  void stage.setGeo(null);
+  drawCredit(null);
   if (!bg) { dropBackground(); return; }
   let blob: Blob;
   try {
@@ -147,8 +177,36 @@ chooseLabel.append(chooseInput);
 backgroundRow.append(chooseLabel);
 const backgroundHint = labelOf('backgroundHint', 'p');
 backgroundHint.className = 'ps-hint';
+const geoLabel = labelOf('geoLabel', 'label');
+const geoRow = document.createElement('div');
+geoRow.className = 'ps-row';
+const geoInput = document.createElement('input');
+geoInput.type = 'text';
+geoInput.name = 'place';
+geoInput.className = 'ps-geo-input';
+geoInput.placeholder = '42.65132, 143.18545';
+geoInput.autocomplete = 'off';
+(geoLabel as HTMLLabelElement).htmlFor = 'ps-geo-input';
+geoInput.id = 'ps-geo-input';
+const geoShowButton = buttonOf('geoShow');
+const geoOffButton = buttonOf('geoOff');
+geoRow.append(geoInput, geoShowButton, geoOffButton);
+const geoHint = labelOf('geoHint', 'p');
+geoHint.className = 'ps-hint';
 const floorRoot = document.createElement('div');
-backgroundSection.append(backgroundHeading, backgroundRow, backgroundHint, floorRoot);
+backgroundSection.append(backgroundHeading, backgroundRow, backgroundHint, geoLabel, geoRow, geoHint, floorRoot);
+
+async function sendPlace(body: Json): Promise<void> {
+  try {
+    const answer = await api.post('scene/background-geo', body);
+    await showBackground(answer.background ?? null, true);
+  } catch (e) {
+    say(e instanceof PaneError ? e.message : word('failed'));
+  }
+}
+geoShowButton.addEventListener('click', () => { void sendPlace({ text: geoInput.value }); });
+geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') void sendPlace({ text: geoInput.value }); });
+geoOffButton.addEventListener('click', () => { void sendPlace({ off: true }); });
 
 chooseInput.addEventListener('change', async () => {
   const file = chooseInput.files?.[0];
@@ -236,7 +294,8 @@ const handlers: PaneHandlers = {
       if (scene !== shown) return;
       place.setScene(shown, stage.missing());
       // A new set of devices on the empty stage: the orbit camera takes them all in
-      if (ids !== deviceIds && !shown.camera) stage.fit();
+      // (not on a public background: the town is the view there, and one robot in it is small)
+      if (ids !== deviceIds && !shown.camera && shown.background?.kind !== 'geo') stage.fit();
       deviceIds = ids;
     });
   },

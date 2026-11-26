@@ -47,6 +47,12 @@
     .ps-pick-menu[hidden] { display: none; }
     .ps-pick-menu .ps-button { white-space: nowrap; }
     #ps-overlay { overflow: visible; }
+    /* The credit of a public background: on the stage for as long as the background is */
+    #ps-credit { position: absolute; right: 6px; bottom: 4px; z-index: 2; max-width: 80%; padding: 2px 6px; border-radius: 4px;
+      background: rgba(255, 255, 255, 0.88); color: #222; font-size: 11px; line-height: 1.5; }
+    #ps-credit[hidden] { display: none; }
+    #ps-credit a { color: #114a8c; }
+    .ps-geo-input { flex: 1 1 12em; min-width: 0; }
     .ps-floor-corner { fill: var(--ps-corner); stroke: #fff; stroke-width: 1; vector-effect: non-scaling-stroke; }
     .ps-floor-edge { fill: none; stroke: var(--ps-corner); }
     .ps-floor-number { fill: #fff; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
@@ -101,6 +107,7 @@
   <div id="ps-stage">
     <canvas id="ps-canvas"></canvas>
     <svg id="ps-overlay" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+    <div id="ps-credit" hidden></div>
   </div>
   <div id="ps-side">
     <p id="ps-message" role="status"></p>

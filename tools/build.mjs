@@ -56,4 +56,10 @@ if (existsSync(join(src, 'pane', 'main.ts'))) {
     logLevel: 'warning',
   });
   await cp(join(src, 'pane', 'index.html'), join(dist, 'pane', 'index.html'));
+  // The Draco decoder a public background's buildings need (Apache-2.0, Google), as three ships it:
+  // served beside main.js as pane/static/draco/ (stage.ts finds it from main.js's own address)
+  await mkdir(join(dist, 'pane', 'draco'), { recursive: true });
+  for (const name of ['draco_decoder.js', 'draco_decoder.wasm', 'draco_wasm_wrapper.js']) {
+    await cp(join(root, 'node_modules', 'three', 'examples', 'jsm', 'libs', 'draco', 'gltf', name), join(dist, 'pane', 'draco', name));
+  }
 }

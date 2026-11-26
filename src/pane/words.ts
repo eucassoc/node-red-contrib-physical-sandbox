@@ -9,6 +9,20 @@ export const WORDS = {
   backgroundHint: { ja: '映像（画像か動画）を選択してください。このパソコンの中だけに置かれ、PS.com には送られません', en: 'Choose a still or a video. It stays on this computer and is never sent to PS.com' },
   backgroundSent: { ja: '背景を {name} にしました', en: 'The background is now {name}' },
   backgroundLost: { ja: '背景の映像を取得できませんでした', en: 'The background could not be fetched' },
+  // a public background by latitude and longitude (PS.com geo-background.js)
+  geoLabel: { ja: '緯度経度で背景を表示', en: 'Show a background by latitude and longitude' },
+  geoShow: { ja: '表示', en: 'Show' },
+  geoOff: { ja: '背景を外す', en: 'Remove the background' },
+  geoHint: { ja: '「42.65132, 143.18545」の形で入力してください。国土地理院と国土交通省 PLATEAU の公開データを、このブラウザが提供元から直接取得して表示します。PS.com に保存した記録には、この場所（緯度経度）が入ります', en: 'Enter it as "42.65132, 143.18545". This browser fetches the open data of GSI and MLIT PLATEAU straight from them. A recording saved to PS.com carries this place (its latitude and longitude)' },
+  geoLoading: { ja: '背景を読み込んでいます', en: 'Loading the background' },
+  geoShown: { ja: '{town}の背景を表示しました。ドラッグで回し、Shift を押しながらドラッグで地面を動かし、ホイールで近づきます', en: 'Showing {town}. Drag to turn, Shift-drag to slide the ground, wheel to come closer' },
+  geoNoPlateau: { ja: 'この場所には PLATEAU の建物や道路のデータがありません。航空写真の地面だけを表示しました', en: 'PLATEAU has no buildings or roads for this place. Only the aerial photo ground is shown' },
+  geoNoTown: { ja: 'この場所の市町村が分かりません。航空写真の地面だけを表示します（日本の外や海の上では表示されません）', en: 'The municipality of this place is not known. Only the aerial photo ground is shown (nothing outside Japan or at sea)' },
+  geoLookupFailed: { ja: '建物や道路のデータを取得できませんでした。航空写真の地面だけを表示します。時間をおいて、もう一度お試しください', en: 'The buildings and roads could not be fetched. Only the aerial photo ground is shown. Please try again later' },
+  creditLead: { ja: '出典: ', en: 'Source: ' },
+  creditGsi: { ja: '地理院タイル（国土地理院）', en: 'GSI Tiles (Geospatial Information Authority of Japan)' },
+  creditPlateau: { ja: '国土交通省 PLATEAU', en: 'MLIT PLATEAU' },
+  creditTail: { ja: ' を加工して作成', en: ', processed' },
 
   // the floor
   decideFloor: { ja: '床を決定', en: 'Decide the floor' },
