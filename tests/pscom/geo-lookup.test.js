@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseDatasets, lookupBackground, GSI_PHOTO, GSI_TILES_PAGE } from '../../src/pscom/geo-lookup.js';
+import { chooseDatasets, findAddress, lookupBackground, GSI_PHOTO, GSI_TILES_PAGE } from '../../src/pscom/geo-lookup.js';
 
 const item = (name, format, lod, texture, url) => ({ name, format, lod, texture, url });
 // As the PLATEAU catalogue answers for a ward of Tokyo and for Sarabetsu (2026-11-26)
@@ -19,9 +19,12 @@ const WARD = [
   { type: { code: 'veg' }, year: 2025, items: [item('LOD1', 'CESIUM3DTILES', 1, 'TEXTURE', 'https://x/veg/tileset.json')] },
 ];
 
-test('the finest textured buildings, the finest street furniture, the finest road polygons', () => {
+test('the finest buildings (plain over textured), the finest street furniture, the finest road polygons', () => {
+  // A ward's textured LOD2 tiles fill the tile cache (about 430 MB) with coarse tiles alone, so
+  // the finer ones never load (Chiyoda, 2026-11-26: 28 tiles, 498 MB). The plain set of the same
+  // LOD is 17 MB there, and its roofs are painted from the photo anyway.
   assert.deepEqual(chooseDatasets(WARD), {
-    buildings: 'https://x/bldg_lod2/tileset.json',
+    buildings: 'https://x/bldg_lod2_no_texture/tileset.json',
     furniture: 'https://x/frn_lod3/tileset.json',
     roads: 'https://x/tran_lod2/{z}/{x}/{y}.mvt',
     year: 2025,
@@ -36,6 +39,11 @@ test('what a town does not have is null, and only https addresses are taken', ()
   // buildings with no textured set: the plain one is better than none
   const plain = [{ type: { code: 'bldg' }, year: 2024, items: [item('LOD2（テクスチャなし）', 'CESIUM3DTILES', 2, 'NONE', 'https://x/plain/tileset.json')] }];
   assert.equal(chooseDatasets(plain).buildings, 'https://x/plain/tileset.json');
+  // a finer LOD still wins over plainness: Sarabetsu's LOD3 comes textured only, and is light
+  const village = [{ type: { code: 'bldg' }, year: 2023, items: [
+    item('LOD1', 'CESIUM3DTILES', 1, 'NONE', 'https://x/lod1/tileset.json'),
+    item('LOD3', 'CESIUM3DTILES', 3, 'TEXTURE', 'https://x/lod3/tileset.json')] }];
+  assert.equal(chooseDatasets(village).buildings, 'https://x/lod3/tileset.json');
 });
 
 function fakeFetch(answers) {
@@ -56,7 +64,7 @@ test('coordinates → the town → its datasets, with the credits to show', asyn
   ]);
   const found = await lookupBackground({ lat: 42.65132, lon: 143.18545 }, fetchImpl);
   assert.equal(found.town, '更別村');
-  assert.equal(found.buildings, 'https://x/bldg_lod2/tileset.json');
+  assert.equal(found.buildings, 'https://x/bldg_lod2_no_texture/tileset.json');
   assert.equal(found.photo, GSI_PHOTO);
   assert.deepEqual(found.credits.map((c) => c.id), ['gsi', 'plateau']);
   assert.equal(found.credits[0].href, GSI_TILES_PAGE);
@@ -92,4 +100,29 @@ test('a town code that is not five digits never reaches the catalogue', async ()
   const found = await lookupBackground({ lat: 43, lon: 143 }, odd.fetchImpl);
   assert.equal(found.problem, 'no-town');
   assert.equal(odd.calls.length, 1);
+});
+
+test('an address is turned into a place by GSI\'s address search; the first answer is taken', async () => {
+  const { fetchImpl, calls } = fakeFetch([
+    { at: 'https://msearch.gsi.go.jp/', body: [
+      { geometry: { coordinates: [143.187836, 42.650387], type: 'Point' }, type: 'Feature', properties: { title: '北海道河西郡更別村' } },
+      { geometry: { coordinates: [143.19, 42.64], type: 'Point' }, type: 'Feature', properties: { title: '更別' } }] },
+  ]);
+  assert.deepEqual(await findAddress('  北海道河西郡更別村 ', fetchImpl), { place: { lat: 42.650387, lon: 143.187836, title: '北海道河西郡更別村' }, problem: null });
+  assert.match(calls[0].url, /^https:\/\/msearch\.gsi\.go\.jp\/address-search\/AddressSearch\?q=/);
+  assert.equal(new URL(calls[0].url).searchParams.get('q'), '北海道河西郡更別村', 'trimmed, and sent encoded');
+});
+
+test('an address with no answer, a search that is down, and nothing typed', async () => {
+  const none = fakeFetch([{ at: 'https://msearch.gsi.go.jp/', body: [] }]);
+  assert.deepEqual(await findAddress('どこにもない町', none.fetchImpl), { place: null, problem: 'not-found' });
+  const odd = fakeFetch([{ at: 'https://msearch.gsi.go.jp/', body: [{ geometry: { coordinates: ['x', 200] } }] }]);
+  assert.deepEqual(await findAddress('変な答え', odd.fetchImpl), { place: null, problem: 'not-found' }, 'an answer that is not a place on the earth');
+  const down = fakeFetch([{ at: 'https://msearch.gsi.go.jp/', fail: true }]);
+  assert.deepEqual(await findAddress('更別村', down.fetchImpl), { place: null, problem: 'search-failed' });
+  const refused = fakeFetch([{ at: 'https://msearch.gsi.go.jp/', status: 503, body: null }]);
+  assert.deepEqual(await findAddress('更別村', refused.fetchImpl), { place: null, problem: 'search-failed' });
+  const blank = fakeFetch([]);
+  assert.deepEqual(await findAddress('   ', blank.fetchImpl), { place: null, problem: 'not-found' });
+  assert.equal(blank.calls.length, 0, 'nothing typed is not sent');
 });

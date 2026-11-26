@@ -32,11 +32,12 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
-- **Background by latitude and longitude.** Enter a place as `42.65132, 143.18545` and press "Show": the town
+- **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
+  press "Show" (an address is turned into a latitude and longitude by GSI's address search): the town
   round it is drawn from open data (the aerial photo of GSI, the Geospatial Information Authority of Japan, with
   the buildings, street furniture and roads of MLIT PLATEAU), in Japan. Drag to turn, Shift-drag to slide the
   ground, wheel to come closer. The source is shown on the stage while it is. A record saved on it carries the
-  place (`anchor`: latitude, longitude and bearing), and a record with one brings this background when it is
+  place (`anchor`: latitude, longitude and bearing; never the address), and a record with one brings this background when it is
   opened. "Remove the background" takes it away.
 - **Floor.** Click the four corners of a rectangle on the ground in the picture (1 to 4, going round), enter
   the lengths of edges 1→2 and 2→3 in metres, and press "Decide". The robots are placed on this floor
@@ -166,9 +167,10 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 - The background photo or video never leaves this computer, except while you turn on the pane's "Share frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com). Only the record (states and the scene's devices)
   goes to PS.com, and only when you save.
 - When Node-RED's `adminAuth` is on, the textures of robots are not loaded (the shapes are).
-- A background by latitude and longitude is fetched by this browser straight from GSI and PLATEAU (never through
-  Node-RED or PS.com): they see which place is looked at. PLATEAU's delivery is a trial without a promise of
-  service; when it cannot be reached only the aerial photo is shown. In big cities not every building may load yet.
+- A background by address or latitude and longitude is fetched by this browser straight from GSI and PLATEAU (never
+  through Node-RED or PS.com): they see which place is looked at, and GSI sees the address typed. GSI says its
+  address search is meant mainly for its own map and may change or stop without notice. PLATEAU's delivery is a trial without a promise of
+  service; when it cannot be reached only the aerial photo is shown.
 
 ## Development
 

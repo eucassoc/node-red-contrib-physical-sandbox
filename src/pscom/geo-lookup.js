@@ -1,4 +1,4 @@
-// Copied from app/src/geo-lookup.js of ps-com (commit 8f3ac76).
+// Copied from app/src/geo-lookup.js of ps-com (commit 3640bc2).
 // Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
@@ -32,15 +32,16 @@ const QUERY = 'query($code: AreaCode!) { area(code: $code) { name } datasets(inp
 
 const https = (url) => (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null);
 
-function finest(datasets, code, format, { preferTextured = false } = {}) {
+function finest(datasets, code, format, { preferPlain = false } = {}) {
   let best = null;
   for (const set of Array.isArray(datasets) ? datasets : []) {
     if (set?.type?.code !== code) continue;
     for (const it of Array.isArray(set.items) ? set.items : []) {
       const url = https(it?.url);
       if (!url || it.format !== format) continue;
-      const rank = (Number(it.lod) || 0) * 2 + (preferTextured && it.texture === 'TEXTURE' ? 1 : 0);
-      // a textured set of the same LOD wins; a finer LOD wins over texture
+      const rank = (Number(it.lod) || 0) * 2 + (preferPlain && it.texture !== 'TEXTURE' ? 1 : 0);
+      // a plain set of the same LOD wins (a city's textured tiles are too heavy to refine: the
+      // tile cache fills with the coarse ones); a finer LOD wins over plainness
       const better = !best || (Number(it.lod) || 0) > best.lod || ((Number(it.lod) || 0) === best.lod && rank > best.rank);
       if (better) best = { url, lod: Number(it.lod) || 0, rank, year: Number(set.year) || null };
     }
@@ -50,7 +51,7 @@ function finest(datasets, code, format, { preferTextured = false } = {}) {
 
 /** Out of a municipality's datasets: the buildings, the street furniture and the road polygons to draw. */
 export function chooseDatasets(datasets) {
-  const buildings = finest(datasets, 'bldg', 'CESIUM3DTILES', { preferTextured: true });
+  const buildings = finest(datasets, 'bldg', 'CESIUM3DTILES', { preferPlain: true });
   const furniture = finest(datasets, 'frn', 'CESIUM3DTILES');
   const roads = finest(datasets, 'tran', 'MVT');
   return {
@@ -59,6 +60,33 @@ export function chooseDatasets(datasets) {
     roads: roads?.url ?? null,
     year: buildings?.year ?? roads?.year ?? furniture?.year ?? null,
   };
+}
+
+/**
+ * An address (or a place name) → `{ place: { lat, lon, title }, problem: null }`, by GSI's address
+ * search, the one GSI's own map uses (CORS `*`, no key). The first answer is taken.
+ * GSI says (gsimaps issue 29, 2015) it is meant mainly for its own map, may not last and may change
+ * without notice; so, like PLATEAU, a failure only says so: problem 'not-found' or 'search-failed'.
+ * Only the typed words go; the place found is what a record keeps, never the address.
+ */
+const ADDRESS_SEARCH = 'https://msearch.gsi.go.jp/address-search/AddressSearch';
+export async function findAddress(text, fetchImpl = globalThis.fetch) {
+  const words = String(text ?? '').trim().slice(0, 100);
+  if (!words) return { place: null, problem: 'not-found' };
+  let answers;
+  try {
+    const answer = await fetchImpl(`${ADDRESS_SEARCH}?q=${encodeURIComponent(words)}`);
+    if (!answer.ok) return { place: null, problem: 'search-failed' };
+    answers = await answer.json();
+  } catch {
+    return { place: null, problem: 'search-failed' };
+  }
+  const first = Array.isArray(answers) ? answers[0] : null;
+  const [lon, lat] = Array.isArray(first?.geometry?.coordinates) ? first.geometry.coordinates : [];
+  const isPlace = typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  if (!isPlace) return { place: null, problem: 'not-found' };
+  const title = typeof first.properties?.title === 'string' ? first.properties.title.slice(0, 80) : words;
+  return { place: { lat, lon, title }, problem: null };
 }
 
 const GSI_CREDIT = Object.freeze({ id: 'gsi', href: GSI_TILES_PAGE });

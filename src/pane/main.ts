@@ -9,6 +9,8 @@ import { mountPlaceUi } from './place-ui.js';
 import { mountRecordsUi, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
+import { findAddress } from '../pscom/geo-lookup.js';
+import { parseLatLon } from '../pscom/geo-frame.js';
 
 type Json = Record<string, any>;
 
@@ -184,7 +186,7 @@ const geoInput = document.createElement('input');
 geoInput.type = 'text';
 geoInput.name = 'place';
 geoInput.className = 'ps-geo-input';
-geoInput.placeholder = '42.65132, 143.18545';
+geoInput.placeholder = '北海道河西郡更別村 / 42.65132, 143.18545';
 geoInput.autocomplete = 'off';
 (geoLabel as HTMLLabelElement).htmlFor = 'ps-geo-input';
 geoInput.id = 'ps-geo-input';
@@ -204,8 +206,20 @@ async function sendPlace(body: Json): Promise<void> {
     say(e instanceof PaneError ? e.message : word('failed'));
   }
 }
-geoShowButton.addEventListener('click', () => { void sendPlace({ text: geoInput.value }); });
-geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') void sendPlace({ text: geoInput.value }); });
+/**
+ * What was typed: numbers go to the hub as they are (it reads them); anything else is an address,
+ * looked up here in the browser by GSI's address search, and only the place found goes to the hub.
+ */
+async function sendTyped(): Promise<void> {
+  const typed = geoInput.value;
+  if (parseLatLon(typed) || !typed.trim()) { await sendPlace({ text: typed }); return; }
+  say(word('geoSearching'));
+  const { place, problem } = await findAddress(typed, globalThis.fetch.bind(globalThis));   // plain fetch: never the editor token
+  if (!place) { say(word(problem === 'search-failed' ? 'geoSearchFailed' : 'geoNotFound')); return; }
+  await sendPlace({ lat: place.lat, lon: place.lon });
+}
+geoShowButton.addEventListener('click', () => { void sendTyped(); });
+geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') void sendTyped(); });
 geoOffButton.addEventListener('click', () => { void sendPlace({ off: true }); });
 
 chooseInput.addEventListener('change', async () => {
