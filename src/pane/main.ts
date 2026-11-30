@@ -3,7 +3,7 @@
  * robots, playback, saving, PS.com). The same page runs in the editor's sidebar (an iframe the
  * editor forwards the hub's messages to) and in a window of its own (which hears `/comms` itself).
  */
-import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenOf, type PaneHandlers } from './comms-client.js';
+import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
 import { mountFloorUi } from './floor-ui.js';
 import { mountPlaceUi } from './place-ui.js';
 import { mountRecordsUi, type PaneStatus } from './records-ui.js';
@@ -28,7 +28,8 @@ document.documentElement.lang = lang();
  * editor keeps it (same origin); in the sidebar the editor hands it over first (see the end). It
  * goes only in `Authorization` headers and in `/comms`' `{auth}`, never in an address.
  */
-let token: string | null = inEditor ? null : tokenOf(storage(), adminRoot);
+// A kept token is checked before anything is sent with it (tokenInUse, at the end): until then, none
+let token: string | null = null;
 const api = createApi({ base: adminRoot, token: () => token });
 const authHeaders = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
@@ -335,8 +336,13 @@ if (inEditor) {
     if (!listed) { listed = true; void place.refresh(); }
   });
 } else {
-  connectComms({ url: commsUrlOf(location, adminRoot), token, handlers });
-  void place.refresh();
+  // In a window of its own: the editor's kept token, only when this Node-RED knows a user for it
+  // (a stale one sent to a Node-RED without adminAuth stops Node-RED)
+  void tokenInUse(tokenOf(storage(), adminRoot), adminRoot, globalThis.fetch.bind(globalThis)).then((checked) => {
+    token = checked;
+    connectComms({ url: commsUrlOf(location, adminRoot), token, handlers });
+    void place.refresh();
+  });
 }
 
 // For checking the page by hand and for the agent (part 2): the stage as it is

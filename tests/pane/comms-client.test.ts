@@ -1,7 +1,7 @@
 // How the pane hears the hub and talks to it (src/pane/comms-client.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, dispatch, listenToEditor, PaneError, PANE_FRAMES_BAD, PANE_FRAMES_FAILED, PANE_FRAMES_HIDDEN, PANE_FRAMES_OFF, PANE_FRAMES_TOO_LARGE, tokenOf, type PaneHandlers } from '../../src/pane/comms-client.js';
+import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, dispatch, listenToEditor, PaneError, PANE_FRAMES_BAD, PANE_FRAMES_FAILED, PANE_FRAMES_HIDDEN, PANE_FRAMES_OFF, PANE_FRAMES_TOO_LARGE, tokenInUse, tokenOf, type PaneHandlers } from '../../src/pane/comms-client.js';
 import { FRAME_MAX_BYTES, FRAME_MAX_SIDE, FRAMES_MAX, FRAMES_TOTAL_BYTES, frameBudget } from '../../src/core/frames.js';
 
 function recorder() {
@@ -331,4 +331,29 @@ test('a pane that is not shown (another sidebar tab, a background browser tab) r
     { id: 'k', ok: false, error: PANE_FRAMES_HIDDEN },
   ]);
   assert.match(PANE_FRAMES_HIDDEN, /^PS のタブを表示してください \/ Show the PS tab in the sidebar$/);
+});
+
+// A token kept from a time this address had adminAuth must not be sent to a Node-RED without it:
+// its /comms throws on any {auth} (editor-api tokens.js is never initialised) and Node-RED exits
+// (seen 2026-11-30). The editor drops such a token after asking `settings`; the pane asks the same.
+test('a kept token is used only when this Node-RED knows a user for it', async () => {
+  const asked: { url: string; auth: unknown }[] = [];
+  const answering = (status: number, body: unknown) => async (url: string, init?: any) => {
+    asked.push({ url, auth: init?.headers?.Authorization });
+    return { ok: status < 400, status, json: async () => body };
+  };
+  // adminAuth on, the token good: settings names the user
+  assert.equal(await tokenInUse('T', '/admin/', answering(200, { user: { username: 'ada', permissions: '*' } })), 'T');
+  assert.deepEqual(asked[0], { url: '/admin/settings', auth: 'Bearer T' });
+  // no adminAuth: settings has no user, so the token is stale
+  assert.equal(await tokenInUse('T', '/', answering(200, { httpNodeRoot: '/' })), null);
+  // adminAuth with an anonymous default user: the token is not that of a user
+  assert.equal(await tokenInUse('T', '/', answering(200, { user: { anonymous: true, permissions: 'read' } })), null);
+  // refused, or nothing answers: not sent
+  assert.equal(await tokenInUse('T', '/', answering(401, {})), null);
+  assert.equal(await tokenInUse('T', '/', async () => { throw new Error('down'); }), null);
+  // no token: nothing is asked
+  const before = asked.length;
+  assert.equal(await tokenInUse(null, '/', answering(200, {})), null);
+  assert.equal(asked.length, before);
 });

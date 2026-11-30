@@ -69,6 +69,28 @@ export function tokenOf(storage: { getItem(key: string): string | null } | null 
   }
 }
 
+/**
+ * The kept token, when this Node-RED knows a user for it, else null. The editor's storage can hold a
+ * token from a time this address had adminAuth; a Node-RED without adminAuth throws on any `{auth}`
+ * sent to `/comms` and exits (its token store is never initialised). The editor asks `settings`
+ * with the token and drops it when no user comes back; this asks the same, and sends nothing when
+ * it is refused or nothing answers.
+ */
+export async function tokenInUse(
+  token: string | null, adminRoot: string,
+  fetchImpl: (url: string, init?: any) => Promise<{ ok: boolean; json: () => Promise<any> }>,
+): Promise<string | null> {
+  if (!token) return null;
+  try {
+    const answer = await fetchImpl(`${adminRoot}settings`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, cache: 'no-store' });
+    if (!answer.ok) return null;
+    const user = (await answer.json())?.user;
+    return user && typeof user === 'object' && user.anonymous !== true ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The `/comms` WebSocket address under the admin root. */
 export function commsUrlOf(location: { protocol: string; host: string }, adminRoot: string): string {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${adminRoot}comms`;
