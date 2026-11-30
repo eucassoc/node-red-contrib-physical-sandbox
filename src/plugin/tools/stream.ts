@@ -1,5 +1,7 @@
 /**
- * The scene, stream and record tools: the agent places robots on the scene (`ps_scene_*`), plays a
+ * The scene, stream and record tools: the agent places robots on the scene (`ps_scene_*`), shows a
+ * public background by an address or a place (`ps_scene_background`; an address is searched from
+ * here, by GSI's address search), plays a
  * stream of state messages in the pane (`ps_stream_play`, `ps_stream_stop`), turns messages into a
  * record for a `ps play` node's inline source (`ps_record_inline`), opens a PS.com record
  * (`ps_record_open`) and saves the stream (`ps_record_save`).
@@ -12,7 +14,9 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { messagesToRecord } from '../../core/stream.js';
-import { Answer, type Actions } from '../actions.js';
+import { findAddress } from '../../pscom/geo-lookup.js';
+import { parseAnchor, parseLatLon } from '../../pscom/geo-frame.js';
+import { Answer, WORDS, type Actions } from '../actions.js';
 import type { Hub } from '../hub.js';
 
 // What the agent is told, to pass on to the person, who may read either language
@@ -39,7 +43,12 @@ const ENGLISH: Record<string, string> = {
   'not-own': 'only a PS.com record of the signed-in account, open in the pane, can be saved over (mode over)',
   taken: 'a record of that name exists already: choose another name',
   busy: 'a save is under way: try again when it has finished',
+  'bad-geo-place': 'give place (an address in Japan, or "latitude, longitude"), lat and lon, or off: true',
+  'geo-not-found': 'GSI\'s address search found no place: try from the municipality, or give the latitude and longitude',
+  'geo-search-failed': 'GSI\'s address search could not be reached: give the latitude and longitude instead',
 };
+
+type FetchLike = (url: string, init?: any) => Promise<any>;
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
 const failed = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
@@ -56,7 +65,7 @@ const MESSAGES = z.array(z.unknown()).describe(
   + '{at, position: [x, y, z], yaw} for where it is (site frame, metres and radians), {at, type: "item", parent, xyz} for a box.',
 );
 
-export function registerStreamTools(server: McpServer, hub: Hub, actions: Actions): void {
+export function registerStreamTools(server: McpServer, hub: Hub, actions: Actions, fetchImpl: FetchLike = globalThis.fetch.bind(globalThis)): void {
   server.registerTool('ps_scene_get', {
     description: 'The scene the pane shows: its site (the <site> of every topic), siteFrameId, floor, camera, background, the placed devices '
       + '(id, product, parent, pose: xyz in metres and rpy in radians, site frame, z up) and names (outside name in a topic -> device id).',
@@ -82,6 +91,44 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
     inputSchema: z.object({ id: z.string().min(1).describe('The device id.') }),
   }, async (args) => {
     try { return text(actions.remove(args)); } catch (e) { return tell(e); }
+  });
+
+  server.registerTool('ps_scene_background', {
+    description: 'Show a public background in the pane, as its 「住所や緯度経度で背景を表示」 does: the town round a place in Japan, drawn by the pane '
+      + 'from GSI\'s aerial photo and MLIT PLATEAU\'s buildings, street furniture and roads (the pane shows their credit). The site\'s origin is at '
+      + 'the place, +x to the east and +y to the north (bearingDeg 90). place is an address or a place name (searched by GSI\'s address search, '
+      + 'from this Node-RED: the words go to GSI, and the first answer is taken; found says what was found) or "latitude, longitude" (not searched); '
+      + 'or give lat and lon. off: true takes a public background away (the person\'s own photo or video stays). A record saved while it is shown '
+      + 'keeps the place as its anchor (latitude, longitude, bearing; never the address), and opening that record brings the background back. '
+      + 'The robots and the camera stay; the person can turn the view in the pane. A town PLATEAU has not made shows the photo ground only.',
+    inputSchema: z.object({
+      place: z.string().max(100).optional().describe('An address or place name in Japan, or "latitude, longitude".'),
+      lat: z.number().optional().describe('Latitude in degrees (with lon, instead of place).'),
+      lon: z.number().optional().describe('Longitude in degrees (with lat, instead of place).'),
+      off: z.boolean().optional().describe('true: take the public background away.'),
+    }),
+  }, async ({ place, lat, lon, off }) => {
+    try {
+      if (off === true) {
+        if (hub.scene().background?.kind === 'geo') hub.setScene({ background: null });
+        return text({ background: hub.scene().background });
+      }
+      let at = typeof place === 'string' ? parseLatLon(place) : parseAnchor({ lat, lon });
+      let found: string | undefined;
+      if (!at && typeof place === 'string' && place.trim()) {
+        const answer = await findAddress(place, fetchImpl as typeof fetch);
+        if (!answer.place) {
+          throw answer.problem === 'search-failed'
+            ? new Answer(502, WORDS.geoSearchFailed, 'geo-search-failed')
+            : new Answer(404, WORDS.geoNotFound, 'geo-not-found');
+        }
+        at = { lat: answer.place.lat, lon: answer.place.lon };
+        found = answer.place.title;
+      }
+      if (!at) throw new Answer(400, WORDS.badGeoPlace, 'bad-geo-place');
+      const scene = hub.setScene({ background: { kind: 'geo', lat: at.lat, lon: at.lon, bearingDeg: 90 }, camera: null });
+      return text({ background: scene.background, ...(found ? { found } : {}) });
+    } catch (e) { return tell(e); }
   });
 
   server.registerTool('ps_stream_play', {

@@ -54,6 +54,8 @@ export interface McpContext {
   machines: MachineAccess;
   /** What the pane's routes do to the scene, the stream and the records. */
   actions: Actions;
+  /** Where an address is searched from (GSI); the global fetch when not given. */
+  fetchImpl?: (url: string, init?: any) => Promise<any>;
 }
 
 const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
@@ -84,7 +86,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
 
   registerFlowTools(server, link);
   registerMachineTools(server, hub, ctx.machines);
-  registerStreamTools(server, hub, ctx.actions);
+  registerStreamTools(server, hub, ctx.actions, ctx.fetchImpl);
   registerFrameTools(server, hub, link);
 }
 
@@ -118,7 +120,7 @@ export function mountMcp(
   /** A server with every tool: one per request, as a stateless transport needs (a server holds one transport). */
   const newServer = (): McpServer => {
     const server = new McpServer({ name: 'physical-sandbox', version });
-    registerTools(server, { hub, link: opts.link, machines, actions });
+    registerTools(server, { hub, link: opts.link, machines, actions, fetchImpl: opts.fetchImpl });
     return server;
   };
 

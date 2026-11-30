@@ -91,7 +91,7 @@ const wave = (ids = ['so101-1', 'so101-2']) => Array.from({ length: 31 }, (_, k)
   payload: { at: k * 33, joints: { shoulder_pan: angle(k, i), elbow_flex: angle(k, i + 1) } },
 }))).flat();
 
-const STREAM_TOOLS = ['ps_scene_get', 'ps_scene_place', 'ps_scene_remove', 'ps_stream_play', 'ps_stream_stop', 'ps_stream_clear', 'ps_record_open', 'ps_record_save', 'ps_record_inline'];
+const STREAM_TOOLS = ['ps_scene_get', 'ps_scene_place', 'ps_scene_remove', 'ps_scene_background', 'ps_stream_play', 'ps_stream_stop', 'ps_stream_clear', 'ps_record_open', 'ps_record_save', 'ps_record_inline'];
 
 /** The record a save kept on this machine (signed out) under `name`. */
 const keptCopy = (hub: { dirs: { unsent: string } }, name: string): any => JSON.parse(readFileSync(join(hub.dirs.unsent, `${name}.record.json`), 'utf8'));
@@ -607,5 +607,54 @@ test('「記録を空にする」 pressed while a save is under way waits for it
     s.clock.advance(100);
     assert.equal(json(await call(s.client, 'ps_record_save', { mode: 'over' })).version, '2');
     assert.deepEqual(s.fake.record('ada', 'held', '2').traces, [{ deviceId: 'so101-2', samples: [{ t: 0, joints: { shoulder_pan: 0.2 } }] }]);
+  } finally { await s.close(); }
+});
+
+test('ps_scene_background: a place by latitude and longitude, or by an address (GSI\'s search, from Node-RED), becomes the pane\'s public background', async () => {
+  const asked: string[] = [];
+  const fetchImpl = async (url: string) => {
+    asked.push(url);
+    const q = new URL(url).searchParams.get('q');
+    const body = q === '東京駅' ? [{ geometry: { coordinates: [139.766103, 35.681391] }, properties: { title: '東京都千代田区丸の内一丁目' } }] : [];
+    if (q === '止まっている') throw new Error('down');
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const s = await small({ fetchImpl });
+  try {
+    const { tools } = await s.client.listTools();
+    const described = tools.find((t) => t.name === 'ps_scene_background')?.description ?? '';
+    assert.match(described, /GSI/, 'says where an address goes');
+    assert.match(described, /anchor/, 'says a save keeps the place');
+
+    // numbers go nowhere: the place is taken as it is, +x to the east
+    const byNumbers = json(await call(s.client, 'ps_scene_background', { place: '35.6812, 139.7659' }));
+    assert.deepEqual(byNumbers.background, { kind: 'geo', lat: 35.6812, lon: 139.7659, bearingDeg: 90 });
+    assert.equal(asked.length, 0, 'latitude and longitude are not searched');
+    assert.deepEqual(s.hub.scene().background, byNumbers.background);
+    assert.equal(s.hub.scene().camera, null, 'the orbit camera');
+
+    // words are an address
+    const byAddress = json(await call(s.client, 'ps_scene_background', { place: ' 東京駅 ' }));
+    assert.deepEqual(byAddress.background, { kind: 'geo', lat: 35.681391, lon: 139.766103, bearingDeg: 90 });
+    assert.equal(byAddress.found, '東京都千代田区丸の内一丁目');
+    assert.match(asked[0], /^https:\/\/msearch\.gsi\.go\.jp\/address-search\/AddressSearch\?q=/);
+
+    // not found, or the search down: refused, and the background stays
+    assert.match(refusal(await call(s.client, 'ps_scene_background', { place: 'どこにもない町' })), new RegExp(`^${WORDS.geoNotFound} / .*latitude`));
+    assert.match(refusal(await call(s.client, 'ps_scene_background', { place: '止まっている' })), new RegExp(`^${WORDS.geoSearchFailed} / `));
+    assert.deepEqual(s.hub.scene().background, byAddress.background);
+
+    // off takes the public background away
+    assert.equal(json(await call(s.client, 'ps_scene_background', { off: true })).background, null);
+    assert.equal(s.hub.scene().background, null);
+    assert.match(refusal(await call(s.client, 'ps_scene_background', {})), new RegExp(`^${WORDS.badGeoPlace} / `));
+  } finally { await s.close(); }
+});
+
+test('ps_scene_background off leaves the person\'s own photo alone', async () => {
+  const s = await small();
+  try {
+    s.hub.setScene({ background: { kind: 'still', name: 'yard.jpg' } });
+    assert.deepEqual(json(await call(s.client, 'ps_scene_background', { off: true })).background, { kind: 'still', name: 'yard.jpg' });
   } finally { await s.close(); }
 });

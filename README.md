@@ -146,6 +146,7 @@ Limits of "this computer only":
 - **Look at the setup.** The status of the pane (sign-in, scene, editors and panes open, the pictures switch) and the robots available, with their joints and chains.
 - **Work out poses.** Inverse kinematics for a chain of a robot (position only in this version): the joint angles that put a hand at a point, or the closest ones when it is out of reach.
 - **Set the scene and play motion.** Place or remove robots, play state messages in the pane (a new attempt replaces the last one; loops can be stopped), and turn messages into a record for a `ps play` node.
+- **Choose a public background.** Show the town round an address or a latitude and longitude in Japan, as the pane's "Background by address or latitude and longitude" does (`ps_scene_background`), or take it away. An address the agent gives is searched by GSI's address search from Node-RED (see below).
 - **Open and save records.** Open a PS.com record, and save the stream as a new record or as the next version of the open one (same rules as the pane).
 - **Work on flows.** Read the flows in the open editor and propose a flow (see "No deploying" below). Reading the flows (`ps_flows_read`) sends them to the agent, and through it to its AI provider: function nodes' code, broker addresses and the values of environment variables that are not secret (credentials are never included).
 - **Look at the pane.** Only while the switch below is on.
@@ -171,6 +172,9 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
   through Node-RED or PS.com): they see which place is looked at, and GSI sees the address typed. GSI says its
   address search is meant mainly for its own map and may change or stop without notice. PLATEAU's delivery is a trial without a promise of
   service; when it cannot be reached only the aerial photo is shown.
+- When an agent chooses the background by an address (`ps_scene_background`), Node-RED sends the address to GSI's
+  address search (the pane's own search goes from the browser). A latitude and longitude is not searched. The
+  drawing is still fetched by the browser.
 
 ## Development
 

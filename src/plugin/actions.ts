@@ -29,6 +29,8 @@ export const PLAIN = {
   notPicture: { ja: '背景には画像（PNG・JPEG・WebP）か動画（MP4・WebM・QuickTime）を選択してください', en: 'Choose an image (PNG, JPEG, WebP) or a video (MP4, WebM, QuickTime) for the background' },
   noBackground: { ja: '背景は選択されていません', en: 'No background is chosen' },
   badGeoPlace: { ja: '緯度と経度を「42.65132, 143.18545」の形で指定してください', en: 'Give the latitude and longitude as "42.65132, 143.18545"' },
+  geoNotFound: { ja: 'この住所は見つかりませんでした。市町村名から入力するか、緯度と経度を入力してください', en: 'The address was not found. Try starting from the municipality, or enter the latitude and longitude' },
+  geoSearchFailed: { ja: '住所を検索できませんでした。時間をおいてもう一度お試しいただくか、緯度と経度を入力してください', en: 'The address could not be searched. Please try again later, or enter the latitude and longitude' },
   badFloor: { ja: '床の角 4 つ（映像の上の位置と映像の大きさ）と、角 1→2・角 2→3 の長さ（m）を指定してください', en: 'Give the 4 corners of the floor (positions on the picture, and the size of the picture) and the lengths of edges 1→2 and 2→3 (m)' },
   reversed: { ja: '角の順番が逆です。角 1 から、同じ回り方でもう一度指定してください', en: 'The corners are in the wrong order. Start from corner 1 and give them again in the same direction' },
   newReversed: { ja: '床の角の順番が逆回りです。映像の上で、角 1 から時計回りにもう一度指定してください', en: 'The floor corners go the wrong way round. Click them again on the picture, clockwise from corner 1' },
