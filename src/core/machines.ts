@@ -10,7 +10,7 @@
  * - `fetchCatalogBundleFile`: the catalog side of the bundle route (private robots need the token).
  * - `serveBundleFile`: the path guard behind `GET /physical-sandbox/bundles/:source/*`. It names a
  *   file on disk only when it is bundle.json or a mesh/texture (`.bin`, `.png`, `.jpg`, `.jpeg`,
- *   `.webp`) that bundle.json lists under assets/, and only when the real path (symlinks resolved)
+ *   `.webp`) that bundle.json names (under any folder of its own), and only when the real path (symlinks resolved)
  *   stays inside that bundle's folder.
  */
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -227,7 +227,7 @@ export const contentTypeOf = (file: string): string => {
 /**
  * The catalog side of the bundle route: `ref` is `<handle>/<name>/<version>` (the route's path
  * before the file), `relPath` the file. Same allowlist as `serveBundleFile` (bundle.json and the
- * `assets/` files it names, lexically checked). The files are fetched from PS.com with the bearer
+ * mesh and picture files it names, lexically checked). The files are fetched from PS.com with the bearer
  * token when there is one, so private robots load. Null for anything refused or missing.
  */
 export async function fetchCatalogBundleFile(ref: string, relPath: string, opts: CatalogFileOptions): Promise<{ bytes: Buffer; contentType: string } | null> {
@@ -316,9 +316,14 @@ const real = (p: string): string | null => { try { return realpathSync(p); } cat
  */
 const ASSET_EXTENSION = /\.(bin|png|jpe?g|webp)$/i;
 
-/** A path as bundle.json may name it: `assets/...` of an ASSET_EXTENSION, relative, no `.`/`..`/empty/backslash/NUL part. */
+/**
+ * A path as bundle.json may name it: a file of an ASSET_EXTENSION, relative, no `.`/`..`/empty/backslash/NUL
+ * part. The folder is whatever the bundle uses: psbx writes `assets/`, the public catalog's first
+ * machines have `meshes/`, `robots/...` and `dae/` (12 of its 14, 2026-11-30). What is served is
+ * decided by "bundle.json names it" (`namedFiles`), not by the folder's name.
+ */
 function assetPath(rel: unknown): string | null {
-  if (typeof rel !== 'string' || !rel.startsWith('assets/') || !ASSET_EXTENSION.test(rel)) return null;
+  if (typeof rel !== 'string' || !ASSET_EXTENSION.test(rel)) return null;
   const parts = rel.split('/');
   if (parts.some((p) => p === '' || p === '.' || p === '..' || p.includes('\\') || p.includes('\0'))) return null;
   return rel;
@@ -342,7 +347,7 @@ function namedFiles(bundle: any): Set<string> {
 /**
  * The absolute path of a file the route may serve, or null. `source` is `cache` (relPath
  * `<handle>/<name>/<version>/<file>`) or `local` (`<folder index>/<name or @>/<file>`; `@` is the
- * configured folder itself). Only `bundle.json` and the `assets/` files it names are served, and
+ * configured folder itself). Only `bundle.json` and the mesh and picture files it names are served, and
  * only when their real paths stay inside the bundle's own folder, which itself must be inside the
  * configured root. Anything else (`..`, absolute paths, backslashes, symlinks out) gives null.
  */

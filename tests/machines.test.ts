@@ -279,7 +279,7 @@ test('serveBundleFile refuses .., absolute paths, backslashes and NUL', () => {
   assert.equal(serveBundleFile('cache', '../../x/y/z', roots), null);
 });
 
-test('a bundle.json that names a path outside assets/ or with .. is not honoured', () => {
+test('a bundle.json that names a path with .., an absolute path or a file that is no mesh or picture is not honoured', () => {
   const outer = tmp();
   const localDir = join(outer, 'robots');
   mkdirSync(join(localDir, 'evil'), { recursive: true });
@@ -342,4 +342,48 @@ test('only meshes (.bin) and pictures (.png, .jpg, .jpeg, .webp) under assets/ a
   const got = await fetchCatalogBundleFile('ada/arm/1', 'assets/t.webp', { catalogBase: BASE, fetchImpl: catalogFetch as any });
   assert.equal(got?.contentType, 'image/webp');
   assert.equal(await fetchCatalogBundleFile('ada/arm/1', 'assets/p.html', { catalogBase: BASE, fetchImpl: catalogFetch as any }), null);
+});
+
+// The public catalog's machines name their meshes under other folders than assets/ (2026-11-30:
+// only so101 and openarm use assets/; delivery, scout and eight more use meshes/, ur5 and panda
+// robots/..., go2 dae/). A folder name is no guard: the guard is "bundle.json names it".
+const OLD_LAYOUTS = ['meshes/WheelMain.bin', 'robots/ur_description/meshes/ur5/visual/base.bin', 'dae/base.bin', 'meshes/DeliveryRobot_Diffuse.png'];
+const oldBundle = (id: string) => JSON.stringify({
+  id, links: { base: { visuals: OLD_LAYOUTS.filter((f) => f.endsWith('.bin')).map((mesh) => ({ mesh, texture: 'meshes/DeliveryRobot_Diffuse.png' })) } }, joints: [],
+});
+
+test('a catalog machine whose meshes are under meshes/, robots/ or dae/ is served, and only the files its bundle.json names', async () => {
+  const files: Record<string, string> = { 'physical-sandbox/delivery/1/bundle.json': oldBundle('delivery'), 'physical-sandbox/delivery/1/meshes/unnamed.bin': 'x', 'physical-sandbox/delivery/1/LICENSE': 'x' };
+  for (const f of OLD_LAYOUTS) files[`physical-sandbox/delivery/1/${f}`] = `bytes of ${f}`;
+  const fetchImpl = async (url: string) => {
+    const path = new URL(url).pathname.replace('/api/catalog/', '');
+    if (path === 'physical-sandbox/delivery/1/manifest') return { ok: true, status: 200, json: async () => ({ bundle: 'bundle.json' }) };
+    const m = /^(.*)\/files\/(.*)$/.exec(path);
+    const body = m ? files[`${m[1]}/${decodeURIComponent(m[2])}`] : undefined;
+    if (body === undefined) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => JSON.parse(body), arrayBuffer: async () => new TextEncoder().encode(body).buffer };
+  };
+  const file = { catalogBase: BASE, fetchImpl };
+  for (const f of OLD_LAYOUTS) assert.equal((await fetchCatalogBundleFile('physical-sandbox/delivery/1', f, file))?.bytes.toString(), `bytes of ${f}`, f);
+  for (const p of ['meshes/unnamed.bin', 'LICENSE', 'meshes/../bundle.json', 'meshes/../LICENSE', '/meshes/WheelMain.bin']) {
+    assert.equal(await fetchCatalogBundleFile('physical-sandbox/delivery/1', p, file), null, p);
+  }
+});
+
+test('serveBundleFile serves meshes under meshes/, robots/ or dae/ from the psbx cache and a local folder, and nothing the bundle does not name', () => {
+  const localDir = tmp(); const cacheRoot = tmp();
+  for (const dir of [join(localDir, 'cart'), join(cacheRoot, 'catalog', 'physical-sandbox', 'delivery', '1')]) {
+    for (const f of [...OLD_LAYOUTS, 'meshes/unnamed.bin']) {
+      mkdirSync(join(dir, f, '..'), { recursive: true });
+      writeFileSync(join(dir, f), 'x');
+    }
+    writeFileSync(join(dir, 'bundle.json'), oldBundle('delivery'));
+    writeFileSync(join(dir, 'notes.txt'), 'x');
+  }
+  const roots = { cacheRoot, localDirs: [localDir] };
+  for (const f of OLD_LAYOUTS) {
+    assert.ok(serveBundleFile('local', `0/cart/${f}`, roots), `local ${f}`);
+    assert.ok(serveBundleFile('cache', `physical-sandbox/delivery/1/${f}`, roots), `cache ${f}`);
+  }
+  for (const p of ['0/cart/meshes/unnamed.bin', '0/cart/notes.txt', '0/cart/meshes/../notes.txt']) assert.equal(serveBundleFile('local', p, roots), null, p);
 });
