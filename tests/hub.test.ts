@@ -808,6 +808,131 @@ test('the agent\'s states of a stopped robot are still kept, so a save has the w
   hub.close();
 });
 
+// ---- playing again: the first state puts a robot at its start (2026-12-01 final review) ----
+
+/** a at x −3 and b at x 3 on stopRobot; the swap: a goes to 3 by y = +3 and b to −3 by y = −3, never meeting. */
+async function swapRobots() {
+  const s = setup();
+  s.hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [3, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  s.hub.setCollisionMode('stopRobot');
+  const events: any[] = [];
+  s.hub.onEvent((e) => events.push(e));
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    const x = r1(-3 + i * 0.1);
+    const y = 3 * Math.sin((Math.PI * i) / 60);
+    // b first at each time: whichever comes first, its start is where the other one ended
+    messages.push({ topic: 'ps/local/b/state', payload: { at: i * 100, position: [-x, -y, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [x, y, 0], yaw: 0 }, at: i * 100 });
+  }
+  return { ...s, events, messages, record: messagesToRecord(s.hub.scene(), messages).record };
+}
+const lastPosition = (published: { topic: string; data: any }[], name: string) =>
+  states(published).filter((m) => m.topic === `ps/local/${name}/state`).at(-1)?.payload.position.map((v: number) => r1(v) + 0);
+
+test('playing a record again does not stop the robots at its start, where the others ended', async () => {
+  const { red, hub, clock, events, record } = await swapRobots();
+  hub.play(record);
+  clock.advance(7000);
+  assert.deepEqual(lastPosition(red.published, 'a'), [3, 0, 0]);
+  hub.play(record);
+  clock.advance(7000);
+  assert.deepEqual(events, [], 'no hit at the start of the second play');
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.deepEqual(lastPosition(red.published, 'a'), [3, 0, 0]);
+  assert.deepEqual(lastPosition(red.published, 'b'), [-3, 0, 0]);
+  hub.close();
+});
+
+test('a looped play\'s next round does not stop the robots at its start', async () => {
+  const { red, hub, clock, events, record } = await swapRobots();
+  hub.play(record, { loop: true });
+  clock.advance(6100);
+  assert.deepEqual(events, [], 'no hit at the start of round 2');
+  assert.deepEqual(hub.status().collision.stopped, []);
+  clock.advance(5800); // round 2 at 5.9 s: near the end, nothing held on the way
+  assert.deepEqual(events, []);
+  assert.deepEqual(lastPosition(red.published, 'a').map((v: number) => Math.round(v)), [3, 0, 0]);
+  hub.stop();
+  hub.close();
+});
+
+test('the agent\'s play again and a ps play node\'s start again do not stop the robots at their start', async () => {
+  const { red, hub, clock, events, messages } = await swapRobots();
+  const agent = messages.map((m: any) => ({ topic: m.topic, payload: m.payload }));
+  hub.playMessages(agent, {});
+  clock.advance(7000);
+  hub.playMessages(agent, {});
+  clock.advance(7000);
+  assert.deepEqual(events, [], 'the agent\'s second play');
+  assert.deepEqual(lastPosition(red.published, 'b'), [-3, 0, 0]);
+  // A ps play node: playStarted with the names it plays, then its states one by one
+  hub.playStarted(['a', 'b']);
+  const held = agent.filter((m: any) => m.payload.at === 0).map((m: any) => hub.pushPlayed({ ...m, payload: { ...m.payload, at: clock.now() } }).held);
+  assert.deepEqual(held, [false, false]);
+  assert.deepEqual(events, [], 'the node\'s second start');
+  assert.deepEqual(hub.status().collision.stopped, []);
+  hub.close();
+});
+
+test('after the first state, a robot played again still stops before the one it would hit', async () => {
+  const { red, hub, clock } = await threeRobots();
+  const record = crossingRecord(hub.scene());
+  hub.play(record);
+  clock.advance(7000);
+  hub.play(record);
+  clock.advance(7000);
+  assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
+  assert.equal(lastX(red.published, 'c'), 6);
+  hub.close();
+});
+
+// ---- the review's minor items (2026-12-01) ----
+
+test('a state with a position and no yaw keeps the yaw the robot was placed with', async () => {
+  const s = setup();
+  // a turned a quarter is 0.58 m along x, apart from b 0.8 m away; unturned it would overlap b
+  s.hub.setScene({ devices: [robot('a', [0, 0, 0], { pose: { xyz: [0, 0, 0], rpy: [0, 0, Math.PI / 2] } }), robot('b', [0.8, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  const events: any[] = [];
+  s.hub.onEvent((e) => events.push(e));
+  assert.deepEqual(s.hub.status().collision.pairs, [], 'apart where placed');
+  assert.equal(s.hub.push({ topic: 'ps/local/a/state', payload: { at: 1000, position: [0, 0, 0] } }, 'mqtt'), true);
+  assert.deepEqual(events, []);
+  assert.deepEqual(s.hub.status().collision.pairs, []);
+  s.hub.close();
+});
+
+test('a robot riding another is not checked: its placed pose is on its host, not on the site', async () => {
+  // rider is 1 m along x from its host a: on the site, that is where b stands
+  const { hub, events } = await twoRobots({ devices: [robot('rider', [1, 0, 0], { parent: 'a' })], names: { rider: 'rider' } });
+  assert.deepEqual(hub.status().collision.pairs, []);
+  moveTo(hub, 'b', 500, [1, 0, 0]);
+  assert.deepEqual(events, []);
+  assert.deepEqual(hub.status().collision.pairs, []);
+  hub.close();
+});
+
+test('a stopped robot taken out of the scene is no longer stopped, and its stop is cleared', async () => {
+  const { hub, clock, events } = await threeRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  events.length = 0;
+  const scene = hub.scene();
+  hub.setScene({ devices: scene.devices.filter((d: any) => d.id !== 'a'), names: { b: 'b', c: 'c' } });
+  await hub.sizesReady();
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event, e.payload.with]), [
+    ['ps/local/a/event', 'clear', 'b'],
+    ['ps/local/b/event', 'clear', 'a'],
+  ]);
+  hub.close();
+});
+
 // ---- stopAll (2026-12-01) ----
 
 /** As threeRobots, on stopAll, with any more robots given, and every pause and go-on heard. */

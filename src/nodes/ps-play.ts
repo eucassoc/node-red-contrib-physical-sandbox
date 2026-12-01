@@ -7,8 +7,10 @@
  * one on the node's output as `{topic, payload}` (for `mqtt out`) and to the hub as `record` (the
  * pane shows it; the stream buffer does not keep it). The node keeps its own playback, apart from
  * the pane's. A state the hub holds (its robot stopped before another, on `stopRobot`) is not sent
- * on; each start, end, stop, rewind and loop round frees the robots a play stopped. On `stopAll`
- * the node pauses with the hub (a hit) and goes on when the hub does.
+ * on; each start, end, stop, rewind and loop round frees the robots a play stopped, and so do a
+ * start that fails and closing the node (a deploy). At a start and each loop round, a robot's first
+ * state puts it at its start and is never held. On `stopAll` the node pauses with the hub (a hit)
+ * and goes on when the hub does.
  *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
  * where it is, `rewind` stops and goes back to the beginning without sending anything; or
@@ -17,6 +19,7 @@
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import type { Hub } from '../plugin/hub.js';
 import { recordToMessages } from '../core/stream.js';
+import { parseTopic } from '../pscom/state.js';
 import { createPlayer, realClock, type Player } from '../core/player.js';
 import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
 
@@ -105,10 +108,12 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     /** Play `record` from the beginning, by the hub's clock. */
     function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
-      // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
-      hub.playStarted?.();
       const clock = hub.clock ?? realClock;
       const { messages } = recordToMessages(record, { site: hub.scene().site });
+      // The robots this play moves: each one's first state puts it at its start (never held)
+      const names = [...new Set(messages.map((m) => parseTopic(m.topic)).filter((t) => t?.kind === 'state').map((t) => t!.id))];
+      // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
+      hub.playStarted?.(names);
       player = createPlayer({
         messages,
         clock,
@@ -124,8 +129,9 @@ export default function psPlayNode(RED: NodeAPI): void {
             show('green', 'dot', count('playing', sent));
           }
         },
-        // A round, an end: the robots this play stopped are free again (an older hub has no playEnded)
-        onRound: () => hub.playEnded?.(),
+        // A round begins the play again, an end ends it: the robots this play stopped are free again
+        // (an older hub has no playStarted or playEnded)
+        onRound: () => hub.playStarted?.(names),
         onEnd: () => {
           hub.playEnded?.();
           show('green', 'ring', count('ended', messages.length));
@@ -153,6 +159,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         return;
       }
       generation += 1;
+      const played = player !== null;
       player?.stop();
       if (command.command !== 'start') hub.playEnded?.();
       if (command.command === 'stop') {
@@ -168,6 +175,8 @@ export default function psPlayNode(RED: NodeAPI): void {
       const speed = command.speed ?? config.speed;
       const loop = typeof command.loop === 'boolean' ? command.loop : config.loop === true;
       const failed = (e: unknown) => {
+        // The last play was stopped and nothing begins: the robots it stopped are free, its pause ends
+        if (played) hub.playEnded?.();
         show('red', 'ring', e instanceof Shown ? e.message : String((e as Error)?.message ?? e));
         done(e instanceof Error ? e : new Error(String(e)));
       };
@@ -207,7 +216,11 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     node.on('close', () => {
       generation += 1;
-      player?.stop();
+      // A deploy or a removal ends the play: the robots it stopped are free, its pause ends
+      if (player) {
+        player.stop();
+        hubOf()?.playEnded?.();
+      }
       stopHearing?.();
     });
   }

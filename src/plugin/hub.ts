@@ -143,8 +143,11 @@ export interface Hub {
   push(message: unknown, from: From, opts?: { retained?: boolean }): boolean;
   /** One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped (do not send it on). */
   pushPlayed(message: unknown): { held: boolean };
-  /** A `ps play` node begins a play: the robots a play stopped are free again. */
-  playStarted(): void;
+  /**
+   * A `ps play` node begins a play (or a round of it): the robots a play stopped are free again, and
+   * each of `names` (the names it plays) is put at its start by its first state, never held.
+   */
+  playStarted(names?: string[]): void;
   /** A `ps play` node's play ended, was stopped or rewound, or goes round again: the robots a play stopped are free again. */
   playEnded(): void;
   /** Play a record's state messages to the panes in time (not into the buffer); a play under way stops first. */
@@ -476,7 +479,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
-      if (from !== 'mqtt' && type !== 'item' && applyState(newStore(), { id: message.topic, type }, message.payload)
+      if (from !== 'mqtt' && type !== 'item' && stopping() && applyState(newStore(), { id: message.topic, type }, message.payload)
         && heldByStop(topic.id, message)) {
         // The motion is the agent's whole motion: a held state is kept as a free one is, only the panes miss it
         keepFresh(message, from, opts, false);
@@ -612,7 +615,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m) => { accept(m, 'record', {}, false); },
-      onRound: () => { releaseStops(); publishStatus(); },
+      onRound: () => { releaseStops(namesOf(messages)); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
@@ -621,7 +624,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       },
     });
     if (messages.length) run = { player, source: o.source ?? 'record' };
-    releaseStops();
+    releaseStops(namesOf(messages));
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration };
@@ -692,7 +695,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m, sent) => { accept(m, 'agent', { keep: round === 0, keepAt: start + messages[sent - 1].at }, false); },
-      onRound: () => { round += 1; releaseStops(); publishStatus(); },
+      onRound: () => { round += 1; releaseStops(namesOf(messages)); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
@@ -701,7 +704,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       },
     });
     run = { player, source: 'agent' };
-    releaseStops();
+    releaseStops(namesOf(messages));
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration, invalid, otherSite, unknownNames };
@@ -729,12 +732,17 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return id === undefined ? undefined : scene.devices.find((d) => d.id === id);
   }
 
-  /** The robots that can hit, by outside name: bound to a device of the scene that is not an item and has a product. */
+  /**
+   * The robots that can hit, by outside name: bound to a device of the scene that is not an item,
+   * has a product and stands on the site. A robot riding another is left out (as on PS.com): its
+   * placed pose is on its host, not on the site.
+   */
   function hitters(): Map<string, Device> {
     const out = new Map<string, Device>();
     for (const name of new Set([...Object.keys(scene.names), ...Object.keys(scene.streamNames ?? {})])) {
       const device = deviceOfName(name);
-      if (device && device.type !== 'item' && typeof device.product === 'string') out.set(name, device);
+      const rides = typeof device?.parent === 'string' && device.parent !== 'site';
+      if (device && device.type !== 'item' && typeof device.product === 'string' && !rides) out.set(name, device);
     }
     return out;
   }
@@ -755,9 +763,13 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   /** Where a robot is given the state it holds (none: where it was placed). */
   function placeFrom(device: Device, held: Json | undefined): Place | null {
-    if (held && Array.isArray(held.position)) return { position: held.position, yaw: held.yaw };
+    const placedYaw = typeof device.pose?.rpy?.[2] === 'number' && Number.isFinite(device.pose.rpy[2]) ? device.pose.rpy[2] : 0;
+    if (held && Array.isArray(held.position)) {
+      // A state with no yaw keeps the yaw the robot was placed with, as the pane shows it
+      return { position: held.position, yaw: typeof held.yaw === 'number' && Number.isFinite(held.yaw) ? held.yaw : placedYaw };
+    }
     const xyz = device.pose?.xyz;
-    if (Array.isArray(xyz) && xyz.length === 3 && xyz.every(Number.isFinite)) return { position: xyz, yaw: device.pose?.rpy?.[2] ?? 0 };
+    if (Array.isArray(xyz) && xyz.length === 3 && xyz.every(Number.isFinite)) return { position: xyz, yaw: placedYaw };
     return null;
   }
 
@@ -779,9 +791,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisionMode === 'off') return;
     const { devices, sizes } = checkedRobots();
     sized = devices;
-    collisions.setSizes(sizes);
+    const freed = collisions.setSizes(sizes, scene.site, at);
     for (const [name, device] of sized) collisions.place(name, placeOf(name, device));
-    if (collisions.check(scene.site, at).length) publishStatus();
+    if (collisions.check(scene.site, at).length || freed.length) publishStatus();
   }
 
   const MAX_CHECKS = 20000;
@@ -834,7 +846,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisionMode === 'off') return;
     const device = sized.get(name);
     if (!device) return;
-    collisions.place(name, placeOf(name, device));
+    collisions.place(name, placeOf(name, device), true);
     if (collisions.check(scene.site, at).length) publishStatus();
   }
 
@@ -842,8 +854,13 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    * Whether a played state of robot `name` is held (stopRobot, stopAll): its robot is stopped, or
    * would go into another one. Where it would go: the state's position and yaw, else where it is.
    */
+  /** Whether played states may be held (stopRobot, stopAll). */
+  function stopping(): boolean {
+    return collisionMode === 'stopRobot' || collisionMode === 'stopAll';
+  }
+
   function heldByStop(name: string, message: Message): boolean {
-    if (collisionMode !== 'stopRobot' && collisionMode !== 'stopAll') return false;
+    if (!stopping()) return false;
     if (!sized.has(name)) return false;
     const payload = message.payload as Json;
     const { held, first } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
@@ -852,11 +869,26 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return held;
   }
 
-  /** Free the robots a play stopped (a clear for each) and end a pause; whether there were any or one. */
-  function releaseStops(): boolean {
+  /**
+   * Free the robots a play stopped (a clear for each) and end a pause; whether there were any or one.
+   * `starting`: a play (or its next round) begins with these robots, each put at its start by its
+   * first state (none: no play is beginning).
+   */
+  function releaseStops(starting: Iterable<string> = []): boolean {
     const had = collisions.stopped().length > 0;
     if (had) collisions.release(scene.site, clock.now());
+    collisions.beginPlay(starting);
     return endPause() || had;
+  }
+
+  /** The names whose states `messages` has. */
+  function namesOf(messages: { topic: string }[]): string[] {
+    const names = new Set<string>();
+    for (const m of messages) {
+      const topic = parseTopic(m.topic);
+      if (topic?.kind === 'state') names.add(topic.id);
+    }
+    return [...names];
   }
 
   // ---- the stopAll pause ----
@@ -1128,7 +1160,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     push,
     pushPlayed,
-    playStarted: () => { if (releaseStops()) publishStatus(); },
+    playStarted: (names) => { if (releaseStops(names ?? [])) publishStatus(); },
     playEnded: () => { if (releaseStops()) publishStatus(); },
     play,
     playMessages,

@@ -9,6 +9,10 @@
  * The stop decision (stopRobot, stopAll): a replayed state that would move a robot into another is
  * held, and the robot stays stopped until it is released (`release`). The hit of a stop goes out
  * once, with `stopped: true` on the robot that stopped; the release clears it.
+ *
+ * A play beginning (`beginPlay`, at its start and each loop round) puts its robots back at their
+ * start: until its first state there, each robot it plays is nowhere known (it still stands where
+ * the last play left it), and that first state is taken without a decision.
  */
 import { boxOf, createPairTracker, createStopGate, MODES, overlappingPairs } from '../pscom/collision.js';
 
@@ -34,10 +38,13 @@ export interface Place { position: number[]; yaw: number }
 export const isCollisionMode = (value: unknown): value is CollisionMode => (MODES as unknown[]).includes(value);
 
 export interface Collisions {
-  /** The robots that are checked and their sizes, by outside name (the others are dropped). */
-  setSizes(sizes: Map<string, Size>): void;
-  /** Where a robot is now (null: nowhere known). */
-  place(name: string, place: Place | null): void;
+  /**
+   * The robots that are checked and their sizes, by outside name. The others are dropped: one that
+   * was stopped is freed, with a clear for both robots of its stop (unless that pair still overlaps).
+   */
+  setSizes(sizes: Map<string, Size>, site: string, at: number): CollisionEvent[];
+  /** Where a robot is now (null: nowhere known); `played`: given after a state of the robot came in. */
+  place(name: string, place: Place | null, played?: boolean): void;
   /** Check the pairs now: the hits and clears since the last check go to the listeners and are returned. */
   check(site: string, at: number): CollisionEvent[];
   /** Forget every pair: each one there was is cleared. */
@@ -50,6 +57,11 @@ export interface Collisions {
    * a robot with no size is never held. The first hold of a robot tells the hit (`first`).
    */
   decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean; first: boolean };
+  /**
+   * A play begins (or goes round again) with the robots `names`: each is out of the checks until its
+   * first played state, which is never held. With no names, no play is beginning any more.
+   */
+  beginPlay(names: Iterable<string>): void;
   /** Free every stopped robot: a clear for both robots of each, unless the pair still overlaps (its clear comes when they part). */
   release(site: string, at: number): CollisionEvent[];
   /** The stopped robots and what each would have hit, in the order they stopped. */
@@ -63,10 +75,13 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
   const tracker = createPairTracker();
   const gate = stopGateOf({ related });
   const listeners = new Set<(event: CollisionEvent) => void>();
+  /** The robots of a play just begun that have not had their first played state yet. */
+  let starting = new Set<string>();
 
   function boxes(): Map<string, Box> {
     const out = new Map<string, Box>();
     for (const [name, size] of sizes) {
+      if (starting.has(name)) continue;
       const place = places.get(name);
       if (place) out.set(name, boxOf(size, place));
     }
@@ -92,15 +107,30 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
     return out;
   }
 
+  /** Free the stopped `ids` (all when omitted): a clear for both robots of each, unless that pair still overlaps (its clear comes when they part). */
+  function free(site: string, at: number, ids?: string[]): CollisionEvent[] {
+    const key = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+    const overlapping = new Set(tracker.now().map(([a, b]) => key(a, b)));
+    const freed = gate.release(ids).filter(([a, b]) => !overlapping.has(key(a, b)));
+    return tell(site, at, 'clear', freed);
+  }
+
   const isPosition = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
   return {
-    setSizes(next) {
+    setSizes(next, site, at) {
       sizes = new Map(next);
       for (const name of [...places.keys()]) if (!sizes.has(name)) places.delete(name);
+      const gone = [...gate.stopped().keys()].filter((name) => !sizes.has(name));
+      return gone.length ? free(site, at, gone) : [];
     },
-    place(name, place) {
+    place(name, place, played = false) {
       if (place) places.set(name, place); else places.delete(name);
+      // After a state: the robot is where its play put it
+      if (played) starting.delete(name);
+    },
+    beginPlay(names) {
+      starting = new Set(names);
     },
     check(site, at) {
       const { began, ended } = tracker.update(pairsOf(boxes(), related));
@@ -114,6 +144,8 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
       const size = sizes.get(name);
       if (!size) return { held: false, first: false };
       if (gate.isStopped(name)) return { held: true, first: false };
+      // The play putting the robot at its start, not a move
+      if (starting.has(name)) return { held: false, first: false };
       const current = places.get(name);
       const position = isPosition(next.position) ? next.position : current?.position;
       if (!position) return { held: false, first: false };
@@ -128,13 +160,8 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
       }
       return { held: true, first: decision.first };
     },
-    release(site, at) {
-      // A pair the overlap check holds too is cleared once, by that check, when the two part
-      const key = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
-      const overlapping = new Set(tracker.now().map(([a, b]) => key(a, b)));
-      const freed = gate.release().filter(([a, b]) => !overlapping.has(key(a, b)));
-      return tell(site, at, 'clear', freed);
-    },
+    // A pair the overlap check holds too is cleared once, by that check, when the two part
+    release: (site, at) => free(site, at),
     stopped: () => [...gate.stopped()].map(([name, by]) => ({ name, with: by })),
     onEvent(listener) {
       listeners.add(listener);

@@ -714,3 +714,121 @@ test('the stop command of a paused ps play node ends the hub\'s pause', async ()
   assert.deepEqual(hub.status().collision.stopped, []);
   hub.close();
 });
+
+// ---- the final review (2026-12-01) ----
+
+/** A real hub on stopRobot, a at x −3 and b at x 3; the record swaps them by separate arcs (they never meet); every event heard. */
+async function swapHub(clock: ReturnType<typeof fakeClock>) {
+  const userDir = mkdtempSync(join(tmpdir(), 'ps-nodes-'));
+  const hub = createHub(fakeRed({ userDir }).RED, { userDir, settings: readSettings({}, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
+  const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
+  hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [3, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+  hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
+  await hub.sizesReady();
+  hub.setCollisionMode('stopRobot');
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    const x = Math.round((-3 + i * 0.1) * 10) / 10;
+    const y = 3 * Math.sin((Math.PI * i) / 60);
+    messages.push({ topic: 'ps/local/b/state', payload: { at: i * 100, position: [-x, -y, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [x, y, 0], yaw: 0 }, at: i * 100 });
+  }
+  const swap = messagesToRecord(hub.scene(), messages).record;
+  const events: any[] = [];
+  hub.onEvent((e) => events.push(e));
+  return { hub, swap, events };
+}
+
+test('a ps play node started again does not stop the robots at the start, where the others ended', async () => {
+  const clock = fakeClock(START);
+  const { hub, swap, events } = await swapHub(clock);
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(swap) }));
+  const out = collect('out');
+  const node = helper.getNode('play');
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(7000);
+  await settle();
+  out.length = 0;
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(7000);
+  await settle();
+  assert.deepEqual(kinds(events), [], 'no hit');
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.equal(xsOf(out, 'a').at(-1), 3);
+  assert.equal(xsOf(out, 'b').at(-1), -3);
+  hub.close();
+});
+
+test('a looped ps play node\'s next round does not stop the robots at the start', async () => {
+  const clock = fakeClock(START);
+  const { hub, swap, events } = await swapHub(clock);
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(swap), loop: true }));
+  const out = collect('out');
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(6000);
+  await settle();
+  out.length = 0;
+  clock.advance(5900);
+  await settle();
+  assert.deepEqual(kinds(events), [], 'no hit in round 2');
+  assert.ok(xsOf(out, 'a').at(-1) > 2.5, `a went up to ${xsOf(out, 'a').at(-1)}`);
+  helper.getNode('play').receive({ payload: 'stop' });
+  await settle();
+  hub.close();
+});
+
+test('a ps play node closed while its robot is stopped frees it and ends the hub\'s pause', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing, events } = await stopHub(clock);
+  hub.setCollisionMode('stopAll');
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
+  const node = helper.getNode('play');
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.equal(hub.status().collision.paused, true);
+  await node.close();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.deepEqual(kinds(events).slice(2), [['ps/local/a/event', 'clear', 'b'], ['ps/local/b/event', 'clear', 'a']]);
+  hub.close();
+});
+
+test('a ps play node whose start fails frees the robots its last play stopped', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing } = await stopHub(clock);
+  hub.setCollisionMode('stopAll');
+  // The scene can no longer be read at the second start (the record cannot be played)
+  let broken = false;
+  const failing = Object.assign(Object.create(hub), { scene: () => { if (broken) throw new Error('no scene'); return hub.scene(); } });
+  await helper.load(withHub(failing), playFlow({ record: JSON.stringify(crossing) }));
+  const node = helper.getNode('play');
+  const errors: unknown[] = [];
+  node.on('call:error', (call: any) => errors.push(call.args[0]));
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.equal(hub.status().collision.paused, true);
+  broken = true;
+  node.receive({ payload: 'start' });
+  await settle();
+  assert.equal(errors.length, 1);
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(hub.status().collision.stopped, []);
+  hub.close();
+});
+
+test('ps in takes messages from a hub that has no onEvent (an older plugin)', async () => {
+  const { onEvent: _none, ...hub } = stubHub();
+  await helper.load(withHub(hub), inFlow());
+  const out = collect('out');
+  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
+  await settle();
+  assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state']);
+  assert.equal(hub.pushed.length, 1);
+});

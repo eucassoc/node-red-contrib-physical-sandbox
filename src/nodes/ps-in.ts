@@ -9,7 +9,7 @@
  * messages still go on to the output (the status says the plugin is missing).
  *
  * The second output sends the hub's collision events (`ps/<site>/<name>/event` with
- * `{at, event: 'hit' | 'clear', with}`), only its own site's when a site is set. Every `ps in`
+ * `{at, event: 'hit' | 'clear', with}`, and `stopped: true` on the robot a stop held), only its own site's when a site is set. Every `ps in`
  * sends them: two nodes send each event twice.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
@@ -30,7 +30,7 @@ export default function psInNode(RED: NodeAPI): void {
     if (badSite) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });
 
     // The hub's hits and clears on the second output, until the node is closed
-    const stopHearing = badSite ? undefined : hubOf()?.onEvent((event) => {
+    const stopHearing = badSite ? undefined : hubOf()?.onEvent?.((event) => {
       if (site && parseTopic(event.topic)?.site !== site) return;
       node.send([null, { topic: event.topic, payload: { ...event.payload } }]);
     });
