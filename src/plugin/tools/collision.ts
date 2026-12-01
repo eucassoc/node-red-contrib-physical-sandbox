@@ -12,8 +12,8 @@ const failed = (message: string) => ({ content: [{ type: 'text' as const, text: 
 export function registerCollisionTools(server: McpServer, hub: Hub): void {
   server.registerTool('ps_collisions', {
     description: 'When robots of the record a save would write overlap, whatever the on-a-hit setting is: the record\'s own motion is checked every 0.1 s. '
-      + 'Answers collisions (a and b are outside names with a < b, from and to the first and last checked time [s] they overlap; a pair that '
-      + 'overlaps, parts and overlaps again gives two entries) and duration [s]. Robots only: items, the parts of one robot and robots whose size is not read are not checked. '
+      + 'A record longer than 20000 checks is checked at a wider step. Answers collisions (a and b are outside names with a < b, from and to the first and last checked time [s] they overlap; a pair that '
+      + 'overlaps, parts and overlaps again gives two entries) duration [s] and stepS, the step used [s] (0.1 unless the record is long). Robots only: items, the parts of one robot and robots whose size is not read are not checked. '
       + 'Nothing is changed or sent. It fails when there are no states.',
   }, async () => {
     const answer = hub.collisionsNow();

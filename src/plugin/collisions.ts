@@ -18,7 +18,7 @@ export interface CollisionStatus { mode: CollisionMode; pairs: [string, string][
 
 type Box = ReturnType<typeof boxOf>;
 // collision.js is plain JS: its default `related = () => false` would type the argument as taking none
-const pairsOf = overlappingPairs as (boxes: Map<string, Box>, related: (a: string, b: string) => boolean) => [string, string][];
+export const pairsOf = overlappingPairs as (boxes: Map<string, Box>, related: (a: string, b: string) => boolean) => [string, string][];
 type StopGate = {
   mayMove(id: string, next: Box, boxes: Map<string, Box>): { ok: true } | { ok: false; with: string; first: boolean };
   isStopped(id: string): boolean;

@@ -998,3 +998,69 @@ test('collisionsNow is null with no states', async () => {
   assert.equal(hub.collisionsNow(), null);
   hub.close();
 });
+
+test('collisionsNow checks at most 20000 times: a huge duration widens the step, and the answer says it', async () => {
+  const { hub, clock } = await twoRobots();
+  hub.playMessages([
+    { topic: 'ps/local/b/state', payload: { at: 0, position: [0, 0, 0], yaw: 0 }, at: 0 },
+    { topic: 'ps/local/a/state', payload: { at: 0, position: [0.1, 0, 0], yaw: 0 }, at: 0 },
+    { topic: 'ps/local/a/state', payload: { at: 1e9, position: [0.1, 0, 0], yaw: 0 }, at: 1e9 },
+  ], { speed: 10 });
+  clock.advance(1e8 + 10);
+  assert.equal(hub.statesAt([0])!.duration, 1e6, 'the record is that long');
+  const answer = hub.collisionsNow(0.1)!;
+  assert.ok(answer.stepS > 0.1, `step ${answer.stepS}`);
+  assert.ok(answer.duration / answer.stepS <= 20000, 'no more than 20000 times');
+  assert.equal(answer.collisions.length, 1);
+  assert.equal(answer.collisions[0].from, 0);
+  assert.ok(hub.collisionsNow(1e-9)!.stepS >= answer.stepS - 1e-6, 'a tiny step is clamped too');
+  hub.close();
+});
+
+test('collisionsNow gives the step it used when the record is short', async () => {
+  const { hub, clock } = await twoRobots();
+  hub.playMessages(crossingStates(), {});
+  clock.advance(7000);
+  assert.equal(hub.collisionsNow()!.stepS, 0.1);
+  assert.equal(hub.collisionsNow(0.5)!.stepS, 0.5);
+  hub.close();
+});
+
+test('collisionsNow puts a robot with no state in the record where it was placed, not where live traffic put it', async () => {
+  const { hub, clock } = await twoRobots();
+  // the record moves only b, to 0.3 m: a has no state in it and stands where it was placed (the origin), so they overlap
+  hub.playMessages([
+    { topic: 'ps/local/b/state', payload: { at: 0, position: [0.3, 0, 0], yaw: 0 }, at: 0 },
+    { topic: 'ps/local/b/state', payload: { at: 1000, position: [0.3, 0, 0], yaw: 0 }, at: 1000 },
+  ], {});
+  clock.advance(2000);
+  // a retained state (shown, never kept in the record) puts a far away: the record's own answer must not follow it
+  hub.push({ topic: 'ps/local/a/state', payload: { at: clock.now(), position: [50, 0, 0], yaw: 0 } }, 'mqtt', { retained: true });
+  const answer = hub.collisionsNow()!;
+  assert.equal(answer.collisions.length, 1);
+  assert.deepEqual([answer.collisions[0].a, answer.collisions[0].b], ['a', 'b']);
+  hub.close();
+});
+
+test('collisionsNow gives two entries for a pair that overlaps, parts and overlaps again, sorted by from, a, b', async () => {
+  const s = setup();
+  s.hub.setScene({ devices: [robot('a', [0, 0, 0]), robot('b', [0, 5, 0]), robot('c', [0, 0, 0]), robot('d', [0, 8, 0])] as any, names: { a: 'a', b: 'b', c: 'c', d: 'd' } });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  const state = (name: string, at: number, x: number, y: number) =>
+    ({ topic: `ps/local/${name}/state`, payload: { at, position: [x, y, 0], yaw: 0 }, at });
+  // c and a start together, a leaves along x and comes back; b and d start apart and meet at the end of the record together with a and c
+  s.hub.playMessages([
+    state('a', 0, 0, 0), state('a', 300, 5, 0), state('a', 600, 5, 0), state('a', 800, 0, 0), state('a', 1000, 0, 0),
+    state('c', 0, 0, 0), state('c', 1000, 0, 0),
+    state('b', 0, 0, 5), state('b', 1000, 0, 0),
+    state('d', 0, 0, 8), state('d', 1000, 0, 0),
+  ], {});
+  s.clock.advance(2000);
+  const { collisions } = s.hub.collisionsNow()!;
+  assert.equal(collisions.filter((c) => c.a === 'a' && c.b === 'c').length, 2, 'overlap, part, overlap again: two entries');
+  const sorted = [...collisions].sort((p, q) => p.from - q.from || (p.a < q.a ? -1 : p.a > q.a ? 1 : 0) || (p.b < q.b ? -1 : p.b > q.b ? 1 : 0));
+  assert.deepEqual(collisions, sorted);
+  assert.deepEqual(collisions.filter((c) => c.from === 0).map((c) => [c.a, c.b]), [['a', 'c']], 'the ones that start together sort by a, then b');
+  s.hub.close();
+});

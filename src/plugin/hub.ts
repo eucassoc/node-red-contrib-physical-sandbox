@@ -48,9 +48,9 @@ import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type Se
 import { isLocalMachine } from '../core/machines.js';
 import { createPlayer, realClock, type Clock, type Player } from '../core/player.js';
 import type { PluginSettings } from './settings.js';
-import { boxOf, modeOf, overlappingPairs, sizeOf } from '../pscom/collision.js';
+import { boxOf, modeOf, sizeOf } from '../pscom/collision.js';
 import {
-  createCollisions, isCollisionMode, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size,
+  createCollisions, isCollisionMode, pairsOf, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size,
 } from './collisions.js';
 
 type Json = Record<string, any>;
@@ -223,8 +223,11 @@ export interface Hub {
    * opened one (and the latest), so the next 上書き保存 goes on from it instead of being moved.
    */
   noteSent(sent: SentCopy[] | undefined): void;
-  /** Where the record a save would write has robots overlapping, checked every stepS (0.1) seconds: null with no states. */
-  collisionsNow(stepS?: number): { collisions: { a: string; b: string; from: number; to: number }[]; duration: number } | null;
+  /**
+   * Where the record a save would write has robots overlapping, checked every stepS (0.1) seconds, at most 20000 times:
+   * a longer record is checked at a wider step, and the answer gives the step used. Null with no states.
+   */
+  collisionsNow(stepS?: number): { collisions: { a: string; b: string; from: number; to: number }[]; duration: number; stepS: number } | null;
   collisionMode(): CollisionMode;
   /** Set and keep it (userDir/physical-sandbox/collision.json, `{ "mode": … }`); anything that is not a mode throws RangeError. */
   setCollisionMode(mode: unknown): CollisionMode;
@@ -746,7 +749,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   const collisions = createCollisions({ related });
 
   /** Where a robot is: its latest state's position, else where it was placed. */
-  function placeOf(name: string, device: Device, held: Json | undefined = (store as Map<string, Json>).get(`ps/${scene.site}/${name}/state`)): Place | null {
+  function placeOf(name: string, device: Device): Place | null {
+    return placeFrom(device, (store as Map<string, Json>).get(`ps/${scene.site}/${name}/state`));
+  }
+
+  /** Where a robot is given the state it holds (none: where it was placed). */
+  function placeFrom(device: Device, held: Json | undefined): Place | null {
     if (held && Array.isArray(held.position)) return { position: held.position, yaw: held.yaw };
     const xyz = device.pose?.xyz;
     if (Array.isArray(xyz) && xyz.length === 3 && xyz.every(Number.isFinite)) return { position: xyz, yaw: device.pose?.rpy?.[2] ?? 0 };
@@ -776,11 +784,14 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisions.check(scene.site, at).length) publishStatus();
   }
 
-  function collisionsNow(stepS = 0.1): { collisions: { a: string; b: string; from: number; to: number }[]; duration: number } | null {
+  const MAX_CHECKS = 20000;
+
+  function collisionsNow(stepS = 0.1): { collisions: { a: string; b: string; from: number; to: number }[]; duration: number; stepS: number } | null {
     const first = statesAt([0]);
     if (!first) return null;
     const { duration } = first;
-    const step = stepS > 0 && Number.isFinite(stepS) ? stepS : 0.1;
+    // At most MAX_CHECKS times, however long the record or small the step: the step widens instead
+    const step = Math.max(stepS > 0 && Number.isFinite(stepS) ? stepS : 0.1, duration / (MAX_CHECKS - 1));
     const times: number[] = [];
     for (let k = 0; k * step <= duration + 1e-9; k += 1) times.push(Math.round(k * step * 1e6) / 1e6);
     const at = statesAt(times);
@@ -796,11 +807,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       }
       const boxes = new Map<string, ReturnType<typeof boxOf>>();
       for (const [name, size] of sizes) {
-        const place = placeOf(name, devices.get(name)!, held.get(name));
+        const place = placeFrom(devices.get(name)!, held.get(name));
         if (place) boxes.set(name, boxOf(size, place));
       }
       const now = new Set<string>();
-      for (const [x, y] of (overlappingPairs as (b: typeof boxes, r: (a: string, b: string) => boolean) => [string, string][])(boxes, related)) {
+      for (const [x, y] of pairsOf(boxes, related)) {
         const [a, b] = x < y ? [x, y] : [y, x];
         const key = `${a}\u0000${b}`;
         now.add(key);
@@ -815,7 +826,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       for (const key of [...open.keys()]) if (!now.has(key)) open.delete(key);
     });
     collisions.sort((p, q) => p.from - q.from || (p.a < q.a ? -1 : p.a > q.a ? 1 : 0) || (p.b < q.b ? -1 : p.b > q.b ? 1 : 0));
-    return { collisions, duration };
+    return { collisions, duration, stepS: step };
   }
 
   /** A robot's state came in: its place is checked against the others. */

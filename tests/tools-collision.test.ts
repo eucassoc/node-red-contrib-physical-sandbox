@@ -22,7 +22,7 @@ const so101 = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'so1
 
 /** A psbx cache holding so101. */
 function cache(): string {
-  const root = mkdtempSync(join(tmpdir(), 'ps-tools-stream-cache-'));
+  const root = mkdtempSync(join(tmpdir(), 'ps-tools-collision-cache-'));
   const dir = join(root, 'catalog', 'physical-sandbox', 'so101', '1');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'bundle.json'), JSON.stringify(so101));
@@ -32,7 +32,7 @@ function cache(): string {
 }
 
 async function small(o: { catalogBase?: string; adminJsonParser?: boolean; fetchImpl?: (url: string, init?: any) => Promise<any> } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'ps-tools-stream-'));
+  const dir = mkdtempSync(join(tmpdir(), 'ps-tools-collision-'));
   const settings = readSettings({ catalogBase: o.catalogBase ?? UNREACHABLE }, { userDir: dir, env: {} });
   const red = fakeRed({ userDir: dir, adminJsonParser: o.adminJsonParser });
   const clock = fakeClock();
