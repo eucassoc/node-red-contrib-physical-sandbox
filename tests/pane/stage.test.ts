@@ -390,6 +390,98 @@ test('the site hangs in the camera\'s world as PS.com\'s video stage hangs it: R
   close(ros[0], 1, 'ROS x', 1e-6); close(ros[1], -2, 'ROS y', 1e-6);
 });
 
+/** The materials of a device's robot body (not the mark, not what it carries), one per mesh. */
+const bodyMaterials = (stage: any, id: string): any[] => {
+  const found: any[] = [];
+  stage.scene.getObjectByName(`device:${id}`).getObjectByName('lift').traverse((node: any) => { if (node.isMesh) found.push(node.material); });
+  return found;
+};
+const markOf = (stage: any, id: string) => stage.scene.getObjectByName(`device:${id}`).getObjectByName('collision-mark');
+const isRed = (material: any) => material.color.r > 0.2 && material.color.g < material.color.r / 4 && material.color.b < material.color.r / 4;
+/** The very same material objects, one by one. */
+const same = (a: any[], b: any[], what: string) => assert.ok(a.length === b.length && a.every((m, i) => m === b[i]), what);
+
+test('setCollision reddens the named robots and puts them back', async () => {
+  const { stage } = makeStage();
+  await stage.setScene({ site: 'local', devices: [arm(), arm({ id: 'arm-2' })], names: { left: 'arm-1', right: 'arm-2' } });
+  const before = bodyMaterials(stage, 'arm-1');
+  const beforeRight = bodyMaterials(stage, 'arm-2');
+  assert.ok(before.length > 1 && before.every((m) => !isRed(m)), 'drawn in its own colours');
+  assert.equal(before[0], before[1], 'one material shared by the meshes of a robot');
+
+  stage.setCollision({ hit: ['left'], stopped: [] });
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed), 'the hit robot is red');
+  assert.ok(markOf(stage, 'arm-1'), 'a mark on the ground at its feet');
+  // a shared material is never changed in place: the other robot keeps its own
+  same(bodyMaterials(stage, 'arm-2'), beforeRight, 'the other robot as it was');
+  assert.equal(markOf(stage, 'arm-2'), undefined);
+  assert.ok(before.every((m) => !isRed(m)), 'the original materials are not touched');
+
+  // a stopped robot is red too
+  stage.setCollision({ hit: [], stopped: ['right'] });
+  assert.ok(bodyMaterials(stage, 'arm-2').every(isRed));
+  assert.ok(markOf(stage, 'arm-2'));
+  same(bodyMaterials(stage, 'arm-1'), before, 'the first one back exactly as it was');
+  assert.equal(markOf(stage, 'arm-1'), undefined);
+
+  stage.setCollision({ hit: [], stopped: [] });
+  same(bodyMaterials(stage, 'arm-1'), before, 'arm-1 back');
+  same(bodyMaterials(stage, 'arm-2'), beforeRight, 'arm-2 back');
+  assert.equal(markOf(stage, 'arm-2'), undefined);
+
+  // a name no robot answers to does nothing
+  const names = () => { const all: string[] = []; stage.scene.traverse((n: any) => all.push(n.name)); return all.sort(); };
+  const shape = names();
+  stage.setCollision({ hit: ['nobody', 'arm-1'], stopped: ['ghost'] });
+  assert.deepEqual(names(), shape);
+  same(bodyMaterials(stage, 'arm-1'), before, 'nothing changed');
+});
+
+test('setCollision again with the same marks changes nothing and stacks no second mark', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm()]));
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  const red = bodyMaterials(stage, 'arm-1');
+  const mark = markOf(stage, 'arm-1');
+  for (let i = 0; i < 3; i += 1) stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  same(bodyMaterials(stage, 'arm-1'), red, 'the same red');
+  assert.equal(markOf(stage, 'arm-1'), mark, 'the same mark');
+  let marks = 0;
+  stage.scene.traverse((n: any) => { if (n.name === 'collision-mark') marks += 1; });
+  assert.equal(marks, 1);
+});
+
+test('a robot still being built when it is marked is red once built; a marked robot taken away takes its mark', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  const { stage } = makeStage({ resolveBundle: async () => { await held; return armResolve(); } });
+  const built = stage.setScene(scene([arm()]));
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  release();
+  await built;
+  assert.ok(bodyMaterials(stage, 'arm-1').length > 0);
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed), 'red once built');
+  assert.ok(markOf(stage, 'arm-1'));
+
+  await stage.setScene(scene([]));
+  let marks = 0;
+  stage.scene.traverse((n: any) => { if (n.name === 'collision-mark') marks += 1; });
+  assert.equal(marks, 0);
+});
+
+test('a marked robot is drawn red in picture() too', async () => {
+  const made: any = { getContext: () => ({ drawImage() {} }), toBlob: (done: (b: Blob) => void, type: string) => done(new Blob(['png'], { type })) };
+  let stage: any;
+  const seen: boolean[] = [];
+  const renderer = { ...fakeRenderer(), render() { if (stage) seen.push(bodyMaterials(stage, 'arm-1').every(isRed) && Boolean(markOf(stage, 'arm-1'))); } };
+  stage = createPaneStage(fakeCanvas(), { resolveBundle: armResolve, fetchImpl: catalogFetch(), robotBuild: robotBuild as any, renderer: () => renderer, makeCanvas: () => made });
+  await stage.setScene(scene([arm()]));
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  seen.length = 0;
+  stage.picture({ states: [{ topic: 'ps/local/arm-1/state', payload: { at: 1, joints: { shoulder: 0.2 } } }] });
+  assert.deepEqual(seen, [true]);
+});
+
 // 2026-11-17: a robot is picked by a click on it, as on PS.com's screen: the page point of where it stands
 test('a point on the floor is a point of the page, the way back from floorPointAt, with a camera and without', () => {
   const solvedStage = makeStage().stage;

@@ -1,9 +1,11 @@
 // What the records part of the pane shows (src/pane/records-ui.ts) and the robots lists (src/pane/place-ui.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { myRecordRows, NAME, openedLine, playAgainBody, playingLine, recordingLine, saveButtons, siteResetOffered, unsentLines } from '../../src/pane/records-ui.js';
+import { JSDOM } from 'jsdom';
+import { collisionLines, collisionMarks, mountRecordsUi, myRecordRows, NAME, openedLine, playAgainBody, playingLine, recordingLine, saveButtons, siteResetOffered, unsentLines, type PaneStatus } from '../../src/pane/records-ui.js';
 import { machineRows, moveRequest, placedRows, placeRequest, rowAt, turnedBy } from '../../src/pane/place-ui.js';
-import { setLang, WORDS } from '../../src/pane/words.js';
+import { PaneError } from '../../src/pane/comms-client.js';
+import { forgetLangListeners, setLang, WORDS } from '../../src/pane/words.js';
 
 /** A key's words in one language, filled in (as the pane's `say` does). */
 const fill = (language: 'ja' | 'en') => (key: keyof typeof WORDS, params: Record<string, unknown> = {}): string =>
@@ -119,4 +121,109 @@ test('a click picks the placed robot standing nearest it on the page, within rea
   assert.equal(rowAt(rows, { x: 500, y: 200 }, pageOf), null, 'out of reach of both');
   // a robot behind the camera has no page point
   assert.equal(rowAt(rows, { x: 200, y: 200 }, () => null), null);
+});
+
+// 2026-12-01: what to do on a hit, and the hits, in the play section
+
+const collision = (extra: Record<string, unknown> = {}) => ({ mode: 'notify', pairs: [], stopped: [], paused: false, ...extra });
+
+/** The records part mounted in jsdom with an api that keeps what it is sent; run `fn`, then let the page go. */
+async function mounted(fn: (o: { play: HTMLElement; posts: [string, unknown][]; said: string[]; records: ReturnType<typeof mountRecordsUi>; answer: (path: string, body: unknown) => Promise<any> }) => Promise<void>, answer?: (path: string, body: unknown) => Promise<any>) {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
+  Object.assign(globalThis, { document: dom.window.document, window: dom.window });
+  try {
+    const doc = dom.window.document;
+    const root = () => { const e = doc.createElement('section'); doc.body.append(e); return e; };
+    const play = root();
+    const posts: [string, unknown][] = [];
+    const said: string[] = [];
+    const o = { play, posts, said, records: null as any, answer: answer ?? (async () => ({})) };
+    const api = { get: async () => ({ signedIn: false, rows: [] }), post: (path: string, body?: unknown) => { posts.push([path, body]); return o.answer(path, body); }, upload: async () => ({}), url: (p: string) => p } as any;
+    o.records = mountRecordsUi({ playRoot: play, saveRoot: root(), accountRoot: root(), api, say: (text) => said.push(text) });
+    await fn(o);
+  } finally {
+    forgetLangListeners();
+    dom.window.close();
+    for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
+  }
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+test('the collision select shows the hub\'s mode and posts a change', async () => {
+  let release!: (v: any) => void;
+  await mounted(async ({ play, posts, records, said }) => {
+    records.setStatus({ collision: collision({ mode: 'stopRobot' }) } as PaneStatus);
+    const select = play.querySelector('select[name="collision"]') as HTMLSelectElement;
+    assert.ok(select, 'a select in the play section');
+    assert.deepEqual([...select.options].map((o) => [o.value, o.textContent]), [
+      ['off', '調べない'], ['notify', '知らせるだけ'], ['stopRobot', '当たったロボットを止める'], ['stopAll', '全体を止める'],
+    ]);
+    assert.equal(select.value, 'stopRobot');
+    assert.match(play.textContent ?? '', /当たったとき/);
+
+    select.value = 'stopAll';
+    select.dispatchEvent(new window.Event('change'));
+    assert.deepEqual(posts, [['scene/collision', { mode: 'stopAll' }]]);
+    assert.equal(select.disabled, true, 'while the hub has not answered');
+    release({ status: { collision: collision({ mode: 'stopAll' }) } });
+    await settle();
+    assert.equal(select.disabled, false);
+    assert.equal(select.value, 'stopAll');
+
+    // refused: back to the hub's mode, and said as the other controls say it
+    select.value = 'off';
+    select.dispatchEvent(new window.Event('change'));
+    release(Promise.reject(new PaneError('だめです', 'bad-mode', 400)));
+    await settle();
+    assert.equal(select.disabled, false);
+    assert.equal(select.value, 'stopRobot', 'the hub\'s mode (its status still says stopRobot)');
+    assert.deepEqual(said, ['だめです']);
+  }, () => new Promise((done) => { release = done; }));
+});
+
+test('the go-on button shows only while paused and posts stream/resume', async () => {
+  await mounted(async ({ play, posts, records }) => {
+    const button = play.querySelector('[data-word="resume"]') as HTMLButtonElement;
+    assert.ok(button);
+    assert.equal(button.textContent, '続ける');
+    records.setStatus({ collision: collision({ mode: 'stopAll' }) } as PaneStatus);
+    assert.equal(button.hidden, true);
+    records.setStatus({ collision: collision({ mode: 'stopAll', paused: true }) } as PaneStatus);
+    assert.equal(button.hidden, false);
+    button.click();
+    assert.deepEqual(posts, [['stream/resume', undefined]]);
+    records.setStatus({ collision: collision({ mode: 'stopAll' }) } as PaneStatus);
+    assert.equal(button.hidden, true);
+  });
+});
+
+test('the line under the play row names the pairs and the stopped robots', async () => {
+  const status = { collision: collision({ mode: 'stopAll', pairs: [['left', 'right']], stopped: [{ name: 'cart', with: 'left' }], paused: true }) } as PaneStatus;
+  assert.deepEqual(collisionLines(status), ['当たり: left と right', 'cart は left に当たるので止まりました', '当たったので一時停止しました']);
+  assert.deepEqual(collisionLines({ collision: collision() } as PaneStatus), []);
+  assert.deepEqual(collisionLines({}), []);
+  // the stage marks both robots of a pair as hit, and the stopped ones as stopped
+  assert.deepEqual(collisionMarks(status), { hit: ['left', 'right'], stopped: ['cart'] });
+  assert.deepEqual(collisionMarks({}), { hit: [], stopped: [] });
+  await mounted(async ({ play, records }) => {
+    records.setStatus(status);
+    const lines = [...play.querySelectorAll('.ps-collision-line')].map((e) => e.textContent);
+    assert.deepEqual(lines, collisionLines(status));
+    const row = play.querySelector('[data-word="play"]')!.parentElement!;
+    const box = play.querySelector('.ps-collision') as HTMLElement;
+    assert.ok(row.compareDocumentPosition(box) & 4, 'under the play row');
+    records.setStatus({ collision: collision() } as PaneStatus);
+    assert.deepEqual([...play.querySelectorAll('.ps-collision-line')].map((e) => e.textContent), []);
+  });
+});
+
+test('a status with no collision (an older hub) shows no collision part and does not throw', async () => {
+  await mounted(async ({ play, records }) => {
+    records.setStatus({ recorded: 1 } as PaneStatus);
+    assert.equal((play.querySelector('.ps-collision') as HTMLElement).hidden, true);
+    records.setStatus({ collision: collision() } as PaneStatus);
+    assert.equal((play.querySelector('.ps-collision') as HTMLElement).hidden, false);
+  });
 });

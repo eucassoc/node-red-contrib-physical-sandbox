@@ -91,6 +91,16 @@ export const WORDS = {
   siteReset: { ja: '現地をもとに戻す', en: 'Back to the plugin\'s site' },
   siteResetTitle: { ja: 'プラグインの設定の現地（{site}）に戻します。流れている動きの記録は空になります', en: 'Back to the site of the plugin\'s settings ({site}). The recording is cleared' },
   siteChanged: { ja: '現地を {site} にしました', en: 'The site is now {site}' },
+  // what to do on a hit (src/plugin/hub.ts collision), and the hits now
+  collisionTitle: { ja: '当たったとき', en: 'On a hit' },
+  collisionOff: { ja: '調べない', en: 'Do not check' },
+  collisionNotify: { ja: '知らせるだけ', en: 'Only tell' },
+  collisionStopRobot: { ja: '当たったロボットを止める', en: 'Stop the robot that hit' },
+  collisionStopAll: { ja: '全体を止める', en: 'Stop everything' },
+  collisionNow: { ja: '当たり: {a} と {b}', en: 'Hit: {a} and {b}' },
+  collisionStopped: { ja: '{a} は {b} に当たるので止まりました', en: '{a} stopped before hitting {b}' },
+  collisionPaused: { ja: '当たったので一時停止しました', en: 'Paused: a hit' },
+  resume: { ja: '続ける', en: 'Go on' },
 
   // the stream and saving
   records: { ja: '記録', en: 'Record' },

@@ -95,6 +95,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/collision', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
       ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
@@ -1231,5 +1232,23 @@ test('POST stream/resume goes on', async () => {
     assert.equal(r.json.status.collision.paused, false);
     assert.deepEqual(r.json.status.collision.stopped, [{ name: 'a', with: 'b' }]);
     assert.notEqual(r.json.status.playing, null);
+  } finally { await s.close(); }
+});
+
+test('POST scene/collision sets the mode, and refuses a bad one with 400', async () => {
+  const s = await setup();
+  try {
+    assert.equal(s.hub.status().collision.mode, 'notify');
+    const r = await s.call('POST', '/physical-sandbox/scene/collision', { mode: 'stopAll' });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.status.collision.mode, 'stopAll');
+    assert.equal(s.hub.collisionMode(), 'stopAll');
+    for (const body of [{ mode: 'loud' }, { mode: null }, {}]) {
+      const bad = await s.call('POST', '/physical-sandbox/scene/collision', body);
+      assert.equal(bad.status, 400, JSON.stringify(body));
+      assert.equal(bad.json.reason, 'bad-mode');
+      assert.deepEqual(bad.json.message, PLAIN.badCollisionMode);
+    }
+    assert.equal(s.hub.collisionMode(), 'stopAll', 'a bad one changes nothing');
   } finally { await s.close(); }
 });

@@ -6,7 +6,7 @@
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
 import { mountFloorUi } from './floor-ui.js';
 import { mountPlaceUi } from './place-ui.js';
-import { mountRecordsUi, type PaneStatus } from './records-ui.js';
+import { collisionMarks, mountRecordsUi, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
 import { findAddress } from '../pscom/geo-lookup.js';
@@ -322,6 +322,8 @@ const handlers: PaneHandlers = {
   status(status) {
     sharesFrames = status.agentFrames === true;
     records.setStatus(status as PaneStatus);
+    // The robots that hit, red on the stage (and in the agent's frames); none from an older hub
+    stage.setCollision(collisionMarks(status as PaneStatus));
   },
   request(request) { void answers.request(request); },
   cancel(id) { answers.cancel(id); },

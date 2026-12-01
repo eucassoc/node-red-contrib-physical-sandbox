@@ -115,6 +115,12 @@ export interface PaneStage {
   floorPointAt(clientX: number, clientY: number): [number, number] | null;
   /** A point on the floor (ROS [x, y] metres) as a point of the page, or null when it is not in view. */
   pagePointOf(xy: [number, number]): { x: number; y: number } | null;
+  /**
+   * The robots that hit (`hit`) and that were stopped before they would (`stopped`), by the
+   * topics' outside names: each drawn red with a red ring on the ground at its feet, the others
+   * as they were. Called with the same marks again it changes nothing.
+   */
+  setCollision(marks: CollisionMarks): void;
   /** The devices that could not be drawn: { deviceId, product, error }. */
   missing(): { deviceId: string; product: string; error: string }[];
   /** For tests and the agent: where a device's holder is (ROS) and a joint's value. */
@@ -125,9 +131,18 @@ export interface PaneStage {
   dispose(): void;
 }
 
+/** The robots marked by a hit, by outside name. */
+export interface CollisionMarks { hit: string[]; stopped: string[] }
+
+type MarkKind = 'hit' | 'stopped';
+
 /** The sky behind an empty stage and the grid's lines (PS.com catalog.css). */
 const COLOURS = { sky: 0xe7eef7, gridMajor: 0x9aa8bb, grid: 0xc3cedc, floor: 0xff9a3c };
 const ABOVE_GRID = 0.004;
+/** A robot that hit is bright red; one stopped before it would hit is a deeper red. */
+const MARK_COLOURS: Record<MarkKind, number> = { hit: 0xff2d2d, stopped: 0xb3001b };
+/** The ring's radius when the robot's size is not known yet. */
+const MARK_RADIUS = 0.4;
 const DEFAULT_BOX: Xyz = [0.2, 0.2, 0.2];
 const DEFAULT_BOX_COLOUR = '#8a8a8a';
 
@@ -154,6 +169,8 @@ interface Held {
   holder: any;
   robot: any | null;
   isItem: boolean;
+  /** The hit mark shown: the robot body it reddened, each mesh's own material, the ring. */
+  mark: { kind: MarkKind; robot: any | null; materials: Map<any, any>; ring: any } | null;
 }
 
 export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
@@ -258,6 +275,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   function drop(id: string): void {
     const h = held.get(id);
     if (!h) return;
+    unmark(h);
     h.holder.parent?.remove(h.holder);
     disposeObject(h.holder);
     held.delete(id);
@@ -293,6 +311,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       h.holder.add(lift);
       h.robot = robot;
       showState(h);
+      showMark(h);
     } catch (error) {
       if (builds.get(h.device.id) !== mine) return;
       missingList.push({ deviceId: h.device.id, product, error: String((error as Error)?.message ?? error) });
@@ -339,7 +358,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         holder.name = `device:${device.id}`;
         holder.rotation.order = 'ZYX';
         const isItem = device.type === 'item';
-        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem };
+        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null };
         held.set(device.id, h);
         if (isItem) holder.add(boxOf(device));
         else if (typeof device.product === 'string' && device.product) waits.push(buildInto(h, device.product));
@@ -357,6 +376,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       showState(h);
     }
     drawFloor(current.floor);
+    // The outside names may have changed: the marks follow them
+    for (const h of held.values()) showMark(h);
     setCamera(current.camera ?? null);
     await Promise.all(waits);
   }
@@ -375,6 +396,83 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   function clearStates(): void {
     store.clear();
     showHeld();
+  }
+
+  // ---- the hit marks ----
+
+  /** The outside names marked now (a robot built later, or a name given later, gets its mark then). */
+  let marked: Map<string, MarkKind> = new Map();
+  /** One red per kind, shared by every marked mesh; never one of the robots' own materials. */
+  const markMaterials: Record<MarkKind, any> = {
+    hit: new THREE.MeshStandardMaterial({ color: MARK_COLOURS.hit, emissive: 0x5a0000, metalness: 0.1, roughness: 0.6 }),
+    stopped: new THREE.MeshStandardMaterial({ color: MARK_COLOURS.stopped, emissive: 0x3a0000, metalness: 0.1, roughness: 0.6 }),
+  };
+
+  function kindOf(h: Held): MarkKind | null {
+    if (h.isItem) return null;
+    let kind: MarkKind | null = null;
+    for (const [name, k] of marked) {
+      if (deviceIdOf(name) !== h.device.id) continue;
+      if (k === 'stopped') return k;
+      kind = k;
+    }
+    return kind;
+  }
+
+  /** Each mesh of the robot body back on its own material, the ring taken away. */
+  function unmark(h: Held): void {
+    const mark = h.mark;
+    if (!mark) return;
+    for (const [mesh, material] of mark.materials) mesh.material = material;
+    mark.ring.parent?.remove(mark.ring);
+    mark.ring.geometry.dispose();
+    mark.ring.material.dispose();
+    h.mark = null;
+  }
+
+  /** The ring's radius: half the robot's widest spread on the ground. */
+  function radiusOf(h: Held): number {
+    if (!h.robot?.rosRoot) return MARK_RADIUS;
+    h.robot.rosRoot.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(h.robot.rosRoot);
+    if (box.isEmpty()) return MARK_RADIUS;
+    const size = box.getSize(new THREE.Vector3());
+    // three's world is y up: the ground's spread is x and z
+    return Math.max(0.15, Math.hypot(size.x, size.z) / 2 + 0.05);
+  }
+
+  /** The device's mark as `marked` says, made again only when it changed (or the robot was built since). */
+  function showMark(h: Held): void {
+    const kind = kindOf(h);
+    if (h.mark?.kind === kind && h.mark.robot === h.robot) return;
+    if (!kind && !h.mark) return;
+    unmark(h);
+    if (!kind) return;
+    const materials = new Map<any, any>();
+    h.robot?.rosRoot?.traverse((node: any) => {
+      if (!node.isMesh || !node.material) return;
+      materials.set(node, node.material);
+      node.material = Array.isArray(node.material) ? node.material.map(() => markMaterials[kind]) : markMaterials[kind];
+    });
+    const radius = radiusOf(h);
+    // In the holder (ROS, z up): the ring lies on the floor round its feet
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.82, radius, 48),
+      new THREE.MeshBasicMaterial({ color: MARK_COLOURS[kind], side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    ring.name = 'collision-mark';
+    ring.position.z = ABOVE_GRID * 2;
+    ring.renderOrder = 1;
+    h.holder.add(ring);
+    h.mark = { kind, robot: h.robot, materials, ring };
+  }
+
+  function setCollision(marks: CollisionMarks): void {
+    const next = new Map<string, MarkKind>();
+    for (const name of Array.isArray(marks?.hit) ? marks.hit : []) if (typeof name === 'string') next.set(name, 'hit');
+    for (const name of Array.isArray(marks?.stopped) ? marks.stopped : []) if (typeof name === 'string') next.set(name, 'stopped');
+    marked = next;
+    for (const h of held.values()) showMark(h);
   }
 
   // ---- the picture and the camera ----
@@ -641,6 +739,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     pixelAt,
     floorPointAt,
     pagePointOf,
+    setCollision,
     missing: () => missingList.map((m) => ({ ...m })),
     placeOf(id) {
       const h = held.get(id);
@@ -655,7 +754,10 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       dropGeo();
       for (const [type, fn] of handlers) canvas.removeEventListener?.(type, fn);
       observer?.disconnect();
+      for (const h of held.values()) unmark(h);
       disposeObject(scene);
+      markMaterials.hit.dispose();
+      markMaterials.stopped.dispose();
       renderer.dispose();
     },
   };

@@ -3,8 +3,9 @@
  * `handle/name` or from a file), playing the opened one again from the hub's copy (再生, and 頭へ,
  * which goes back to its start), stopping it; what the stream holds
  * (「流れている動きを記録中（n 件）」, 「記録を空にする」); the two saves, the export, the copies kept
- * while PS.com could not be reached (red, with 「再送信する」, and 「取り除く」 on each); signing in with a 6-digit code; and
- * the switch that lets the agent have the stage's frames.
+ * while PS.com could not be reached (red, with 「再送信する」, and 「取り除く」 on each); signing in with a 6-digit code;
+ * what to do on a hit (「当たったとき」), the hits now and 「続ける」 after a pause; and the switch
+ * that lets the agent have the stage's frames.
  *
  * Everything the pane shows here comes from the hub's retained status, so every pane shows the same.
  */
@@ -25,6 +26,39 @@ export interface PaneStatus {
   /** The stream holds as many states as it keeps: later ones are shown, not recorded. */
   full?: boolean;
   defaultSite?: string;
+  /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
+  collision?: {
+    mode: CollisionMode;
+    pairs: [string, string][];
+    stopped: { name: string; with: string }[];
+    paused: boolean;
+  };
+}
+
+/** What to do on a hit (src/plugin/collisions.ts CollisionMode), in the order the select shows them. */
+export type CollisionMode = 'off' | 'notify' | 'stopRobot' | 'stopAll';
+const COLLISION_MODES: [CollisionMode, WordKey][] = [
+  ['off', 'collisionOff'], ['notify', 'collisionNotify'], ['stopRobot', 'collisionStopRobot'], ['stopAll', 'collisionStopAll'],
+];
+
+/** The lines under the play row: each pair hitting now, each robot stopped, and the pause. */
+export function collisionLines(status: PaneStatus | null): string[] {
+  const collision = status?.collision;
+  if (!collision) return [];
+  return [
+    ...(collision.pairs ?? []).map(([a, b]) => word('collisionNow', { a, b })),
+    ...(collision.stopped ?? []).map((s) => word('collisionStopped', { a: s.name, b: s.with })),
+    ...(collision.paused ? [word('collisionPaused')] : []),
+  ];
+}
+
+/** The stage's marks (stage.ts setCollision): both robots of each pair hit, the stopped ones stopped. */
+export function collisionMarks(status: PaneStatus | null): { hit: string[]; stopped: string[] } {
+  const collision = status?.collision;
+  return {
+    hit: [...new Set((collision?.pairs ?? []).flat())],
+    stopped: [...new Set((collision?.stopped ?? []).map((s) => s.name))],
+  };
 }
 
 /** The hub's STREAM_MAX (src/plugin/hub.ts), for the line that says the recording is full. */
@@ -167,7 +201,56 @@ export function mountRecordsUi(opts: {
   mineRow.append(mineHeading, refreshButton);
   const mineList = el('ul', 'ps-list ps-mine');
   const mineNote = el('p', 'ps-hint');
-  opts.playRoot.append(openHeading, mineRow, mineList, mineNote, refRow, fileRow, openedText, siteRow, playRow, playingText);
+  // What to do on a hit, under the play row: the setting, 「続ける」 after a pause, the hits now
+  const collisionBox = el('div', 'ps-collision');
+  collisionBox.hidden = true;
+  const collisionRow = el('div', 'ps-row');
+  const collisionLabel = labelOf('collisionTitle', 'label');
+  const collisionSelect = el('select');
+  collisionSelect.name = 'collision';
+  collisionSelect.id = 'ps-collision-mode';
+  (collisionLabel as HTMLLabelElement).htmlFor = collisionSelect.id;
+  for (const [mode, key] of COLLISION_MODES) {
+    const option = labelOf(key, 'option') as HTMLOptionElement;
+    option.value = mode;
+    collisionSelect.append(option);
+  }
+  const resumeButton = buttonOf('resume');
+  resumeButton.hidden = true;
+  collisionRow.append(collisionLabel, collisionSelect, resumeButton);
+  const collisionList = el('div', 'ps-collision-lines');
+  collisionBox.append(collisionRow, collisionList);
+  opts.playRoot.append(openHeading, mineRow, mineList, mineNote, refRow, fileRow, openedText, siteRow, playRow, playingText, collisionBox);
+
+  collisionSelect.addEventListener('change', async () => {
+    const mode = collisionSelect.value;
+    collisionSelect.disabled = true;
+    try {
+      const answer = await api.post('scene/collision', { mode });
+      const set = answer?.status?.collision?.mode;
+      collisionSelect.value = typeof set === 'string' ? set : mode;
+    } catch (e) {
+      // the hub's answer decides what is shown
+      collisionSelect.value = status?.collision?.mode ?? mode;
+      fail(e);
+    } finally {
+      collisionSelect.disabled = false;
+    }
+  });
+  resumeButton.addEventListener('click', () => { api.post('stream/resume').catch(fail); });
+
+  function showCollision(): void {
+    const collision = status?.collision;
+    collisionBox.hidden = !collision;
+    if (!collision) return;
+    if (!collisionSelect.disabled) collisionSelect.value = collision.mode;
+    resumeButton.hidden = !collision.paused;
+    collisionList.replaceChildren(...collisionLines(status).map((line) => {
+      const p = el('p', 'ps-line ps-error ps-collision-line');
+      p.textContent = line;
+      return p;
+    }));
+  }
 
   let site: string | null = null;
   function showSite(): void {
@@ -397,6 +480,7 @@ export function mountRecordsUi(opts: {
     fullText.textContent = full ?? '';
     fullText.hidden = !full;
     showSite();
+    showCollision();
 
     const offered = saveButtons(status);
     overButton.hidden = !offered.over;

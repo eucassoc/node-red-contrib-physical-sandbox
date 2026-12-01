@@ -25,3 +25,16 @@ test('a word is filled by name, and a name not given is left as it is', () => {
   assert.equal(en('recording', { n: 3 }), 'Recording the stream (3)');
   assert.equal(ja('unsent'), 'PS.com 未保存: {name}');
 });
+
+test('the words of a hit are the fixed ones', () => {
+  const both = (key: keyof typeof WORDS) => [WORDS[key].ja, WORDS[key].en];
+  assert.deepEqual(both('collisionTitle'), ['当たったとき', 'On a hit']);
+  assert.deepEqual(both('collisionOff'), ['調べない', 'Do not check']);
+  assert.deepEqual(both('collisionNotify'), ['知らせるだけ', 'Only tell']);
+  assert.deepEqual(both('collisionStopRobot'), ['当たったロボットを止める', 'Stop the robot that hit']);
+  assert.deepEqual(both('collisionStopAll'), ['全体を止める', 'Stop everything']);
+  assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
+  assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
+  assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
+  assert.deepEqual(both('resume'), ['続ける', 'Go on']);
+});
