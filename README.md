@@ -56,6 +56,15 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 - **Saving.** "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record under a name you give. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
 - **The agent switch.** "Share frames with the agent" is off by default and off again after a restart. While it is on, an agent connected through `ps-nodered-mcp` can ask for the pane's pictures (see "Claude Desktop" below).
+- **On a hit.** What happens when two robots hit: "Do not check", "Only tell" (the default: the robots that hit
+  turn red and `ps in` sends the events below), "Stop the robot that hit" (a played robot stops just before the
+  robot it would hit and stays there until the play ends, is stopped or starts again) or "Stop everything" (the
+  same, and every play pauses until you press "Go on"). Only a played motion is stopped, never the states that
+  come from MQTT through `ps in`. After upgrading from 0.3.4, robots that hit turn red, as "Only tell" is the
+  default; choose "Do not check" for the behaviour of 0.3.4. The setting is kept in
+  `<userDir>/physical-sandbox/collision.json`, not in the record. The setting and the stopped robots are one per
+  Node-RED, shared by the pane's play, the agent's and every `ps play` node: starting or stopping one play frees
+  the robots another play stopped.
 
 ## `ps in`: from MQTT into the pane
 
@@ -72,8 +81,11 @@ least one of `joints` and `position` (metres, ROS axes), or for an item
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
 Each robot of the pair gets one message, and `at` is that of the state that made the hit. Robots touching are
-not hitting; items, robots whose bundle.json gives no `dimensions`, and a robot and the one it stands on are not
-checked. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
+not hitting; items, robots whose bundle.json gives no `dimensions`, and a robot riding another are not
+checked. On "Stop the robot that hit" and "Stop everything" (the pane's "On a hit"), a `hit` means that a played
+robot stopped just before the other one: the robot that stopped gets `"stopped": true` in its payload, and the
+pair's `clear` comes when the stop is released (the play ends, is stopped or starts again), not when the robots
+part. A `clear` made by a release carries the time of the release as `at`. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
 event twice. These events are not recorded.
 
 ## `ps play`: from a record out to MQTT
@@ -88,6 +100,11 @@ same message.
 
 What `ps play` plays is not recorded in the pane, and neither are its messages when they come back through a
 broker and `ps in`; they still move the robots.
+
+On the pane's "Stop the robot that hit", the states of a robot that stopped are not sent on the output either,
+so a robot listening through `mqtt out` stops where the pane's does. On "Stop everything", the node pauses with
+every play and goes on when "Go on" is pressed. Each start, stop, rewind, loop round and end of the node frees
+the robots that were stopped, and so does a deploy.
 
 ## Robots only this machine has
 
