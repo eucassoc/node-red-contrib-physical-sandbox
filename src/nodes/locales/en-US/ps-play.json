@@ -34,7 +34,8 @@
       "playing": "Playing __n__/__m__",
       "ended": "Finished __n__/__m__",
       "stopped": "Stopped __n__/__m__",
-      "rewound": "At the start __n__/__m__"
+      "rewound": "At the start __n__/__m__",
+      "paused": "Paused (a hit)"
     }
   }
 }

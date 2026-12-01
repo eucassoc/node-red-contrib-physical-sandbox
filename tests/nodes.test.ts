@@ -633,3 +633,31 @@ test('the stop command of ps play frees the robot it stopped', async () => {
   assert.deepEqual(kinds(events).slice(2), [['ps/local/a/event', 'clear', 'b'], ['ps/local/b/event', 'clear', 'a']]);
   hub.close();
 });
+
+test('a ps play node pauses with the hub and goes on with it', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing } = await stopHub(clock);
+  hub.setCollisionMode('stopAll');
+  await helper.load(withHub(hub, 'en-US'), playFlow({ record: JSON.stringify(crossing) }));
+  const out = collect('out');
+  const node = helper.getNode('play');
+  const seen = statuses(node);
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.equal(hub.status().collision.paused, true);
+  assert.deepEqual(seen.at(-1), { fill: 'yellow', shape: 'ring', text: 'Paused (a hit)' });
+  const a = xsOf(out, 'a').at(-1);
+  assert.ok(a < -0.89, `a went out up to ${a}`);
+  const sent = out.length;
+  clock.advance(2000);
+  await settle();
+  assert.equal(out.length, sent, 'nothing goes out while paused');
+  hub.resume();
+  clock.advance(7000);
+  await settle();
+  assert.equal(xsOf(out, 'c').at(-1), 6);
+  assert.equal(xsOf(out, 'a').at(-1), a);
+  hub.close();
+});

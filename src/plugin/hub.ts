@@ -232,6 +232,10 @@ export interface Hub {
   sizesReady(): Promise<void>;
   /** Hear every hit and clear the hub makes; returns the function that stops hearing. */
   onEvent(listener: (event: CollisionEvent) => void): () => void;
+  /** Go on after a stopAll pause (the stopped robots stay stopped); nothing when not paused. */
+  resume(): void;
+  /** Hear the hub pause and go on (`ps play` nodes pause their own players); returns the function that stops hearing. */
+  onPause(listener: (paused: boolean) => void): () => void;
   close(): void;
 }
 
@@ -371,6 +375,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (normalized.site !== was) {
       collisions.release(was, clock.now());
       collisions.reset(was, clock.now());
+      endPause();
     }
     scene = normalized;
     keepScene();
@@ -779,15 +784,49 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (!sized.has(name)) return false;
     const payload = message.payload as Json;
     const { held, first } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
+    if (first && collisionMode === 'stopAll') pause();
     if (first) publishStatus();
     return held;
   }
 
-  /** Free the robots a play stopped (a clear for each); whether there were any. */
+  /** Free the robots a play stopped (a clear for each) and end a pause; whether there were any or one. */
   function releaseStops(): boolean {
-    if (!collisions.stopped().length) return false;
-    collisions.release(scene.site, clock.now());
+    const had = collisions.stopped().length > 0;
+    if (had) collisions.release(scene.site, clock.now());
+    return endPause() || had;
+  }
+
+  // ---- the stopAll pause ----
+
+  /** Whether a stopAll hit paused every play (until resume, or the stops are released). */
+  let paused = false;
+  const pauseListeners = new Set<(paused: boolean) => void>();
+
+  function tellPause(now: boolean): void {
+    for (const listener of [...pauseListeners]) {
+      try { listener(now); } catch { /* a listener's failure is its own */ }
+    }
+  }
+
+  /** Pause the hub's play and tell the listeners (it may be called from inside the play's own step). */
+  function pause(): void {
+    if (paused) return;
+    paused = true;
+    run?.player.pause();
+    tellPause(true);
+  }
+
+  /** Go on from a pause (the hub's play too); whether it was paused. */
+  function endPause(): boolean {
+    if (!paused) return false;
+    paused = false;
+    run?.player.resume();
+    tellPause(false);
     return true;
+  }
+
+  function resume(): void {
+    if (endPause()) publishStatus();
   }
 
   /** The stream is gone (emptied, another site): the pairs there were are cleared, then counted again from where the robots were placed. */
@@ -834,6 +873,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     // on again: they are counted from where the robots are
     if (value === 'off' || value === 'notify') collisions.release(scene.site, clock.now());
     if (value === 'off' && was !== 'off') collisions.reset(scene.site, clock.now());
+    endPause();
     if (was === 'off' && value !== 'off') syncCollisions(clock.now());
     publishStatus();
     return value;
@@ -919,7 +959,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
       defaultSite: settings.site,
       full: live.length >= streamMax,
-      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: collisions.stopped(), paused: false },
+      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: collisions.stopped(), paused },
     };
   }
 
@@ -1050,6 +1090,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     useBundles: (read) => { readBundle = read; readSizes(); },
     sizesReady: () => sizesRead,
     onEvent: (listener) => collisions.onEvent(listener),
+    resume,
+    onPause(listener) {
+      pauseListeners.add(listener);
+      return () => { pauseListeners.delete(listener); };
+    },
     close,
   };
 }

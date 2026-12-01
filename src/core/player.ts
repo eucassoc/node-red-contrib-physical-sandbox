@@ -55,6 +55,11 @@ export interface Player {
   start(): void;
   /** Stop where it is. */
   stop(): void;
+  /** Hold where it is (nothing while not playing or already paused); `start` and `stop` end it. */
+  pause(): void;
+  /** Go on from where it paused: the messages due after the pause come as late as the pause was long. */
+  resume(): void;
+  paused(): boolean;
   /** How many messages of this round have gone. */
   sent(): number;
   /** Where it is on the record's time [s, to the millisecond]. */
@@ -70,6 +75,8 @@ export function createPlayer(o: PlayerOptions): Player {
   let start = clock.now();
   let timer: unknown = null;
   let running = false;
+  /** When it paused (on the clock), or null while not paused. */
+  let pausedAt: number | null = null;
   /** Each start and stop begins a new run: a step of an older one does nothing more. */
   let run = 0;
 
@@ -112,6 +119,7 @@ export function createPlayer(o: PlayerOptions): Player {
       run += 1;
       next = 0;
       start = clock.now();
+      pausedAt = null;
       running = messages.length > 0;
       if (running) step();
     },
@@ -119,8 +127,23 @@ export function createPlayer(o: PlayerOptions): Player {
       halt();
       run += 1;
       running = false;
+      pausedAt = null;
     },
+    pause() {
+      if (!running || pausedAt !== null) return;
+      halt();
+      run += 1; // a step under way (the pause came from onMessage) sends nothing more
+      pausedAt = clock.now();
+    },
+    resume() {
+      if (pausedAt === null) return;
+      start += clock.now() - pausedAt;
+      pausedAt = null;
+      run += 1;
+      step();
+    },
+    paused: () => pausedAt !== null,
     sent: () => next,
-    t: () => Math.round((clock.now() - start) * speed) / 1000,
+    t: () => Math.round(((pausedAt ?? clock.now()) - start) * speed) / 1000,
   };
 }

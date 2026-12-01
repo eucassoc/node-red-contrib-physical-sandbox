@@ -363,6 +363,8 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.post(`${P}/stream/play`, write, jsonBody, handle(async (req, res) => { res.json(await actions.play(req.body)); }));
 
   app.post(`${P}/stream/stop`, write, handle((req, res) => { hub.stop(); res.json({ status: hub.status() }); }));
+  // Go on after a stopAll pause (the stopped robots stay stopped)
+  app.post(`${P}/stream/resume`, write, handle((req, res) => { hub.resume(); res.json({ status: hub.status() }); }));
   app.post(`${P}/stream/clear`, write, handle(async (req, res) => { res.json(await actions.clear()); }));
 
   // ---- saving ----

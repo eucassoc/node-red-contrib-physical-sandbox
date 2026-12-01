@@ -807,3 +807,100 @@ test('the agent\'s states of a stopped robot are still kept, so a save has the w
   assert.equal(trace.samples.at(-1).position[0], 3);
   hub.close();
 });
+
+// ---- stopAll (2026-12-01) ----
+
+/** As threeRobots, on stopAll, with any more robots given, and every pause and go-on heard. */
+async function stopAllRobots(more: unknown[] = []) {
+  const s = setup();
+  const names: Record<string, string> = { a: 'a', b: 'b', c: 'c' };
+  for (const d of more as any[]) names[d.id] = d.id;
+  s.hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [0, 0, 0]), robot('c', [0, 5, 0]), ...more] as any, names });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  s.hub.setCollisionMode('stopAll');
+  const events: any[] = [];
+  s.hub.onEvent((e) => events.push(e));
+  const pauses: boolean[] = [];
+  s.hub.onPause((paused) => pauses.push(paused));
+  return { ...s, events, pauses };
+}
+
+test('stopAll pauses the play when a robot stops, and resume lets the others finish', async () => {
+  const { red, hub, clock, pauses } = await stopAllRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.equal(hub.status().collision.paused, true);
+  assert.deepEqual(pauses, [true]);
+  const a = lastX(red.published, 'a');
+  const c = lastX(red.published, 'c');
+  assert.ok(a < -0.89, `a stopped at ${a}`);
+  const t = hub.status().playing!.t;
+  clock.advance(2000);
+  assert.equal(lastX(red.published, 'c'), c, 'c does not move while paused');
+  assert.equal(hub.status().playing!.t, t, 'the play stays, its time held');
+  hub.resume();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }], 'the stopped robot stays stopped');
+  clock.advance(7000);
+  assert.equal(lastX(red.published, 'c'), 6);
+  assert.equal(lastX(red.published, 'a'), a);
+  assert.equal(hub.status().playing, null);
+  hub.close();
+});
+
+test('a second robot that stops pauses it again', async () => {
+  const { red, hub, clock, pauses } = await stopAllRobots([robot('d', [5, 5, 0])]);
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  hub.resume();
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  assert.deepEqual(pauses, [true, false, true]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  const c = lastX(red.published, 'c');
+  assert.ok(c < 5 - 0.89, `c stopped at ${c}`);
+  hub.close();
+});
+
+test('stop, a new play and playStarted end the pause', async () => {
+  const { hub, clock, pauses } = await stopAllRobots();
+  const record = crossingRecord(hub.scene());
+  const pauseIt = () => {
+    hub.play(record);
+    clock.advance(3000);
+    assert.equal(hub.status().collision.paused, true);
+  };
+  pauseIt();
+  hub.stop();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  pauseIt();
+  hub.play(record);
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false, true, false]);
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  hub.playStarted();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false, true, false, true, false]);
+  hub.stop();
+  assert.deepEqual(pauses, [true, false, true, false, true, false], 'no second false when not paused');
+  hub.close();
+});
+
+test('resume while not paused does nothing', async () => {
+  const { red, hub, clock, pauses } = await stopAllRobots();
+  hub.resume();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(1000);
+  const c = lastX(red.published, 'c');
+  hub.resume();
+  assert.equal(lastX(red.published, 'c'), c);
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, []);
+  hub.close();
+});

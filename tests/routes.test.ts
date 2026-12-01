@@ -97,6 +97,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
+      ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
       ['POST', '/physical-sandbox/stream/clear', 'flows.write'],
       ['POST', '/physical-sandbox/record/save', 'flows.write'],
       ['POST', '/physical-sandbox/record/export', 'flows.write'],
@@ -1210,4 +1211,25 @@ test('a full stream says so in the status; later states still reach the panes', 
   assert.equal(PANE_STREAM_MAX, STREAM_MAX, 'the pane says the hub\'s number');
   assert.equal(fullLine({ full: true }), `記録できる上限（${STREAM_MAX} 件）に達しました。これより後の動きは表示されますが、記録されません`);
   assert.equal(fullLine({ full: false }), null);
+});
+
+test('POST stream/resume goes on', async () => {
+  const s = await setup();
+  try {
+    const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
+    s.hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [0, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+    s.hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
+    await s.hub.sizesReady();
+    s.hub.setCollisionMode('stopAll');
+    const messages: any[] = [];
+    for (let i = 0; i <= 60; i += 1) messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [Math.round((-3 + i * 0.1) * 10) / 10, 0, 0], yaw: 0 } });
+    s.hub.playMessages(messages);
+    s.clock.advance(3000);
+    assert.equal(s.hub.status().collision.paused, true);
+    const r = await s.call('POST', '/physical-sandbox/stream/resume');
+    assert.equal(r.status, 200);
+    assert.equal(r.json.status.collision.paused, false);
+    assert.deepEqual(r.json.status.collision.stopped, [{ name: 'a', with: 'b' }]);
+    assert.notEqual(r.json.status.playing, null);
+  } finally { await s.close(); }
 });

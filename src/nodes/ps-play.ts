@@ -7,7 +7,8 @@
  * one on the node's output as `{topic, payload}` (for `mqtt out`) and to the hub as `record` (the
  * pane shows it; the stream buffer does not keep it). The node keeps its own playback, apart from
  * the pane's. A state the hub holds (its robot stopped before another, on `stopRobot`) is not sent
- * on; each start, end, stop, rewind and loop round frees the robots a play stopped.
+ * on; each start, end, stop, rewind and loop round frees the robots a play stopped. On `stopAll`
+ * the node pauses with the hub (a hit) and goes on when the hub does.
  *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
  * where it is, `rewind` stops and goes back to the beginning without sending anything; or
@@ -118,7 +119,7 @@ export default function psPlayNode(RED: NodeAPI): void {
             ? hub.pushPlayed({ topic, payload: structuredClone(payload) })
             : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
           if (!held) node.send({ topic, payload: structuredClone(payload) });
-          if (sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
+          if (!player?.paused() && sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
             lastShown = clock.now();
             show('green', 'dot', count('playing', sent));
           }
@@ -191,9 +192,22 @@ export default function psPlayNode(RED: NodeAPI): void {
         });
     });
 
+    // A stopAll hit pauses every play, this node's too, until the hub goes on (an older hub has no onPause)
+    const stopHearing = hubOf()?.onPause?.((paused) => {
+      if (!player) return;
+      if (paused) {
+        player.pause();
+        if (player.paused()) show('yellow', 'ring', T('paused'));
+      } else if (player.paused()) {
+        player.resume();
+        if (player.sent() < player.count) show('green', 'dot', count('playing', player.sent()));
+      }
+    });
+
     node.on('close', () => {
       generation += 1;
       player?.stop();
+      stopHearing?.();
     });
   }
   RED.nodes.registerType('ps play', PsPlay);
