@@ -961,3 +961,40 @@ test('a site change while paused replays nothing into the old site', async () =>
   assert.equal(states(red.published).length, before, 'the leftover local states are not shown');
   hub.close();
 });
+
+// ---- collisionsNow (2026-12-01) ----
+
+function crossingStates(): any[] {
+  const messages: any[] = [{ topic: 'ps/local/b/state', payload: { at: 0, position: [0, 0, 0], yaw: 0 }, at: 0 }];
+  for (let i = 0; i <= 60; i += 1) {
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+  }
+  return messages;
+}
+
+test('collisionsNow finds when two traces overlap', async () => {
+  const { hub, clock, events } = await twoRobots();
+  hub.playMessages(crossingStates(), {});
+  clock.advance(7000);
+  hub.stop();
+  const before = JSON.stringify(hub.status());
+  const count = events.length;
+  const answer = hub.collisionsNow()!;
+  assert.equal(answer.duration, 6);
+  assert.equal(answer.collisions.length, 1);
+  const [c] = answer.collisions;
+  assert.deepEqual([c.a, c.b], ['a', 'b']);
+  assert.ok(c.from >= 2.1 && c.from <= 2.3, `from ${c.from}`);
+  assert.ok(c.to >= 3.7 && c.to <= 3.9, `to ${c.to}`);
+  assert.equal(events.length, count, 'no event');
+  assert.equal(JSON.stringify(hub.status()), before, 'the status is not changed');
+  hub.setCollisionMode('off');
+  assert.equal(hub.collisionsNow()!.collisions.length, 1, 'answers by the record whatever the mode');
+  hub.close();
+});
+
+test('collisionsNow is null with no states', async () => {
+  const { hub } = await twoRobots();
+  assert.equal(hub.collisionsNow(), null);
+  hub.close();
+});

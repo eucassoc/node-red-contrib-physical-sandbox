@@ -142,7 +142,7 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
       + 'at the times written (whatever the speed), so ps_record_save saves them. Each play takes the place of the states the last ps_stream_play '
       + 'kept (a new attempt replaces the last one; live states from MQTT and the opened record stay); append: true keeps both. Over a record '
       + 'opened in the pane they take the place of the traces of the devices they move. Answers count, duration [s], invalid, otherSite, '
-      + 'unknownNames and the status.',
+      + 'unknownNames and the status. Where the setting stops robots on a hit (ps_scene_collision), a stopped robot\'s state is not shown in the pane, but it stays in the stream.',
     inputSchema: z.object({
       messages: MESSAGES,
       loop: z.boolean().optional().describe('Go round again at the end (default false).'),

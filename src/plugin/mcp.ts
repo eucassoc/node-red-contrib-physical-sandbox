@@ -27,6 +27,7 @@ import { registerFlowTools } from './tools/flows.js';
 import { registerFrameTools } from './tools/frames.js';
 import { machineAccess, registerMachineTools, type MachineAccess } from './tools/machines.js';
 import { registerStreamTools } from './tools/stream.js';
+import { registerCollisionTools } from './tools/collision.js';
 
 export const MCP_ROUTE = '/physical-sandbox/mcp';
 export const MCP_BODY_LIMIT = 5 * 1024 * 1024;
@@ -87,6 +88,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
   registerFlowTools(server, link);
   registerMachineTools(server, hub, ctx.machines);
   registerStreamTools(server, hub, ctx.actions, ctx.fetchImpl);
+  registerCollisionTools(server, hub);
   registerFrameTools(server, hub, link);
 }
 

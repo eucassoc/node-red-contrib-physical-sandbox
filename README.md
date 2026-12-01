@@ -154,6 +154,7 @@ Limits of "this computer only":
 - **Work out poses.** Inverse kinematics for a chain of a robot (position only in this version): the joint angles that put a hand at a point, or the closest ones when it is out of reach.
 - **Set the scene and play motion.** Place or remove robots, play state messages in the pane (a new attempt replaces the last one; loops can be stopped), and turn messages into a record for a `ps play` node.
 - **Choose a public background.** Show the town round an address or a latitude and longitude in Japan, as the pane's "Background by address or latitude and longitude" does (`ps_scene_background`), or take it away. An address the agent gives is searched by GSI's address search from Node-RED (see below).
+- **Check collisions.** Ask when robots of the record overlap (`ps_collisions`, checked every 0.1 s on the record's own motion), choose what to do on a hit (`ps_scene_collision`: off, notify, stopRobot or stopAll) and go on after a stopAll pause (`ps_stream_resume`).
 - **Open and save records.** Open a PS.com record, and save the stream as a new record or as the next version of the open one (same rules as the pane).
 - **Work on flows.** Read the flows in the open editor and propose a flow (see "No deploying" below). Reading the flows (`ps_flows_read`) sends them to the agent, and through it to its AI provider: function nodes' code, broker addresses and the values of environment variables that are not secret (credentials are never included).
 - **Look at the pane.** Only while the switch below is on.

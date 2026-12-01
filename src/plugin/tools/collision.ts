@@ -1,0 +1,40 @@
+/**
+ * The collision tools: when robots of the record overlap (`ps_collisions`), what to do on a hit
+ * (`ps_scene_collision`) and going on after a stopAll pause (`ps_stream_resume`).
+ */
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Hub } from '../hub.js';
+
+const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
+const failed = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
+
+export function registerCollisionTools(server: McpServer, hub: Hub): void {
+  server.registerTool('ps_collisions', {
+    description: 'When robots of the record a save would write overlap, whatever the on-a-hit setting is: the record\'s own motion is checked every 0.1 s. '
+      + 'Answers collisions (a and b are outside names with a < b, from and to the first and last checked time [s] they overlap; a pair that '
+      + 'overlaps, parts and overlaps again gives two entries) and duration [s]. Robots only: items, the parts of one robot and robots whose size is not read are not checked. '
+      + 'Nothing is changed or sent. It fails when there are no states.',
+  }, async () => {
+    const answer = hub.collisionsNow();
+    return answer ? text(answer) : failed('There are no states to check: play or open a record first / チェックできる状態がありません');
+  });
+
+  server.registerTool('ps_scene_collision', {
+    description: 'What to do when a replayed robot hits another, as the pane\'s 「当たったとき」 does: off checks nothing, notify only tells (a hit and a clear event '
+      + 'ps/<site>/<name>/event for both robots; the default), stopRobot stops the robot that would hit (its state is not shown, though the record keeps it), '
+      + 'stopAll pauses every play (ps_stream_resume goes on). Only replays stop: states from MQTT and moves by hand never do. The setting is kept on this machine, not in records. '
+      + 'Answers mode and the status.',
+    inputSchema: z.object({ mode: z.enum(['off', 'notify', 'stopRobot', 'stopAll']).describe('What to do on a hit.') }),
+  }, async ({ mode }) => {
+    hub.setCollisionMode(mode);
+    return text({ mode: hub.collisionMode(), status: hub.status() });
+  });
+
+  server.registerTool('ps_stream_resume', {
+    description: 'Go on after a stopAll pause (robots that stopped stay stopped until the play ends, stops or starts again). Nothing happens when nothing is paused. Answers the status.',
+  }, async () => {
+    hub.resume();
+    return text({ status: hub.status() });
+  });
+}
