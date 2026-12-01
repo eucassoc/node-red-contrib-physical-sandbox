@@ -29,6 +29,13 @@
  * (`onEvent`: `ps in`'s second output) as `ps/<site>/<name>/event`. The events are not states: they
  * are neither kept nor saved. What to do on a hit (`collisionMode`) is kept in
  * `<userDir>/physical-sandbox/collision.json`.
+ *
+ * On `stopRobot` (and, for now, `stopAll`) a played state (`record`, `agent`) that would move a
+ * robot into another is held: the robot stops just before it and takes nothing more (no position,
+ * yaw or joints) until it is released, at the start of a play, a loop's next round, the end of a
+ * play, `stop`, `playStarted` (a `ps play` node begins), emptying the stream, another site, or the
+ * mode set to off or notify. A held state is neither kept, nor shown, nor noted for its echo. Live
+ * (`mqtt`) states are never held.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -134,6 +141,10 @@ export interface Hub {
    * it must not take the place of an opened record's trace.
    */
   push(message: unknown, from: From, opts?: { retained?: boolean }): boolean;
+  /** One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped (do not send it on). */
+  pushPlayed(message: unknown): { held: boolean };
+  /** A `ps play` node begins a play: the robots a play stopped are free again. */
+  playStarted(): void;
   /** Play a record's state messages to the panes in time (not into the buffer); a play under way stops first. */
   play(record: unknown, opts?: { loop?: boolean; speed?: number; source?: string }): { count: number; duration: number };
   /**
@@ -354,8 +365,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function replaceScene(next: unknown): Scene {
     const was = scene.site;
     const normalized = normalizeScene(next, settings.site);
-    // Another site (setSite, a record opened, setScene): the pairs end on the site they were on
-    if (normalized.site !== was) collisions.reset(was, clock.now());
+    // Another site (setSite, a record opened, setScene): the stops and the pairs end on the site they were on
+    if (normalized.site !== was) {
+      collisions.release(was, clock.now());
+      collisions.reset(was, clock.now());
+    }
     scene = normalized;
     keepScene();
     publish(SCENE_TOPIC, scene, true);
@@ -426,7 +440,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   /** A message from outside (`ps in`, `ps play`, the agent). */
   function push(raw: unknown, from: From, opts: { retained?: boolean } = {}): boolean {
-    return accept(raw, from, opts, true);
+    return accept(raw, from, opts, true) !== false;
+  }
+
+  function pushPlayed(raw: unknown): { held: boolean } {
+    return { held: accept(raw, 'record', {}, true) === 'held' };
   }
 
   /**
@@ -434,16 +452,18 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    * came from outside (`ps play`, whose output may go to a broker); the pane's own playback never
    * leaves the hub. `keep: false`: a state that moves the panes but is kept already (an agent loop's
    * later rounds); `keepAt`: kept at this time instead of the one it was played at (the agent's own).
+   * 'held': a played state of a stopped robot, which nothing takes.
    */
-  function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, fromOutside: boolean): boolean {
+  function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, fromOutside: boolean): boolean | 'held' {
     const message = validMessage(raw);
     if (!message) return false;
     const topic = parseTopic(message.topic)!;
     if (topic.site !== scene.site) return false;
     if (topic.kind === 'state') {
+      const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
+      if (from !== 'mqtt' && type !== 'item' && heldByStop(topic.id, message)) return 'held';
       if (from === 'record' && fromOutside) notePlayed(message);
       const echo = from === 'mqtt' && isEcho(message);
-      const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       if (!applyState(store, { id: message.topic, type }, message.payload)) return false;
       if (from !== 'record' && opts.retained !== true && opts.keep !== false && !echo) {
         const at = opts.keepAt;
@@ -548,6 +568,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   function clearStream(): void {
     if (run?.source === 'agent') stopRun();
+    releaseStops();
     emptyStream();
     resetCollisions();
     tick();
@@ -567,14 +588,16 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m) => { accept(m, 'record', {}, false); },
-      onRound: publishStatus,
+      onRound: () => { releaseStops(); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
+        releaseStops();
         publishStatus();
       },
     });
     if (messages.length) run = { player, source: o.source ?? 'record' };
+    releaseStops();
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration };
@@ -588,7 +611,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   function stop(): void {
-    if (stopRun()) publishStatus();
+    const stopped = stopRun();
+    if (releaseStops() || stopped) publishStatus();
   }
 
   // ---- playing the agent's messages ----
@@ -644,14 +668,16 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m, sent) => { accept(m, 'agent', { keep: round === 0, keepAt: start + messages[sent - 1].at }, false); },
-      onRound: () => { round += 1; publishStatus(); },
+      onRound: () => { round += 1; releaseStops(); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
+        releaseStops();
         publishStatus();
       },
     });
     run = { player, source: 'agent' };
+    releaseStops();
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration, invalid, otherSite, unknownNames };
@@ -732,6 +758,27 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisions.check(scene.site, at).length) publishStatus();
   }
 
+  /**
+   * Whether a played state of robot `name` is held (stopRobot, stopAll): its robot is stopped, or
+   * would go into another one. Where it would go: the state's position and yaw, else where it is.
+   */
+  function heldByStop(name: string, message: Message): boolean {
+    if (collisionMode !== 'stopRobot' && collisionMode !== 'stopAll') return false;
+    if (!sized.has(name)) return false;
+    const payload = message.payload as Json;
+    const before = collisions.stopped().length;
+    const { held } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
+    if (held && collisions.stopped().length !== before) publishStatus();
+    return held;
+  }
+
+  /** Free the robots a play stopped (a clear for each); whether there were any. */
+  function releaseStops(): boolean {
+    if (!collisions.stopped().length) return false;
+    collisions.release(scene.site, clock.now());
+    return true;
+  }
+
   /** The stream is gone (emptied, another site): the pairs there were are cleared, then counted again from where the robots were placed. */
   function resetCollisions(): void {
     collisions.reset(scene.site, clock.now());
@@ -772,7 +819,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       rmSync(tmp, { force: true });
       RED.log?.warn?.(`physical-sandbox: collision.json: ${(e as Error)?.message ?? e}`);
     }
-    // Off: the pairs there were are cleared; on again: they are counted from where the robots are
+    // Off or only telling: the stopped robots are free; off: the pairs there were are cleared too;
+    // on again: they are counted from where the robots are
+    if (value === 'off' || value === 'notify') collisions.release(scene.site, clock.now());
     if (value === 'off' && was !== 'off') collisions.reset(scene.site, clock.now());
     if (was === 'off' && value !== 'off') syncCollisions(clock.now());
     publishStatus();
@@ -795,6 +844,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   function open(record: Json, source: Opened): Scene {
     stopRun();
+    releaseStops();
     const { scene: from } = recordToMessages(record);
     const sameFloor = from.floor !== null && cornersKey(from.floor) === cornersKey(scene.floor);
     const next: Scene = {
@@ -858,7 +908,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
       defaultSite: settings.site,
       full: live.length >= streamMax,
-      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: [], paused: false },
+      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: collisions.stopped(), paused: false },
     };
   }
 
@@ -960,6 +1010,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       return shown;
     },
     push,
+    pushPlayed,
+    playStarted: () => { if (releaseStops()) publishStatus(); },
     play,
     playMessages,
     sortMessages,

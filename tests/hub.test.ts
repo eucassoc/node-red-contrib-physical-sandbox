@@ -687,3 +687,103 @@ test('a size read that ends after close does nothing', async () => {
   assert.deepEqual(events, [], 'the overlapping robots are not checked after close');
   assert.deepEqual(hub.status().collision.pairs, []);
 });
+
+// ---- stopRobot (2026-12-01) ----
+
+/** a at x −3 and b at the origin (as in the tests above), c 5 m off along y; mode stopRobot, sizes read, every event heard. */
+async function threeRobots(a: number[] = [-3, 0, 0], b: number[] = [0, 0, 0]) {
+  const s = setup();
+  s.hub.setScene({ devices: [robot('a', a), robot('b', b), robot('c', [0, 5, 0])] as any, names: { a: 'a', b: 'b', c: 'c' } });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  s.hub.setCollisionMode('stopRobot');
+  const events: any[] = [];
+  s.hub.onEvent((e) => events.push(e));
+  return { ...s, events };
+}
+const r1 = (v: number) => Math.round(v * 10) / 10;
+/** a moving along x from −3 to 3 and c from 0 to 6 (y 5), every 0.1 s, 0.1 m a step. */
+function crossingRecord(scene: any) {
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/c/state', payload: { at: i * 100, position: [r1(i * 0.1), 5, 0], yaw: 0 }, at: i * 100 });
+  }
+  return messagesToRecord(scene, messages).record;
+}
+const lastX = (published: { topic: string; data: any }[], name: string) =>
+  states(published).filter((m) => m.topic === `ps/local/${name}/state` && Array.isArray(m.payload.position)).at(-1)?.payload.position[0];
+
+test('a played robot stops just before the one it would hit, and the others play to the end', async () => {
+  const { red, hub, clock } = await threeRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(7000);
+  assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
+  assert.equal(lastX(red.published, 'c'), 6);
+  assert.equal(hub.status().playing, null);
+});
+
+test('the stop is told once, with stopped on the one that stopped', async () => {
+  const { hub, clock, events } = await threeRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event, e.payload.with, e.payload.stopped]), [
+    ['ps/local/a/event', 'hit', 'b', true],
+    ['ps/local/b/event', 'hit', 'a', undefined],
+  ]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  clock.advance(4000);
+  assert.deepEqual(events.slice(2).map((e) => [e.topic, e.payload.event, e.payload.with]), [
+    ['ps/local/a/event', 'clear', 'b'],
+    ['ps/local/b/event', 'clear', 'a'],
+  ]);
+  assert.deepEqual(hub.status().collision.stopped, []);
+});
+
+test('a played state with joints only is held too once its robot is stopped', async () => {
+  const { red, hub, clock } = await threeRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  const before = states(red.published).length;
+  assert.equal(hub.push({ topic: 'ps/local/a/state', payload: { at: clock.now(), joints: { j: 1 } } }, 'record'), true);
+  assert.equal(hub.push({ topic: 'ps/local/c/state', payload: { at: clock.now(), joints: { j: 1 } } }, 'record'), true);
+  assert.deepEqual(states(red.published).slice(before).map((m) => [m.topic, m.payload.joints]), [['ps/local/c/state', { j: 1 }]]);
+  hub.close();
+});
+
+test('a live state is never held', async () => {
+  const { red, hub, events } = await threeRobots();
+  assert.equal(moveTo(hub, 'a', 1000, [0.3, 0, 0]), true);
+  assert.deepEqual(states(red.published).at(-1).payload.position, [0.3, 0, 0]);
+  assert.deepEqual(events, [
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+  ]);
+  assert.deepEqual(hub.status().collision.stopped, []);
+});
+
+test('two robots placed overlapping are both free to play', async () => {
+  const { red, hub, clock } = await threeRobots([0, 0, 0], [0, 0, 0]);
+  const messages: any[] = [];
+  for (let i = 0; i <= 30; i += 1) {
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/b/state', payload: { at: i * 100, position: [r1(-i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+  }
+  hub.play(messagesToRecord(hub.scene(), messages).record);
+  clock.advance(4000);
+  assert.equal(lastX(red.published, 'a'), 3);
+  assert.equal(lastX(red.published, 'b'), -3);
+  assert.deepEqual(hub.status().collision.stopped, []);
+});
+
+test('playing again frees the stopped robot', async () => {
+  const { red, hub, clock } = await threeRobots();
+  const record = crossingRecord(hub.scene());
+  hub.play(record);
+  clock.advance(3000);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  hub.play(record);
+  assert.equal(lastX(red.published, 'a'), -3);
+  assert.deepEqual(hub.status().collision.stopped, []);
+  hub.close();
+});

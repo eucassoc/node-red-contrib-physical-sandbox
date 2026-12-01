@@ -1,6 +1,7 @@
 // The nodes, run in node-red-node-test-helper: `ps in` takes MQTT messages into the hub, `ps play`
-// plays a record out. The helper loads no plugins, so each test gives the nodes a stub hub through
-// RED.plugins.get('physical-sandbox') (or none, to see what a node does without the plugin).
+// plays a record out. The helper loads no plugins, so each test gives the nodes a stub hub (or a real
+// one, for the stops) through RED.plugins.get('physical-sandbox') (or none, to see what a node does
+// without the plugin).
 import { test, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -10,7 +11,10 @@ import { join } from 'node:path';
 import psInNode from '../src/nodes/ps-in.js';
 import psPlayNode from '../src/nodes/ps-play.js';
 import { PsComClient } from '../src/core/pscom-client.js';
-import { fakeClock } from './helpers/fake-red.js';
+import { fakeClock, fakeRed } from './helpers/fake-red.js';
+import { createHub } from '../src/plugin/hub.js';
+import { messagesToRecord } from '../src/core/stream.js';
+import { readSettings } from '../src/plugin/settings.js';
 import { FakePsCom } from './helpers/fake-pscom.js';
 import { catalogUnderscore } from './helpers/node-catalog.js';
 
@@ -531,4 +535,38 @@ test('ps play words a PS.com refusal from the plugin\'s own copy of the error cl
     assert.equal((seen.at(-1) as any).text, text, error.name);
     await helper.unload();
   }
+});
+
+test('ps play does not send on the states of a robot that stopped', async () => {
+  const clock = fakeClock(START);
+  const userDir = mkdtempSync(join(tmpdir(), 'ps-nodes-'));
+  const hub = createHub(fakeRed({ userDir }).RED, { userDir, settings: readSettings({}, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
+  const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
+  hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [0, 0, 0]), robot('c', [0, 5, 0])] as any, names: { a: 'a', b: 'b', c: 'c' } });
+  hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
+  await hub.sizesReady();
+  hub.setCollisionMode('stopRobot');
+  // a along x from -3 to 3 (into b) and c from 0 to 6 (y 5, apart), every 0.1 s
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/c/state', payload: { at: i * 100, position: [r1(i * 0.1), 5, 0], yaw: 0 }, at: i * 100 });
+  }
+  const crossing = messagesToRecord(hub.scene(), messages).record;
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
+  const out = collect('out');
+  const node = helper.getNode('play');
+  const xs = (name: string) => out.filter((m) => m.topic === `ps/local/${name}/state`).map((m) => m.payload.position[0]);
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(7000);
+  await settle();
+  assert.ok(xs('a').at(-1) < -0.89, `a went out up to ${xs('a').at(-1)}`);
+  assert.equal(xs('c').at(-1), 6);
+  out.length = 0;
+  node.receive({ payload: 'start' });
+  await settle();
+  assert.deepEqual(xs('a'), [-3]);
+  hub.close();
 });

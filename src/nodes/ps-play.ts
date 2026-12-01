@@ -6,7 +6,8 @@
  * deploy and kept until the next one). Its state messages go out in time, by the hub's clock: each
  * one on the node's output as `{topic, payload}` (for `mqtt out`) and to the hub as `record` (the
  * pane shows it; the stream buffer does not keep it). The node keeps its own playback, apart from
- * the pane's.
+ * the pane's. A state the hub holds (its robot stopped before another, on `stopRobot`) is not sent
+ * on; each start frees the robots a play stopped.
  *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
  * where it is, `rewind` stops and goes back to the beginning without sending anything; or
@@ -103,6 +104,8 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     /** Play `record` from the beginning, by the hub's clock. */
     function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
+      // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
+      hub.playStarted?.();
       const clock = hub.clock ?? realClock;
       const { messages } = recordToMessages(record, { site: hub.scene().site });
       player = createPlayer({
@@ -111,8 +114,10 @@ export default function psPlayNode(RED: NodeAPI): void {
         speed,
         loop,
         onMessage: ({ topic, payload }, sent) => {
-          hub.push({ topic, payload: structuredClone(payload) }, 'record');
-          node.send({ topic, payload: structuredClone(payload) });
+          const { held } = hub.pushPlayed
+            ? hub.pushPlayed({ topic, payload: structuredClone(payload) })
+            : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
+          if (!held) node.send({ topic, payload: structuredClone(payload) });
           if (sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
             lastShown = clock.now();
             show('green', 'dot', count('playing', sent));
