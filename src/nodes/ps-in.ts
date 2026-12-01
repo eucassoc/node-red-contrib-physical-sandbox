@@ -7,6 +7,10 @@
  * thrown: the first one turns the status yellow. With a site set, other sites' messages are dropped;
  * a site that is not a site name takes nothing and says so in red. Without the plugin the
  * messages still go on to the output (the status says the plugin is missing).
+ *
+ * The second output sends the hub's collision events (`ps/<site>/<name>/event` with
+ * `{at, event: 'hit' | 'clear', with}`), only its own site's when a site is set. Every `ps in`
+ * sends them: two nodes send each event twice.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import { validMessage, type Hub } from '../plugin/hub.js';
@@ -24,6 +28,13 @@ export default function psInNode(RED: NodeAPI): void {
     const badSite = site !== '' && !isTopicName(site);
     let saidUnreadable = false;
     if (badSite) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });
+
+    // The hub's hits and clears on the second output, until the node is closed
+    const stopHearing = badSite ? undefined : hubOf()?.onEvent((event) => {
+      if (site && parseTopic(event.topic)?.site !== site) return;
+      node.send([null, { topic: event.topic, payload: event.payload }]);
+    });
+    node.on('close', () => { stopHearing?.(); });
 
     node.on('input', (msg: any, send: (m: any) => void, done: (err?: Error) => void) => {
       if (badSite) {

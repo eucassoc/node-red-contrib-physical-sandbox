@@ -13,6 +13,10 @@
       "notLoaded": "The plugin is not loaded",
       "unreadable": "Message that cannot be read",
       "badSite": "Not a valid site name"
+    },
+    "outputs": {
+      "messages": "Messages as they came",
+      "events": "Hits and clears"
     }
   }
 }

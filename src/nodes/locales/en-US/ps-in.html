@@ -10,7 +10,20 @@
     <dd>A message the broker kept moves the robots in the pane but is not kept as part of the opened record.</dd>
   </dl>
   <h3>Outputs</h3>
-  <p>The message as it came.</p>
+  <ol class="node-ports">
+    <li>Messages as they came
+      <p>The message as it came.</p>
+    </li>
+    <li>Hits and clears
+      <dl class="message-properties">
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd><code>ps/&lt;site&gt;/&lt;id&gt;/event</code>: the robot that hit or parted</dd>
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>{ at, event: "hit" | "clear", with }</code>: <code>with</code> is the other robot's id; <code>at</code> is that of the state that made it.</dd>
+      </dl>
+    </li>
+  </ol>
   <h3>Details</h3>
   <p>A message that cannot be read is dropped; the first one turns the status yellow. With a <b>Site</b>, only that site's messages are taken; a site that is not a site name takes nothing and turns the status red. Without the plugin, messages still go on to the output.</p>
+  <p>When two robots in the pane hit each other, each of them gets one message on the second output, and another when they part. Robots touching are not hitting; items, robots whose bundle.json gives no size, and a robot and the one it stands on are not checked. With a <b>Site</b>, only that site's are sent. Every <code>ps in</code> node sends them, so two nodes send each one twice. They are not recorded.</p>
 </script>

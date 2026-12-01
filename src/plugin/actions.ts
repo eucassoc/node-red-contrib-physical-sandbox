@@ -155,6 +155,8 @@ export interface Actions {
   catalogFetchFor(ref: string, token: string | undefined): FetchLike;
   /** The kinds of a listing's robots, for placing them later. */
   noteListed(rows: MachineRow[]): void;
+  /** A product's bundle.json (local robots, the cache, then the catalog), or null. */
+  bundleJson(product: string): Promise<Json | null>;
   /** Place a robot or a box (`{id?, product, xyz, yaw?}`), or move one placed already. */
   place(body: Json): Promise<{ device: Device }>;
   /** Take a device off the scene (`{id}`). */
@@ -183,7 +185,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
   /** The kind of each robot of the last listing (machine or object), for placing it. */
   const listedKinds = new Map<string, MachineRow['kind']>();
 
-  async function bundleJsonOf(product: string): Promise<Json | null> {
+  async function bundleJson(product: string): Promise<Json | null> {
     const token = hub.client.bearer();
     return readBundleJson(product, { ...catalog, ...roots, token }, (ref) => catalogCache.fetchFor(ref, token));
   }
@@ -205,7 +207,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     let kind = listedKinds.get(product);
     let bundle: Json | null = null;
     if (!moving && kind !== 'machine') {
-      try { bundle = await bundleJsonOf(product); } catch { bundle = null; }
+      try { bundle = await bundleJson(product); } catch { bundle = null; }
       // A robot the listing did not have and that resolves nowhere could never be drawn
       if (!bundle && kind === undefined) throw new Answer(404, WORDS.noProduct, 'no-product');
       kind ??= bundle?.kind === 'object' ? 'object' : 'machine';
@@ -358,6 +360,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     catalog,
     catalogFetchFor: (ref, token) => catalogCache.fetchFor(ref, token),
     noteListed: (rows) => { for (const row of rows) listedKinds.set(row.ref, row.kind); },
+    bundleJson,
     place,
     remove,
     setSite,

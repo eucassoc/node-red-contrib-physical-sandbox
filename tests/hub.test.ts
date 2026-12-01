@@ -1,7 +1,7 @@
 // The hub: the scene, the stream and the panes. Tests for src/plugin/hub.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHub, normalizeScene, SNAPSHOT_MS } from '../src/plugin/hub.js';
@@ -39,6 +39,7 @@ test('a new hub has an empty scene on the configured site and tells the panes at
   assert.deepEqual(red.retained('ps-pane/snapshot'), []);
   assert.deepEqual(red.retained('ps-pane/status'), {
     login: { signedIn: false, handle: null }, unsent: [], playing: null, agentFrames: false, recorded: 0, opened: null, defaultSite: 'yard', full: false,
+    collision: { mode: 'notify', pairs: [], stopped: [], paused: false },
   });
 });
 
@@ -509,4 +510,111 @@ test('the agent\'s states are kept on the times it wrote, whatever the speed the
   assert.equal(hub.status().playing, null, 'played in half the time');
   assert.deepEqual(hub.liveBuffer().map((m) => [m.at - start, m.payload.at - start]), [[0, 0], [100, 100], [200, 200]]);
   hub.close();
+});
+
+// ---- collisions (2026-12-01) ----
+
+const DELIVERY = 'physical-sandbox/delivery:1';
+const deliverySize = async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } });
+const robot = (id: string, xyz: number[], extra: Record<string, unknown> = {}) =>
+  ({ id, product: DELIVERY, owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] }, ...extra });
+
+/** Two delivery robots, a at the origin and b 1 m along x (apart), their sizes read, every event heard. */
+async function twoRobots(extra: { devices?: unknown[]; names?: Record<string, string> } = {}) {
+  const s = setup();
+  s.hub.setScene({ devices: [robot('a', [0, 0, 0]), robot('b', [1, 0, 0]), ...(extra.devices ?? [])] as any, names: { a: 'a', b: 'b', ...extra.names } });
+  s.hub.useBundles(deliverySize);
+  await s.hub.sizesReady();
+  const events: any[] = [];
+  s.hub.onEvent((e) => events.push(e));
+  return { ...s, events };
+}
+const moveTo = (hub: any, name: string, at: number, position: number[]) =>
+  hub.push({ topic: `ps/local/${name}/state`, payload: { at, position, yaw: 0 } }, 'mqtt');
+
+test('a live state that moves a robot into another makes a hit for both, and a clear when it leaves', async () => {
+  const { hub, events } = await twoRobots();
+  assert.equal(moveTo(hub, 'b', 500, [1, 0, 0]), true);
+  assert.deepEqual(events, [], 'apart: nothing');
+  assert.equal(moveTo(hub, 'a', 1000, [0.3, 0, 0]), true);
+  assert.deepEqual(events, [
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+  ]);
+  assert.deepEqual(hub.status().collision.pairs, [['a', 'b']]);
+  events.length = 0;
+  moveTo(hub, 'a', 2000, [5, 0, 0]);
+  assert.deepEqual(events, [
+    { topic: 'ps/local/a/event', payload: { at: 2000, event: 'clear', with: 'b' } },
+    { topic: 'ps/local/b/event', payload: { at: 2000, event: 'clear', with: 'a' } },
+  ]);
+  assert.deepEqual(hub.status().collision.pairs, []);
+});
+
+test('a robot that has had no state yet is hit where it was placed', async () => {
+  const { hub, events } = await twoRobots();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events, [
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+  ]);
+  assert.deepEqual(hub.status().collision.pairs, [['a', 'b']]);
+});
+
+test('mode off checks nothing', async () => {
+  const { hub, events } = await twoRobots();
+  assert.equal(hub.setCollisionMode('off'), 'off');
+  assert.equal(hub.collisionMode(), 'off');
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events, []);
+  assert.deepEqual(hub.status().collision.pairs, []);
+  assert.equal(hub.status().collision.mode, 'off');
+});
+
+test('a robot whose size cannot be read is left out', async () => {
+  const { hub, events } = await twoRobots();
+  hub.useBundles(async () => null);
+  await hub.sizesReady();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events, []);
+  assert.deepEqual(hub.status().collision.pairs, []);
+});
+
+test('an item and a robot on its parent are left out', async () => {
+  const { hub, events } = await twoRobots({
+    devices: [
+      { id: 'crate', product: 'physical-sandbox/crate:1', owner: 'viewer', parent: 'site', type: 'item', pose: { xyz: [0.3, 0, 0], rpy: [0, 0, 0] } },
+      robot('rider', [0, 0, 0], { parent: 'a' }), // on a from the start
+    ],
+    names: { crate: 'crate', rider: 'rider' },
+  });
+  // b far away: only the item and the robot on a are where a goes (or is)
+  moveTo(hub, 'b', 500, [5, 0, 0]);
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events, []);
+  assert.deepEqual(hub.status().collision.pairs, []);
+});
+
+test('events are not kept in the record', async () => {
+  const { hub, events } = await twoRobots();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.equal(events.length, 2);
+  assert.deepEqual(hub.liveBuffer().filter((m) => m.topic.endsWith('/event')), []);
+  assert.deepEqual(hub.liveBuffer().map((m) => m.topic), ['ps/local/a/state']);
+});
+
+test('the mode is kept across a restart, and a bad one is refused', () => {
+  const userDir = tmp();
+  const first = setup(userDir);
+  assert.equal(first.hub.collisionMode(), 'notify');
+  assert.equal(first.hub.setCollisionMode('stopAll'), 'stopAll');
+  assert.throws(() => first.hub.setCollisionMode('stop'), RangeError);
+  assert.equal(first.hub.collisionMode(), 'stopAll');
+  first.hub.close();
+  assert.deepEqual(JSON.parse(readFileSync(join(userDir, 'physical-sandbox', 'collision.json'), 'utf8')), { mode: 'stopAll' });
+  const second = setup(userDir);
+  assert.equal(second.hub.collisionMode(), 'stopAll');
+  // A collision.json that is not one gives the default
+  writeFileSync(join(userDir, 'physical-sandbox', 'collision.json'), '{ broken');
+  assert.equal(setup(userDir).hub.collisionMode(), 'notify');
 });

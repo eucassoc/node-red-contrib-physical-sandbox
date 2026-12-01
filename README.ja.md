@@ -42,6 +42,9 @@ payload はオブジェクト・JSON の文字列・Buffer のどれでもよい
 
 state の例は `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` です。`joints` と `position` のどちらか一方は必要です（単位は m、座標は ROS）。物は `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }` です。記録に残るのは state だけです。
 
+2 つ目の出力は、ペインの中でロボット同士が当たったことを知らせます。トピックは `ps/<site>/<id>/event`、payload は `{ "at": 1700000000000, "event": "hit", "with": "<相手のロボットの id>" }` で、離れたときは `"event": "clear"` です。当たった 2 台のそれぞれに 1 通ずつ送り、`at` は当たるきっかけになった state の `at` です。
+ふれているだけでは当たりにしません。物（item）、bundle.json に `dimensions` が無いロボット、ロボットとその上に載っているロボットは調べません。現地（Site）を指定すると、その現地の知らせだけを送ります。`ps in` が複数あると、それぞれが送ります（2 つあれば同じ知らせが 2 通届きます）。この知らせは記録に残りません。
+
 ## `ps play`: 記録から MQTT へ
 
 `ps play` は、記録の動きを `ps/<site>/<id>/state` のメッセージとして時間どおりに出力へ送り、ペインにも流します。記録は、ノードに貼り付けた JSON か、PS.com の記録（`handle/name` または `handle/name:バージョン`）です。

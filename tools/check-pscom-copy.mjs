@@ -18,6 +18,7 @@ const files = {
   'replay-rules.js': 'replay-rules.js', 'robot-build.js': 'robot-build.js', 'catalog-client.js': 'catalog-client.js',
   'orbit.js': 'orbit.js', 'state.js': 'devices/state.js',
   'geo-frame.js': 'geo-frame.js', 'geo-lookup.js': 'geo-lookup.js', 'geo-background.js': 'geo-background.js',
+  'collision.js': 'collision.js',
 };
 
 /** The copy as the source would have been: header off, seam blocks off, seam edits undone. */

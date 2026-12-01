@@ -24,6 +24,8 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
   // This file is bundled to dist/plugin/index.js; the pane is built into dist/pane
   // One set of actions for the pane's routes and the agent's tools (the catalog cache, the robots listed)
   const actions = createActions(hub);
+  // The robots' sizes for the collision check come from their bundle.json, read as the pane reads them
+  hub.useBundles(actions.bundleJson);
   registerRoutes(red, hub, { paneDir: join(__dirname, '..', 'pane'), actions });
   const link = createEditorLink(red);
   // An MCP route that cannot be mounted (the key file cannot be made) turns MCP off, not the plugin

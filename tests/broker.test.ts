@@ -83,6 +83,7 @@ for (const datatype of ['auto-detect', 'utf8', 'buffer']) {
     const hub = {
       clock: realClock,
       scene: () => ({ site: 'local' }),
+      onEvent: () => () => {},
       push(message: unknown, from: string, opts?: { retained?: boolean }) {
         pushed.push({ message: validMessage(message), from, retained: opts?.retained });
         return true;

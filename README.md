@@ -69,6 +69,13 @@ A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x
 least one of `joints` and `position` (metres, ROS axes), or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
 
+The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
+`{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
+Each robot of the pair gets one message, and `at` is that of the state that made the hit. Robots touching are
+not hitting; items, robots whose bundle.json gives no `dimensions`, and a robot and the one it stands on are not
+checked. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
+event twice. These events are not recorded.
+
 ## `ps play`: from a record out to MQTT
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.

@@ -23,6 +23,12 @@
  * device, at most ten times a second) and `ps-pane/status` (retained: login, unsent copies, playing,
  * the agent switch, the opened record and how many messages the stream holds). Node-RED sends
  * the retained ones to an editor when it subscribes, so a late pane starts where the others are.
+ *
+ * Collisions (2026-12-01): after each state the robots' boxes are checked as PS.com checks them
+ * (collisions.ts, ../pscom/collision.js), and each hit and clear goes to the hub's listeners
+ * (`onEvent`: `ps in`'s second output) as `ps/<site>/<name>/event`. The events are not states: they
+ * are neither kept nor saved. What to do on a hit (`collisionMode`) is kept in
+ * `<userDir>/physical-sandbox/collision.json`.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,6 +41,10 @@ import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type Se
 import { isLocalMachine } from '../core/machines.js';
 import { createPlayer, realClock, type Clock, type Player } from '../core/player.js';
 import type { PluginSettings } from './settings.js';
+import { modeOf, sizeOf } from '../pscom/collision.js';
+import {
+  createCollisions, isCollisionMode, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size,
+} from './collisions.js';
 
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -42,6 +52,7 @@ type FetchLike = (url: string, init?: any) => Promise<any>;
 export type From = 'mqtt' | 'record' | 'agent';
 
 export { realClock, type Clock };
+export type { CollisionEvent, CollisionMode, CollisionStatus };
 
 /** The record the pane opened: from PS.com (`ref` is `handle/name`) or from a file. */
 export type Opened =
@@ -61,6 +72,8 @@ export interface Status {
   defaultSite: string;
   /** The stream keeps no more (STREAM_MAX): later states move the panes but are not recorded. */
   full: boolean;
+  /** What to do on a hit, and the pairs of robots that overlap now (by the topics' outside names). */
+  collision: CollisionStatus;
 }
 
 /**
@@ -197,6 +210,15 @@ export interface Hub {
    * opened one (and the latest), so the next 上書き保存 goes on from it instead of being moved.
    */
   noteSent(sent: SentCopy[] | undefined): void;
+  collisionMode(): CollisionMode;
+  /** Set and keep it (userDir/physical-sandbox/collision.json, `{ "mode": … }`); anything that is not a mode throws RangeError. */
+  setCollisionMode(mode: unknown): CollisionMode;
+  /** How the hub reads a product's bundle.json (index.ts gives actions' reader); sizes are read again at once. */
+  useBundles(read: (product: string) => Promise<unknown | null>): void;
+  /** Resolves when the sizes of the scene's devices have been read (tests wait on it). */
+  sizesReady(): Promise<void>;
+  /** Hear every hit and clear the hub makes; returns the function that stops hearing. */
+  onEvent(listener: (event: CollisionEvent) => void): () => void;
   close(): void;
 }
 
@@ -333,6 +355,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     scene = normalizeScene(next, settings.site);
     keepScene();
     publish(SCENE_TOPIC, scene, true);
+    // Other robots, or robots elsewhere: the pairs are counted again, and the sizes read again
+    syncCollisions(clock.now());
+    readSizes();
     return plain(scene);
   }
 
@@ -420,6 +445,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
         const at = opts.keepAt;
         keep(at === undefined ? message : { ...message, payload: { ...message.payload, at }, at }, from);
       }
+      if (type !== 'item') collisionsAfterState(topic.id, message.at);
     }
     publish(STATE_TOPIC, { ...message, from }, false);
     if (topic.kind === 'state') scheduleTick();
@@ -519,6 +545,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function clearStream(): void {
     if (run?.source === 'agent') stopRun();
     emptyStream();
+    resetCollisions();
     tick();
     publishStatus();
   }
@@ -626,6 +653,126 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return { count: player.count, duration: player.duration, invalid, otherSite, unknownNames };
   }
 
+  // ---- collisions ----
+
+  const collisionFile = join(root, 'collision.json');
+  let collisionMode: CollisionMode = readCollisionMode();
+  /** Robots that can hit and whose size is known, by outside name, as of the last sync. */
+  let sized = new Map<string, Device>();
+  /** The sizes read, by product (only the readable ones). */
+  let productSizes = new Map<string, Size>();
+  let readBundle: ((product: string) => Promise<unknown | null>) | null = null;
+  let sizesRead: Promise<void> = Promise.resolve();
+  let sizesRun = 0;
+
+  function readCollisionMode(): CollisionMode {
+    try { return modeOf(JSON.parse(readFileSync(collisionFile, 'utf8'))?.mode); } catch { return modeOf(undefined); }
+  }
+
+  function deviceOfName(name: string): Device | undefined {
+    const id = deviceIdOf(name);
+    return id === undefined ? undefined : scene.devices.find((d) => d.id === id);
+  }
+
+  /** The robots that can hit, by outside name: bound to a device of the scene that is not an item and has a product. */
+  function hitters(): Map<string, Device> {
+    const out = new Map<string, Device>();
+    for (const name of new Set([...Object.keys(scene.names), ...Object.keys(scene.streamNames ?? {})])) {
+      const device = deviceOfName(name);
+      if (device && device.type !== 'item' && typeof device.product === 'string') out.set(name, device);
+    }
+    return out;
+  }
+
+  /** Two names of the same device, or of a device and the one it stands on, never hit each other. */
+  function related(a: string, b: string): boolean {
+    const da = deviceOfName(a);
+    const db = deviceOfName(b);
+    return !!da && !!db && (da.id === db.id || da.parent === db.id || db.parent === da.id);
+  }
+
+  const collisions = createCollisions({ related });
+
+  /** Where a robot is: its latest state's position, else where it was placed. */
+  function placeOf(name: string, device: Device): Place | null {
+    const held = (store as Map<string, Json>).get(`ps/${scene.site}/${name}/state`);
+    if (held && Array.isArray(held.position)) return { position: held.position, yaw: held.yaw };
+    const xyz = device.pose?.xyz;
+    if (Array.isArray(xyz) && xyz.length === 3 && xyz.every(Number.isFinite)) return { position: xyz, yaw: device.pose?.rpy?.[2] ?? 0 };
+    return null;
+  }
+
+  /** Every robot's size and place given again, and the pairs checked. */
+  function syncCollisions(at: number): void {
+    if (collisionMode === 'off') return;
+    sized = new Map();
+    const sizes = new Map<string, Size>();
+    for (const [name, device] of hitters()) {
+      const size = productSizes.get(device.product as string);
+      if (!size) continue;
+      sized.set(name, device);
+      sizes.set(name, size);
+    }
+    collisions.setSizes(sizes);
+    for (const [name, device] of sized) collisions.place(name, placeOf(name, device));
+    if (collisions.check(scene.site, at).length) publishStatus();
+  }
+
+  /** A robot's state came in: its place is checked against the others. */
+  function collisionsAfterState(name: string, at: number): void {
+    if (collisionMode === 'off') return;
+    const device = sized.get(name);
+    if (!device) return;
+    collisions.place(name, placeOf(name, device));
+    if (collisions.check(scene.site, at).length) publishStatus();
+  }
+
+  /** The stream is gone (emptied, another site): the pairs there were are cleared, then counted again from where the robots were placed. */
+  function resetCollisions(): void {
+    collisions.reset(scene.site, clock.now());
+    syncCollisions(clock.now());
+  }
+
+  /** Read the sizes of the scene's robots (with the reader `useBundles` gave); a read started later wins. */
+  function readSizes(): void {
+    const runNo = ++sizesRun;
+    const read = readBundle;
+    const products = [...new Set([...hitters().values()].map((d) => d.product as string))];
+    sizesRead = (async () => {
+      const next = new Map<string, Size>();
+      if (read) {
+        await Promise.all(products.map(async (product) => {
+          let size: Size | null = null;
+          try { size = sizeOf(await read(product)); } catch { size = null; }
+          if (size) next.set(product, size);
+        }));
+      }
+      if (runNo !== sizesRun) return;
+      productSizes = next;
+      syncCollisions(clock.now());
+    })();
+  }
+
+  function setCollisionMode(value: unknown): CollisionMode {
+    if (!isCollisionMode(value)) throw new RangeError(`not a collision mode: ${String(value)} (off, notify, stopRobot or stopAll)`);
+    const was = collisionMode;
+    collisionMode = value;
+    mkdirSync(root, { recursive: true });
+    const tmp = `${collisionFile}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify({ mode: value }) + '\n');
+      renameSync(tmp, collisionFile);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      RED.log?.warn?.(`physical-sandbox: collision.json: ${(e as Error)?.message ?? e}`);
+    }
+    // Off: the pairs there were are cleared; on again: they are counted from where the robots are
+    if (value === 'off' && was !== 'off') collisions.reset(scene.site, clock.now());
+    if (was === 'off' && value !== 'off') syncCollisions(clock.now());
+    publishStatus();
+    return value;
+  }
+
   // ---- the opened record, status ----
 
   let opened: Opened | null = null;
@@ -705,6 +852,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
       defaultSite: settings.site,
       full: live.length >= streamMax,
+      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: [], paused: false },
     };
   }
 
@@ -799,6 +947,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       if (next === scene.site) return plain(scene);
       stopRun();
       emptyStream();
+      // Cleared on the site they were on
+      collisions.reset(scene.site, clock.now());
       const shown = replaceScene({ ...scene, site: next });
       tick();
       publishStatus();
@@ -826,6 +976,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     setAgentFrames: (on) => { agentFrames = on === true; publishStatus(); },
     sendUnsent,
     noteSent,
+    collisionMode: () => collisionMode,
+    setCollisionMode,
+    useBundles: (read) => { readBundle = read; readSizes(); },
+    sizesReady: () => sizesRead,
+    onEvent: (listener) => collisions.onEvent(listener),
     close,
   };
 }

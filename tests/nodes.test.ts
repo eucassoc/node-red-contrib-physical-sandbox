@@ -22,11 +22,18 @@ afterEach(async () => { await helper.unload(); });
 
 type Pushed = { message: any; from: string; opts: any };
 
-/** A hub as the nodes use it: what was pushed, the scene's site, a clock and a PS.com client. */
+/** A hub as the nodes use it: what was pushed, the scene's site, a clock, a PS.com client and its events (`emit` makes one). */
 function stubHub(opts: { clock?: ReturnType<typeof fakeClock>; client?: unknown; site?: string } = {}) {
   const pushed: Pushed[] = [];
+  const listeners = new Set<(event: any) => void>();
   return {
     pushed,
+    listeners,
+    onEvent(listener: (event: any) => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    emit(event: any) { for (const listener of listeners) listener(event); },
     clock: opts.clock ?? fakeClock(),
     client: opts.client,
     scene: () => ({ site: opts.site ?? 'local' }),
@@ -141,6 +148,38 @@ test('ps in with a site takes that site\'s messages only', async () => {
   await settle();
   assert.deepEqual(hub.pushed.map((p) => p.message.topic), ['ps/farm/arm/state']);
   assert.deepEqual(out.map((m) => m.topic), ['ps/farm/arm/state']);
+});
+
+test('a ps in sends the hub\'s hit on its second output, and only its own site\'s', async () => {
+  const hub = stubHub();
+  await helper.load(withHub(hub), [
+    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], ['yardEvents']] },
+    { id: 'out', type: 'helper' },
+    { id: 'events', type: 'helper' },
+    { id: 'yardOut', type: 'helper' },
+    { id: 'yardEvents', type: 'helper' },
+  ]);
+  const out = collect('out');
+  const events = collect('events');
+  const yardOut = collect('yardOut');
+  const yardEvents = collect('yardEvents');
+  hub.emit({ topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } });
+  await settle();
+  assert.deepEqual(events.map((m) => ({ topic: m.topic, payload: m.payload })), [
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
+  ]);
+  assert.equal(out.length, 0, 'not on the first output');
+  assert.equal(yardEvents.length, 0, 'another site\'s ps in does not send it');
+  assert.equal(yardOut.length, 0);
+  // the first output still passes messages on as before
+  helper.getNode('in').receive({ topic: 'ps/local/a/state', payload: { at: 1, joints: { j: 1 } } });
+  await settle();
+  assert.deepEqual(out.map((m) => m.topic), ['ps/local/a/state']);
+  assert.equal(events.length, 1);
+  // a node that is closed stops hearing the hub
+  await helper.unload();
+  assert.equal(hub.listeners.size, 0);
 });
 
 test('ps in without the plugin says so with a red status, and still passes the message on', async () => {
