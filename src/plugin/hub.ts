@@ -352,7 +352,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   function replaceScene(next: unknown): Scene {
-    scene = normalizeScene(next, settings.site);
+    const was = scene.site;
+    const normalized = normalizeScene(next, settings.site);
+    // Another site (setSite, a record opened, setScene): the pairs end on the site they were on
+    if (normalized.site !== was) collisions.reset(was, clock.now());
+    scene = normalized;
     keepScene();
     publish(SCENE_TOPIC, scene, true);
     // Other robots, or robots elsewhere: the pairs are counted again, and the sizes read again
@@ -664,6 +668,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let readBundle: ((product: string) => Promise<unknown | null>) | null = null;
   let sizesRead: Promise<void> = Promise.resolve();
   let sizesRun = 0;
+  let closed = false;
 
   function readCollisionMode(): CollisionMode {
     try { return modeOf(JSON.parse(readFileSync(collisionFile, 'utf8'))?.mode); } catch { return modeOf(undefined); }
@@ -742,12 +747,13 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       const next = new Map<string, Size>();
       if (read) {
         await Promise.all(products.map(async (product) => {
-          let size: Size | null = null;
-          try { size = sizeOf(await read(product)); } catch { size = null; }
+          let size: Size | null;
+          // A read that fails keeps the size known before (none: no size); a bundle without one has none
+          try { size = sizeOf(await read(product)); } catch { size = productSizes.get(product) ?? null; }
           if (size) next.set(product, size);
         }));
       }
-      if (runNo !== sizesRun) return;
+      if (closed || runNo !== sizesRun) return;
       productSizes = next;
       syncCollisions(clock.now());
     })();
@@ -918,6 +924,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   function close(): void {
+    closed = true;
     stopRun();
     if (tickTimer !== null) clock.clearTimeout(tickTimer);
     tickTimer = null;
@@ -947,8 +954,6 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       if (next === scene.site) return plain(scene);
       stopRun();
       emptyStream();
-      // Cleared on the site they were on
-      collisions.reset(scene.site, clock.now());
       const shown = replaceScene({ ...scene, site: next });
       tick();
       publishStatus();

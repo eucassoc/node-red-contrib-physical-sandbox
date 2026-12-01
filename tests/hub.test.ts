@@ -618,3 +618,72 @@ test('the mode is kept across a restart, and a bad one is refused', () => {
   writeFileSync(join(userDir, 'physical-sandbox', 'collision.json'), '{ broken');
   assert.equal(setup(userDir).hub.collisionMode(), 'notify');
 });
+
+test('opening a record of another site clears the pairs on the site they were on', async () => {
+  const { hub, events } = await twoRobots();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  events.length = 0;
+  const { record } = messagesToRecord({ ...hub.scene(), site: 'yard', devices: [], names: {} }, []);
+  hub.open(record, { file: 'yard.record.json', record });
+  assert.equal(hub.scene().site, 'yard');
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event, e.payload.with]), [
+    ['ps/local/a/event', 'clear', 'b'],
+    ['ps/local/b/event', 'clear', 'a'],
+  ]);
+  assert.deepEqual(hub.status().collision.pairs, []);
+});
+
+test('switching the mode to off sends the clears', async () => {
+  const { hub, events } = await twoRobots();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  events.length = 0;
+  hub.setCollisionMode('off');
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event, e.payload.with]), [
+    ['ps/local/a/event', 'clear', 'b'],
+    ['ps/local/b/event', 'clear', 'a'],
+  ]);
+  assert.deepEqual(hub.status().collision.pairs, []);
+});
+
+test('a size reader that throws means no size, with no unhandled rejection', async () => {
+  const rejections: unknown[] = [];
+  const note = (e: unknown) => rejections.push(e);
+  process.on('unhandledRejection', note);
+  try {
+    const { hub } = setup();
+    hub.setScene({ devices: [robot('a', [0, 0, 0]), robot('b', [1, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+    hub.useBundles(async () => { throw new Error('catalog down'); });
+    await hub.sizesReady();
+    const events: any[] = [];
+    hub.onEvent((e) => events.push(e));
+    moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+    await new Promise((done) => setImmediate(done));
+    assert.deepEqual(events, []);
+    assert.deepEqual(rejections, []);
+  } finally {
+    process.off('unhandledRejection', note);
+  }
+});
+
+test('a failed read keeps the size already known for that robot', async () => {
+  const { hub, events } = await twoRobots();
+  hub.useBundles(async () => { throw new Error('catalog down'); });
+  await hub.sizesReady();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event]), [['ps/local/a/event', 'hit'], ['ps/local/b/event', 'hit']]);
+});
+
+test('a size read that ends after close does nothing', async () => {
+  const { hub } = setup();
+  hub.setScene({ devices: [robot('a', [0, 0, 0]), robot('b', [0.3, 0, 0])] as any, names: { a: 'a', b: 'b' } });
+  let finish!: () => void;
+  const gate = new Promise<void>((done) => { finish = done; });
+  hub.useBundles(async () => { await gate; return deliverySize(); });
+  const events: any[] = [];
+  hub.onEvent((e) => events.push(e));
+  hub.close();
+  finish();
+  await hub.sizesReady();
+  assert.deepEqual(events, [], 'the overlapping robots are not checked after close');
+  assert.deepEqual(hub.status().collision.pairs, []);
+});

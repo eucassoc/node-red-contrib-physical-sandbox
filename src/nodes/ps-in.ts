@@ -32,7 +32,7 @@ export default function psInNode(RED: NodeAPI): void {
     // The hub's hits and clears on the second output, until the node is closed
     const stopHearing = badSite ? undefined : hubOf()?.onEvent((event) => {
       if (site && parseTopic(event.topic)?.site !== site) return;
-      node.send([null, { topic: event.topic, payload: event.payload }]);
+      node.send([null, { topic: event.topic, payload: { ...event.payload } }]);
     });
     node.on('close', () => { stopHearing?.(); });
 

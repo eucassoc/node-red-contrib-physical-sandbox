@@ -164,8 +164,10 @@ test('a ps in sends the hub\'s hit on its second output, and only its own site\'
   const events = collect('events');
   const yardOut = collect('yardOut');
   const yardEvents = collect('yardEvents');
-  hub.emit({ topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } });
+  const hit = { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } };
+  hub.emit(hit);
   await settle();
+  assert.notEqual(events[0]?.payload, hit.payload, 'each node sends a copy of the payload');
   assert.deepEqual(events.map((m) => ({ topic: m.topic, payload: m.payload })), [
     { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
   ]);
