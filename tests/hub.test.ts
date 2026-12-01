@@ -904,3 +904,60 @@ test('resume while not paused does nothing', async () => {
   assert.deepEqual(pauses, []);
   hub.close();
 });
+
+test('two robots that stop in the same tick leave it paused, and the listeners last hear so', async () => {
+  // d in c's way: a and c stop in the same tick
+  const { hub, clock, pauses } = await stopAllRobots([robot('d', [3, 5, 0])]);
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  hub.resume();
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  assert.equal(hub.status().collision.paused, true);
+  assert.equal(pauses.at(-1), true, `heard ${JSON.stringify(pauses)}`);
+  hub.close();
+});
+
+test('setting the same mode again keeps the pause; another mode ends it', async () => {
+  const { hub, clock, pauses } = await stopAllRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  hub.setCollisionMode('stopAll');
+  assert.equal(hub.status().collision.paused, true);
+  assert.deepEqual(pauses, [true]);
+  hub.setCollisionMode('stopRobot');
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  hub.close();
+});
+
+test('clearStream and playEnded end the pause', async () => {
+  const { hub, clock, pauses } = await stopAllRobots();
+  const record = crossingRecord(hub.scene());
+  hub.play(record);
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  hub.clearStream();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  hub.play(record);
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  hub.playEnded();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false, true, false]);
+  hub.close();
+});
+
+test('a site change while paused replays nothing into the old site', async () => {
+  const { red, hub, clock, pauses } = await stopAllRobots();
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(3000);
+  assert.equal(hub.status().collision.paused, true);
+  const before = states(red.published).length;
+  hub.setScene({ site: 'yard' } as any);
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  assert.equal(states(red.published).length, before, 'the leftover local states are not shown');
+  hub.close();
+});

@@ -375,7 +375,6 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (normalized.site !== was) {
       collisions.release(was, clock.now());
       collisions.reset(was, clock.now());
-      endPause();
     }
     scene = normalized;
     keepScene();
@@ -383,6 +382,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     // Other robots, or robots elsewhere: the pairs are counted again, and the sizes read again
     syncCollisions(clock.now());
     readSizes();
+    // The pause ends with the stops, once the scene is the new one: what a play goes on with is of
+    // the old site and is no longer taken
+    if (normalized.site !== was) endPause();
     return plain(scene);
   }
 
@@ -802,8 +804,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let paused = false;
   const pauseListeners = new Set<(paused: boolean) => void>();
 
+  /** Tell the listeners, until the state told is no longer the hub's (a listener going on paused it again). */
   function tellPause(now: boolean): void {
     for (const listener of [...pauseListeners]) {
+      if (paused !== now) return;
       try { listener(now); } catch { /* a listener's failure is its own */ }
     }
   }
@@ -820,8 +824,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function endPause(): boolean {
     if (!paused) return false;
     paused = false;
+    // Going on may stop another robot at once and pause again: then that pause is what was told last
     run?.player.resume();
-    tellPause(false);
+    if (!paused) tellPause(false);
     return true;
   }
 
@@ -873,7 +878,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     // on again: they are counted from where the robots are
     if (value === 'off' || value === 'notify') collisions.release(scene.site, clock.now());
     if (value === 'off' && was !== 'off') collisions.reset(scene.site, clock.now());
-    endPause();
+    if (value !== was) endPause();
     if (was === 'off' && value !== 'off') syncCollisions(clock.now());
     publishStatus();
     return value;

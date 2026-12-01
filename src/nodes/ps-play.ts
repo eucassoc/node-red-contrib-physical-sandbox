@@ -200,7 +200,8 @@ export default function psPlayNode(RED: NodeAPI): void {
         if (player.paused()) show('yellow', 'ring', T('paused'));
       } else if (player.paused()) {
         player.resume();
-        if (player.sent() < player.count) show('green', 'dot', count('playing', player.sent()));
+        // Going on may stop another robot at once: the hub paused it again and the status says so
+        if (!player.paused() && player.sent() < player.count) show('green', 'dot', count('playing', player.sent()));
       }
     });
 

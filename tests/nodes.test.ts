@@ -538,11 +538,14 @@ test('ps play words a PS.com refusal from the plugin\'s own copy of the error cl
 });
 
 /** A real hub on mode stopRobot with a at x −3, b at the origin and c 5 m off; the record moves a into b and c alongside, every 0.1 s; every event heard. */
-async function stopHub(clock: ReturnType<typeof fakeClock>) {
+async function stopHub(clock: ReturnType<typeof fakeClock>, more: Record<string, number[]> = {}) {
   const userDir = mkdtempSync(join(tmpdir(), 'ps-nodes-'));
   const hub = createHub(fakeRed({ userDir }).RED, { userDir, settings: readSettings({}, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
   const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
-  hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [0, 0, 0]), robot('c', [0, 5, 0])] as any, names: { a: 'a', b: 'b', c: 'c' } });
+  const extra = Object.entries(more).map(([id, xyz]) => robot(id, xyz));
+  const names: Record<string, string> = { a: 'a', b: 'b', c: 'c' };
+  for (const id of Object.keys(more)) names[id] = id;
+  hub.setScene({ devices: [robot('a', [-3, 0, 0]), robot('b', [0, 0, 0]), robot('c', [0, 5, 0]), ...extra] as any, names });
   hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
   await hub.sizesReady();
   hub.setCollisionMode('stopRobot');
@@ -659,5 +662,55 @@ test('a ps play node pauses with the hub and goes on with it', async () => {
   await settle();
   assert.equal(xsOf(out, 'c').at(-1), 6);
   assert.equal(xsOf(out, 'a').at(-1), a);
+  hub.close();
+});
+
+test('a ps play node stays paused when its next message stops another robot as it goes on', async () => {
+  const clock = fakeClock(START);
+  // d in c's way: a and c stop in the same tick
+  const { hub, crossing } = await stopHub(clock, { d: [3, 5, 0] });
+  hub.setCollisionMode('stopAll');
+  await helper.load(withHub(hub, 'en-US'), playFlow({ record: JSON.stringify(crossing) }));
+  const out = collect('out');
+  const node = helper.getNode('play');
+  const seen = statuses(node);
+  const pauses: boolean[] = [];
+  hub.onPause((paused) => pauses.push(paused));
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  hub.resume();
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  assert.equal(hub.status().collision.paused, true);
+  assert.equal(pauses.at(-1), true, `heard ${JSON.stringify(pauses)}`);
+  assert.deepEqual(seen.at(-1), { fill: 'yellow', shape: 'ring', text: 'Paused (a hit)' });
+  const sent = out.length;
+  clock.advance(2000);
+  await settle();
+  assert.equal(out.length, sent, 'nothing goes out while paused');
+  hub.close();
+});
+
+test('the stop command of a paused ps play node ends the hub\'s pause', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing } = await stopHub(clock);
+  hub.setCollisionMode('stopAll');
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
+  const pauses: boolean[] = [];
+  hub.onPause((paused) => pauses.push(paused));
+  const node = helper.getNode('play');
+  node.receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.equal(hub.status().collision.paused, true);
+  node.receive({ payload: 'stop' });
+  await settle();
+  assert.equal(hub.status().collision.paused, false);
+  assert.deepEqual(pauses, [true, false]);
+  assert.deepEqual(hub.status().collision.stopped, []);
   hub.close();
 });
