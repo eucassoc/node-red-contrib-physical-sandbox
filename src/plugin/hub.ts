@@ -145,9 +145,9 @@ export interface Hub {
   pushPlayed(message: unknown): { held: boolean };
   /**
    * A `ps play` node begins a play (or a round of it): the robots a play stopped are free again, and
-   * each of `names` (the names it plays) is put at its start by its first state, never held.
+   * the checks take each robot of `starts` (firstPlaces of its messages) where it first is.
    */
-  playStarted(names?: string[]): void;
+  playStarted(starts?: FirstPlaces): void;
   /** A `ps play` node's play ended, was stopped or rewound, or goes round again: the robots a play stopped are free again. */
   playEnded(): void;
   /** Play a record's state messages to the panes in time (not into the buffer); a play under way stops first. */
@@ -317,6 +317,23 @@ export function checkMessage(raw: unknown): { message: Message } | { problem: st
     return { problem: 'the payload is not plain JSON' }; // a BigInt, a cycle
   }
   return { message: { topic: raw.topic, payload: payload as Message['payload'], at: (payload as Json).at } };
+}
+
+/** Where each robot a play moves is first in it, by name: the position and yaw of its first state that has a position. */
+export type FirstPlaces = Record<string, { position: number[]; yaw?: number }>;
+
+/** The FirstPlaces of a play's messages (in time order). */
+export function firstPlaces(messages: { topic: string; payload: unknown }[]): FirstPlaces {
+  const out: FirstPlaces = {};
+  for (const m of messages) {
+    const topic = parseTopic(m.topic);
+    if (topic?.kind !== 'state' || topic.id in out) continue;
+    const p = m.payload as Record<string, unknown> | null;
+    const position = p?.position;
+    if (!Array.isArray(position) || position.length !== 3 || !position.every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
+    out[topic.id] = typeof p!.yaw === 'number' ? { position: position as number[], yaw: p!.yaw } : { position: position as number[] };
+  }
+  return out;
 }
 
 /** One message as the hub takes it, or null (see checkMessage). */
@@ -615,7 +632,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m) => { accept(m, 'record', {}, false); },
-      onRound: () => { releaseStops(namesOf(messages)); publishStatus(); },
+      onRound: () => { releaseStops(firstPlaces(messages)); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
@@ -624,7 +641,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       },
     });
     if (messages.length) run = { player, source: o.source ?? 'record' };
-    releaseStops(namesOf(messages));
+    releaseStops(firstPlaces(messages));
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration };
@@ -695,7 +712,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       speed: o.speed,
       loop: o.loop === true,
       onMessage: (m, sent) => { accept(m, 'agent', { keep: round === 0, keepAt: start + messages[sent - 1].at }, false); },
-      onRound: () => { round += 1; releaseStops(namesOf(messages)); publishStatus(); },
+      onRound: () => { round += 1; releaseStops(firstPlaces(messages)); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
         run = null;
@@ -704,7 +721,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       },
     });
     run = { player, source: 'agent' };
-    releaseStops(namesOf(messages));
+    releaseStops(firstPlaces(messages));
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration, invalid, otherSite, unknownNames };
@@ -761,9 +778,15 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return placeFrom(device, (store as Map<string, Json>).get(`ps/${scene.site}/${name}/state`));
   }
 
+  /** The yaw a robot was placed with (0 when it has none). */
+  function placedYawOf(device: Device): number {
+    const yaw = device.pose?.rpy?.[2];
+    return typeof yaw === 'number' && Number.isFinite(yaw) ? yaw : 0;
+  }
+
   /** Where a robot is given the state it holds (none: where it was placed). */
   function placeFrom(device: Device, held: Json | undefined): Place | null {
-    const placedYaw = typeof device.pose?.rpy?.[2] === 'number' && Number.isFinite(device.pose.rpy[2]) ? device.pose.rpy[2] : 0;
+    const placedYaw = placedYawOf(device);
     if (held && Array.isArray(held.position)) {
       // A state with no yaw keeps the yaw the robot was placed with, as the pane shows it
       return { position: held.position, yaw: typeof held.yaw === 'number' && Number.isFinite(held.yaw) ? held.yaw : placedYaw };
@@ -846,7 +869,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisionMode === 'off') return;
     const device = sized.get(name);
     if (!device) return;
-    collisions.place(name, placeOf(name, device), true);
+    collisions.place(name, placeOf(name, device));
     if (collisions.check(scene.site, at).length) publishStatus();
   }
 
@@ -870,25 +893,27 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   /**
-   * Free the robots a play stopped (a clear for each) and end a pause; whether there were any or one.
-   * `starting`: a play (or its next round) begins with these robots, each put at its start by its
-   * first state (none: no play is beginning).
+   * Free the robots a play stopped (a clear for each) and end a pause; whether there were any, or a
+   * pause, or a hit or clear at the starts. `starts`: a play (or its next round) begins, and each of
+   * its robots is first where it says (firstPlaces): the checks take that place at once.
+   * Known cost: a robot whose first played state comes late, somewhere else than where it stands,
+   * is checked at that later place while it is still shown at the old one, until its first state.
    */
-  function releaseStops(starting: Iterable<string> = []): boolean {
+  function releaseStops(starts?: FirstPlaces): boolean {
     const had = collisions.stopped().length > 0;
     if (had) collisions.release(scene.site, clock.now());
-    collisions.beginPlay(starting);
-    return endPause() || had;
-  }
-
-  /** The names whose states `messages` has. */
-  function namesOf(messages: { topic: string }[]): string[] {
-    const names = new Set<string>();
-    for (const m of messages) {
-      const topic = parseTopic(m.topic);
-      if (topic?.kind === 'state') names.add(topic.id);
+    let told = false;
+    if (starts && collisionMode !== 'off') {
+      const places = new Map<string, Place>();
+      for (const [name, start] of Object.entries(starts)) {
+        const device = sized.get(name);
+        if (!device) continue;
+        const yaw = typeof start.yaw === 'number' && Number.isFinite(start.yaw) ? start.yaw : placedYawOf(device);
+        places.set(name, { position: start.position, yaw });
+      }
+      if (places.size) told = collisions.seed(scene.site, clock.now(), places).length > 0;
     }
-    return [...names];
+    return endPause() || had || told;
   }
 
   // ---- the stopAll pause ----
@@ -1160,7 +1185,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     push,
     pushPlayed,
-    playStarted: (names) => { if (releaseStops(names ?? [])) publishStatus(); },
+    playStarted: (starts) => { if (releaseStops(starts ?? {})) publishStatus(); },
     playEnded: () => { if (releaseStops()) publishStatus(); },
     play,
     playMessages,

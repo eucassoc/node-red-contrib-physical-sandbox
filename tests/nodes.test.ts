@@ -832,3 +832,31 @@ test('ps in takes messages from a hub that has no onEvent (an older plugin)', as
   assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state']);
   assert.equal(hub.pushed.length, 1);
 });
+
+test('two plays at once: a ps play node\'s start does not un-check the robots the hub\'s own play moves, and the reverse', async () => {
+  // b stands at the origin; its trace (one state where it stands) starts at 7 s
+  const lateB = (hub: any) => {
+    const record = messagesToRecord(hub.scene(), [{ topic: 'ps/local/b/state', payload: { at: 0, position: [0, 0, 0], yaw: 0 }, at: 0 }]).record as any;
+    for (const t of record.traces) for (const sample of t.samples) sample.t = 7;
+    return record;
+  };
+  // Which one plays b's late trace (the other plays a into b), and which one starts first
+  const cases = [['hub', 'hub first'], ['hub', 'node first'], ['node', 'hub first'], ['node', 'node first']];
+  for (const [playsB, order] of cases) {
+    const clock = fakeClock(START);
+    const { hub, crossing } = await stopHub(clock);
+    const [hubRecord, nodeRecord] = playsB === 'hub' ? [lateB(hub), crossing] : [crossing, lateB(hub)];
+    await helper.load(withHub(hub), playFlow({ record: JSON.stringify(nodeRecord) }));
+    if (order === 'hub first') hub.play(hubRecord);
+    helper.getNode('play').receive({ payload: 'start' });
+    await settle();
+    if (order === 'node first') hub.play(hubRecord);
+    clock.advance(3000);
+    await settle();
+    assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }], `the ${playsB} plays b, ${order}`);
+    helper.getNode('play').receive({ payload: 'stop' });
+    await settle();
+    hub.close();
+    await helper.unload();
+  }
+});

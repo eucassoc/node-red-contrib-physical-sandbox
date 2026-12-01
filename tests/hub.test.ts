@@ -868,8 +868,8 @@ test('the agent\'s play again and a ps play node\'s start again do not stop the 
   clock.advance(7000);
   assert.deepEqual(events, [], 'the agent\'s second play');
   assert.deepEqual(lastPosition(red.published, 'b'), [-3, 0, 0]);
-  // A ps play node: playStarted with the names it plays, then its states one by one
-  hub.playStarted(['a', 'b']);
+  // A ps play node: playStarted with where each robot it plays first is, then its states one by one
+  hub.playStarted({ a: { position: [-3, 0, 0], yaw: 0 }, b: { position: [3, 0, 0], yaw: 0 } });
   const held = agent.filter((m: any) => m.payload.at === 0).map((m: any) => hub.pushPlayed({ ...m, payload: { ...m.payload, at: clock.now() } }).held);
   assert.deepEqual(held, [false, false]);
   assert.deepEqual(events, [], 'the node\'s second start');
@@ -886,6 +886,70 @@ test('after the first state, a robot played again still stops before the one it 
   clock.advance(7000);
   assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
   assert.equal(lastX(red.published, 'c'), 6);
+  hub.close();
+});
+
+// ---- a robot whose played trace starts late is checked from the start (2026-12-01 re-review) ----
+
+/** a along x from −3 to 3 in 0–6 s (unless `withoutA`), c alongside, and b's trace one state where it stands, at 7 s. */
+function lateBRecord(scene: any, withoutA = false) {
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    if (!withoutA) messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+    messages.push({ topic: 'ps/local/c/state', payload: { at: i * 100, position: [r1(i * 0.1), 5, 0], yaw: 0 }, at: i * 100 });
+  }
+  messages.push({ topic: 'ps/local/b/state', payload: { at: 7000, position: [0, 0, 0], yaw: 0 }, at: 7000 });
+  const record = messagesToRecord(scene, messages).record as any;
+  for (const t of record.traces) if (t.deviceId === 'b') for (const sample of t.samples) sample.t = 7;
+  return record;
+}
+
+test('a played robot stops before one whose trace starts later, where that one stands', async () => {
+  const { red, hub, clock, events } = await threeRobots();
+  hub.play(lateBRecord(hub.scene()));
+  clock.advance(6100);
+  assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
+  assert.deepEqual(events.slice(0, 2).map((e) => [e.topic, e.payload.event, e.payload.with, e.payload.stopped]), [
+    ['ps/local/a/event', 'hit', 'b', true],
+    ['ps/local/b/event', 'hit', 'a', undefined],
+  ]);
+  hub.close();
+});
+
+test('on notify, a played robot driving through one whose trace starts later is told', async () => {
+  const { hub, clock, events } = await threeRobots();
+  hub.setCollisionMode('notify');
+  hub.play(lateBRecord(hub.scene()));
+  clock.advance(6100);
+  assert.deepEqual(events.filter((e) => e.payload.event === 'hit').map((e) => [e.topic, e.payload.with]), [
+    ['ps/local/a/event', 'b'],
+    ['ps/local/b/event', 'a'],
+  ]);
+  hub.close();
+});
+
+test('the agent\'s robot stops before one whose only state comes later, where that one stands', async () => {
+  const { red, hub, clock, events } = await threeRobots();
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 } });
+  messages.push({ topic: 'ps/local/b/state', payload: { at: 8000, position: [0, 0, 0], yaw: 0 } });
+  hub.playMessages(messages, {});
+  clock.advance(6100);
+  assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
+  assert.deepEqual(events.slice(0, 1).map((e) => [e.topic, e.payload.event, e.payload.with]), [['ps/local/a/event', 'hit', 'b']]);
+  hub.close();
+});
+
+test('a live robot driving into one whose played trace has not started yet is told', async () => {
+  const { hub, clock, events } = await threeRobots();
+  hub.setCollisionMode('notify');
+  hub.play(lateBRecord(hub.scene(), true));
+  clock.advance(1000);
+  moveTo(hub, 'a', clock.now(), [0.3, 0, 0]);
+  assert.deepEqual(events.map((e) => [e.topic, e.payload.event, e.payload.with]), [
+    ['ps/local/a/event', 'hit', 'b'],
+    ['ps/local/b/event', 'hit', 'a'],
+  ]);
   hub.close();
 });
 

@@ -8,8 +8,8 @@
  * pane shows it; the stream buffer does not keep it). The node keeps its own playback, apart from
  * the pane's. A state the hub holds (its robot stopped before another, on `stopRobot`) is not sent
  * on; each start, end, stop, rewind and loop round frees the robots a play stopped, and so do a
- * start that fails and closing the node (a deploy). At a start and each loop round, a robot's first
- * state puts it at its start and is never held. On `stopAll` the node pauses with the hub (a hit)
+ * start that fails and closing the node (a deploy). At a start and each loop round, the hub's checks
+ * take each robot of the record where it first is. On `stopAll` the node pauses with the hub (a hit)
  * and goes on when the hub does.
  *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
@@ -17,9 +17,8 @@
  * `{command, speed?, loop?}`, whose speed and loop win over the node's settings.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
-import type { Hub } from '../plugin/hub.js';
+import { firstPlaces, type Hub } from '../plugin/hub.js';
 import { recordToMessages } from '../core/stream.js';
-import { parseTopic } from '../pscom/state.js';
 import { createPlayer, realClock, type Player } from '../core/player.js';
 import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
 
@@ -110,10 +109,10 @@ export default function psPlayNode(RED: NodeAPI): void {
     function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
       const clock = hub.clock ?? realClock;
       const { messages } = recordToMessages(record, { site: hub.scene().site });
-      // The robots this play moves: each one's first state puts it at its start (never held)
-      const names = [...new Set(messages.map((m) => parseTopic(m.topic)).filter((t) => t?.kind === 'state').map((t) => t!.id))];
+      // Where each robot this play moves first is: the hub's checks take it there at each beginning
+      const starts = firstPlaces(messages);
       // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
-      hub.playStarted?.(names);
+      hub.playStarted?.(starts);
       player = createPlayer({
         messages,
         clock,
@@ -131,7 +130,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         },
         // A round begins the play again, an end ends it: the robots this play stopped are free again
         // (an older hub has no playStarted or playEnded)
-        onRound: () => hub.playStarted?.(names),
+        onRound: () => hub.playStarted?.(starts),
         onEnd: () => {
           hub.playEnded?.();
           show('green', 'ring', count('ended', messages.length));

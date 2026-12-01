@@ -10,9 +10,8 @@
  * held, and the robot stays stopped until it is released (`release`). The hit of a stop goes out
  * once, with `stopped: true` on the robot that stopped; the release clears it.
  *
- * A play beginning (`beginPlay`, at its start and each loop round) puts its robots back at their
- * start: until its first state there, each robot it plays is nowhere known (it still stands where
- * the last play left it), and that first state is taken without a decision.
+ * A play beginning (at its start and each loop round) seeds its robots' places with where each one
+ * first is in that play (`seed`), so its first states are ordinary moves from there.
  */
 import { boxOf, createPairTracker, createStopGate, MODES, overlappingPairs } from '../pscom/collision.js';
 
@@ -43,8 +42,13 @@ export interface Collisions {
    * was stopped is freed, with a clear for both robots of its stop (unless that pair still overlaps).
    */
   setSizes(sizes: Map<string, Size>, site: string, at: number): CollisionEvent[];
-  /** Where a robot is now (null: nowhere known); `played`: given after a state of the robot came in. */
-  place(name: string, place: Place | null, played?: boolean): void;
+  /** Where a robot is now (null: nowhere known). */
+  place(name: string, place: Place | null): void;
+  /**
+   * A play begins: each robot of `places` (with a size) is where it first is in that play, and the
+   * pairs are checked once at those places. Only the checks' places: nothing is shown or kept.
+   */
+  seed(site: string, at: number, places: Map<string, Place>): CollisionEvent[];
   /** Check the pairs now: the hits and clears since the last check go to the listeners and are returned. */
   check(site: string, at: number): CollisionEvent[];
   /** Forget every pair: each one there was is cleared. */
@@ -57,11 +61,6 @@ export interface Collisions {
    * a robot with no size is never held. The first hold of a robot tells the hit (`first`).
    */
   decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean; first: boolean };
-  /**
-   * A play begins (or goes round again) with the robots `names`: each is out of the checks until its
-   * first played state, which is never held. With no names, no play is beginning any more.
-   */
-  beginPlay(names: Iterable<string>): void;
   /** Free every stopped robot: a clear for both robots of each, unless the pair still overlaps (its clear comes when they part). */
   release(site: string, at: number): CollisionEvent[];
   /** The stopped robots and what each would have hit, in the order they stopped. */
@@ -75,13 +74,10 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
   const tracker = createPairTracker();
   const gate = stopGateOf({ related });
   const listeners = new Set<(event: CollisionEvent) => void>();
-  /** The robots of a play just begun that have not had their first played state yet. */
-  let starting = new Set<string>();
 
   function boxes(): Map<string, Box> {
     const out = new Map<string, Box>();
     for (const [name, size] of sizes) {
-      if (starting.has(name)) continue;
       const place = places.get(name);
       if (place) out.set(name, boxOf(size, place));
     }
@@ -124,13 +120,13 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
       const gone = [...gate.stopped().keys()].filter((name) => !sizes.has(name));
       return gone.length ? free(site, at, gone) : [];
     },
-    place(name, place, played = false) {
+    place(name, place) {
       if (place) places.set(name, place); else places.delete(name);
-      // After a state: the robot is where its play put it
-      if (played) starting.delete(name);
     },
-    beginPlay(names) {
-      starting = new Set(names);
+    seed(site, at, next) {
+      for (const [name, place] of next) if (sizes.has(name)) places.set(name, place);
+      const { began, ended } = tracker.update(pairsOf(boxes(), related));
+      return [...tell(site, at, 'clear', ended), ...tell(site, at, 'hit', began)];
     },
     check(site, at) {
       const { began, ended } = tracker.update(pairsOf(boxes(), related));
@@ -144,8 +140,6 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
       const size = sizes.get(name);
       if (!size) return { held: false, first: false };
       if (gate.isStopped(name)) return { held: true, first: false };
-      // The play putting the robot at its start, not a move
-      if (starting.has(name)) return { held: false, first: false };
       const current = places.get(name);
       const position = isPosition(next.position) ? next.position : current?.position;
       if (!position) return { held: false, first: false };
