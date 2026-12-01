@@ -748,6 +748,9 @@ test('a played state with joints only is held too once its robot is stopped', as
   assert.equal(hub.push({ topic: 'ps/local/a/state', payload: { at: clock.now(), joints: { j: 1 } } }, 'record'), true);
   assert.equal(hub.push({ topic: 'ps/local/c/state', payload: { at: clock.now(), joints: { j: 1 } } }, 'record'), true);
   assert.deepEqual(states(red.published).slice(before).map((m) => [m.topic, m.payload.joints]), [['ps/local/c/state', { j: 1 }]]);
+  // A state that is not one is refused, stopped robot or not
+  assert.equal(hub.push({ topic: 'ps/local/a/state', payload: { at: clock.now() } }, 'record'), false);
+  assert.deepEqual(hub.pushPlayed({ topic: 'ps/local/a/state', payload: { at: clock.now(), position: 'x' } }), { held: false });
   hub.close();
 });
 

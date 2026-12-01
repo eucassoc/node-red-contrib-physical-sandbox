@@ -145,6 +145,8 @@ export interface Hub {
   pushPlayed(message: unknown): { held: boolean };
   /** A `ps play` node begins a play: the robots a play stopped are free again. */
   playStarted(): void;
+  /** A `ps play` node's play ended, was stopped or rewound, or goes round again: the robots a play stopped are free again. */
+  playEnded(): void;
   /** Play a record's state messages to the panes in time (not into the buffer); a play under way stops first. */
   play(record: unknown, opts?: { loop?: boolean; speed?: number; source?: string }): { count: number; duration: number };
   /**
@@ -461,7 +463,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (topic.site !== scene.site) return false;
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
-      if (from !== 'mqtt' && type !== 'item' && heldByStop(topic.id, message)) return 'held';
+      // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
+      if (from !== 'mqtt' && type !== 'item' && applyState(newStore(), { id: message.topic, type }, message.payload)
+        && heldByStop(topic.id, message)) return 'held';
       if (from === 'record' && fromOutside) notePlayed(message);
       const echo = from === 'mqtt' && isEcho(message);
       if (!applyState(store, { id: message.topic, type }, message.payload)) return false;
@@ -766,9 +770,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (collisionMode !== 'stopRobot' && collisionMode !== 'stopAll') return false;
     if (!sized.has(name)) return false;
     const payload = message.payload as Json;
-    const before = collisions.stopped().length;
-    const { held } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
-    if (held && collisions.stopped().length !== before) publishStatus();
+    const { held, first } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
+    if (first) publishStatus();
     return held;
   }
 
@@ -1012,6 +1015,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     push,
     pushPlayed,
     playStarted: () => { if (releaseStops()) publishStatus(); },
+    playEnded: () => { if (releaseStops()) publishStatus(); },
     play,
     playMessages,
     sortMessages,

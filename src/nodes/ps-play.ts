@@ -7,7 +7,7 @@
  * one on the node's output as `{topic, payload}` (for `mqtt out`) and to the hub as `record` (the
  * pane shows it; the stream buffer does not keep it). The node keeps its own playback, apart from
  * the pane's. A state the hub holds (its robot stopped before another, on `stopRobot`) is not sent
- * on; each start frees the robots a play stopped.
+ * on; each start, end, stop, rewind and loop round frees the robots a play stopped.
  *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
  * where it is, `rewind` stops and goes back to the beginning without sending anything; or
@@ -123,7 +123,12 @@ export default function psPlayNode(RED: NodeAPI): void {
             show('green', 'dot', count('playing', sent));
           }
         },
-        onEnd: () => show('green', 'ring', count('ended', messages.length)),
+        // A round, an end: the robots this play stopped are free again (an older hub has no playEnded)
+        onRound: () => hub.playEnded?.(),
+        onEnd: () => {
+          hub.playEnded?.();
+          show('green', 'ring', count('ended', messages.length));
+        },
       });
       if (!messages.length) {
         show('yellow', 'ring', T('empty'));
@@ -148,6 +153,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       }
       generation += 1;
       player?.stop();
+      if (command.command !== 'start') hub.playEnded?.();
       if (command.command === 'stop') {
         if (player?.count) show('grey', 'ring', count('stopped', player.sent()));
         done();

@@ -537,8 +537,8 @@ test('ps play words a PS.com refusal from the plugin\'s own copy of the error cl
   }
 });
 
-test('ps play does not send on the states of a robot that stopped', async () => {
-  const clock = fakeClock(START);
+/** A real hub on mode stopRobot with a at x −3, b at the origin and c 5 m off; the record moves a into b and c alongside, every 0.1 s; every event heard. */
+async function stopHub(clock: ReturnType<typeof fakeClock>) {
   const userDir = mkdtempSync(join(tmpdir(), 'ps-nodes-'));
   const hub = createHub(fakeRed({ userDir }).RED, { userDir, settings: readSettings({}, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
   const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
@@ -554,19 +554,82 @@ test('ps play does not send on the states of a robot that stopped', async () => 
     messages.push({ topic: 'ps/local/c/state', payload: { at: i * 100, position: [r1(i * 0.1), 5, 0], yaw: 0 }, at: i * 100 });
   }
   const crossing = messagesToRecord(hub.scene(), messages).record;
+  const events: any[] = [];
+  hub.onEvent((e) => events.push(e));
+  return { hub, crossing, events };
+}
+const xsOf = (out: any[], name: string) => out.filter((m) => m.topic === `ps/local/${name}/state`).map((m) => m.payload.position[0]);
+const kinds = (events: any[]) => events.map((e) => [e.topic, e.payload.event, e.payload.with]);
+
+test('ps play does not send on the states of a robot that stopped', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing } = await stopHub(clock);
   await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
   const out = collect('out');
   const node = helper.getNode('play');
-  const xs = (name: string) => out.filter((m) => m.topic === `ps/local/${name}/state`).map((m) => m.payload.position[0]);
   node.receive({ payload: 'start' });
   await settle();
   clock.advance(7000);
   await settle();
-  assert.ok(xs('a').at(-1) < -0.89, `a went out up to ${xs('a').at(-1)}`);
-  assert.equal(xs('c').at(-1), 6);
+  assert.ok(xsOf(out, 'a').at(-1) < -0.89, `a went out up to ${xsOf(out, 'a').at(-1)}`);
+  assert.equal(xsOf(out, 'c').at(-1), 6);
   out.length = 0;
   node.receive({ payload: 'start' });
   await settle();
-  assert.deepEqual(xs('a'), [-3]);
+  assert.deepEqual(xsOf(out, 'a'), [-3]);
+  hub.close();
+});
+
+test('ps play frees the robot it stopped when its play ends', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing, events } = await stopHub(clock);
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  clock.advance(4000);
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.deepEqual(kinds(events), [
+    ['ps/local/a/event', 'hit', 'b'], ['ps/local/b/event', 'hit', 'a'],
+    ['ps/local/a/event', 'clear', 'b'], ['ps/local/b/event', 'clear', 'a'],
+  ]);
+  hub.close();
+});
+
+test('a looped ps play moves the stopped robot again from the start of the next round', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing } = await stopHub(clock);
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing), loop: true }));
+  const out = collect('out');
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(5999);
+  await settle();
+  assert.ok(xsOf(out, 'a').at(-1) < -0.89);
+  out.length = 0;
+  clock.advance(1001); // the round ends at 6 s and the next one begins at once
+  await settle();
+  assert.equal(xsOf(out, 'a')[0], -3, 'the next round starts a at −3');
+  helper.getNode('play').receive({ payload: 'stop' });
+  await settle();
+  hub.close();
+});
+
+test('the stop command of ps play frees the robot it stopped', async () => {
+  const clock = fakeClock(START);
+  const { hub, crossing, events } = await stopHub(clock);
+  await helper.load(withHub(hub), playFlow({ record: JSON.stringify(crossing) }));
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(3000);
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  helper.getNode('play').receive({ payload: 'stop' });
+  await settle();
+  assert.deepEqual(hub.status().collision.stopped, []);
+  assert.deepEqual(kinds(events).slice(2), [['ps/local/a/event', 'clear', 'b'], ['ps/local/b/event', 'clear', 'a']]);
   hub.close();
 });

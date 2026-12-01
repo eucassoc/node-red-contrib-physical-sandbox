@@ -47,9 +47,9 @@ export interface Collisions {
   /**
    * Whether a replayed state of `name` is held: `next` is where it would go (position and yaw, each
    * missing one taken from where it is now). A robot already stopped is held whatever it is given;
-   * a robot with no size is never held. The first hold of a robot tells the hit.
+   * a robot with no size is never held. The first hold of a robot tells the hit (`first`).
    */
-  decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean };
+  decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean; first: boolean };
   /** Free every stopped robot: a clear for both robots of each, unless the pair still overlaps (its clear comes when they part). */
   release(site: string, at: number): CollisionEvent[];
   /** The stopped robots and what each would have hit, in the order they stopped. */
@@ -112,21 +112,21 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
     pairs: () => tracker.now().map(([a, b]) => [a, b]),
     decide(site, name, next, at) {
       const size = sizes.get(name);
-      if (!size) return { held: false };
-      if (gate.isStopped(name)) return { held: true };
+      if (!size) return { held: false, first: false };
+      if (gate.isStopped(name)) return { held: true, first: false };
       const current = places.get(name);
       const position = isPosition(next.position) ? next.position : current?.position;
-      if (!position) return { held: false };
+      if (!position) return { held: false, first: false };
       const yaw = typeof next.yaw === 'number' && Number.isFinite(next.yaw) ? next.yaw : current?.yaw ?? 0;
       const decision = gate.mayMove(name, boxOf(size, { position, yaw }), boxes());
-      if (decision.ok) return { held: false };
+      if (decision.ok) return { held: false, first: false };
       if (decision.first) {
         emit([
           { topic: `ps/${site}/${name}/event`, payload: { at, event: 'hit', with: decision.with, stopped: true } },
           { topic: `ps/${site}/${decision.with}/event`, payload: { at, event: 'hit', with: name } },
         ]);
       }
-      return { held: true };
+      return { held: true, first: decision.first };
     },
     release(site, at) {
       // A pair the overlap check holds too is cleared once, by that check, when the two part
