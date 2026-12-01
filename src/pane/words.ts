@@ -130,7 +130,10 @@ export const WORDS = {
   // signing in and the agent
   account: { ja: 'PS.com', en: 'PS.com' },
   login: { ja: 'PS.com にログイン', en: 'Sign in to PS.com' },
-  loginCode: { ja: '{url} を開いて、コード {code} を入力してください', en: 'Open {url} and enter the code {code}' },
+  loginCode: {
+    ja: '{url} にログインし、右上のアイコンの「VR ゴーグルをつなぐ」を選び、コード {code} を入力して「許可する」を押してください',
+    en: 'Sign in at {url}, choose "Connect a VR headset" from the icon at the top right, enter the code {code} and press "Allow"',
+  },
   loginExpired: { ja: 'コードの期限が切れました。もう一度ログインしてください', en: 'The code expired. Sign in again' },
   signedIn: { ja: '{handle} でログインしています', en: 'Signed in as {handle}' },
   agentFrames: { ja: 'エージェントに映像を渡す', en: 'Share frames with the agent' },

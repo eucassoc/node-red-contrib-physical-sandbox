@@ -436,7 +436,7 @@ test('saving: signed out keeps an unsent copy; after signing in it is sent; new,
 
     // signing in sends what was kept
     r = await s.call('POST', '/physical-sandbox/login/start');
-    assert.deepEqual(r.json, { userCode: '123456', url: `${fake.base}/vr` });
+    assert.deepEqual(r.json, { userCode: '123456', url: `${fake.base}/app/` });
     r = await s.call('GET', '/physical-sandbox/login/poll');
     assert.equal(r.json.status, 'approved');
     for (let i = 0; i < 50 && pending(s.hub.dirs.unsent).length; i += 1) await new Promise((done) => setTimeout(done, 10));

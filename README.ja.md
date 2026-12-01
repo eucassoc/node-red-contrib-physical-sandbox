@@ -80,7 +80,7 @@ physicalSandbox: {
 
 ## PS.com へのログインと保存
 
-ペインの「PS.com にログイン」を押すと、6 桁のコードと、開くアドレス（`<catalogBase>/vr`。既定は `https://physicalsandbox.com/vr`）が表示されます。そのアドレスを開いてコードを入力すると、ペインがログインした状態になります。トークンは `<userDir>/physical-sandbox/ps-com-token.json` に保存されます。
+ペインの「PS.com にログイン」を押すと、6 桁のコードと、開くアドレス（`<catalogBase>/app/`。既定は `https://physicalsandbox.com/app/`）が表示されます。そのアドレスにログインし、右上のアイコンの「VR ゴーグルをつなぐ」を選び、コードを入力して「許可する」を押すと、ペインがログインした状態になります。トークンは `<userDir>/physical-sandbox/ps-com-token.json` に保存されます。
 
 PS.com に接続できない（オフライン・ログインしていない・PS.com の障害）などで保存できなかったときは、記録を `<userDir>/physical-sandbox/unsent/` に残し、ペインに「PS.com 未保存」と「再送信する」ボタンを表示します。Node-RED を再起動しても残ります。上書き保存の対象が別の場所で変更されていたときは、その記録は新しい記録として保存され、ペインにその旨が表示されます。送ることのできない記録（このパソコンにしかないロボットを使った記録・別のアカウントの記録）は、その行の「取り除く」で取り除けます。
 

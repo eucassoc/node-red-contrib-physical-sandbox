@@ -67,6 +67,21 @@ export const STREAM_MAX = 200_000;
 /** A catalog name (src/core/pscom-client.ts NAME). */
 export const NAME = /^[a-z0-9][a-z0-9-]{0,37}[a-z0-9]$/;
 
+/**
+ * Write `text` into `line` with its `url` as a link that opens in another tab (the pane is a web page:
+ * nobody should have to copy an address). Only an http(s) address is linked; otherwise it is plain text.
+ */
+export function linkedLine(line: HTMLElement, text: string, url: string): void {
+  const at = /^https?:\/\//i.test(url) ? text.indexOf(url) : -1;
+  if (at < 0) { line.textContent = text; return; }
+  const link = line.ownerDocument.createElement('a');
+  link.href = url;
+  link.textContent = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  line.replaceChildren(text.slice(0, at), link, text.slice(at + url.length));
+}
+
 /** Which saves are offered: 上書き保存 only over the signed-in person's own opened PS.com record. */
 export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: boolean } {
   const opened = status?.opened;
@@ -433,7 +448,7 @@ export function mountRecordsUi(opts: {
       fail(e);
       return;
     }
-    loginText.textContent = word('loginCode', { url: started.url, code: started.userCode });
+    linkedLine(loginText, word('loginCode', { url: started.url, code: started.userCode }), String(started.url));
     loginText.dataset.code = String(started.userCode);
     delete loginText.dataset.signedIn;
     if (polling) return;

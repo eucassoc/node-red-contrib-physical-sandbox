@@ -2,7 +2,8 @@
  * PS.com from Node-RED: signing in, saving a record in two ways and opening one.
  *
  * - Signing in is the headset's device-code flow (`/api/vr/start`, `/api/vr/poll`), as psbx `login`:
- *   `loginStart` asks for a code to enter at `{base}/vr`; the pane then calls `loginPoll` again and
+ *   `loginStart` asks for a code to enter in the PS.com app (`{base}/app/`, "Connect a VR headset": `/vr`
+ *   only shows a headset's own code and has nowhere to type one); the pane then calls `loginPoll` again and
  *   again. The client keeps polls 3 s apart (a call sooner answers `pending` without a request),
  *   never has two polls open at once (a call while one is open gets the same promise) and gives up
  *   600 s after the start. The token is kept in
@@ -154,7 +155,7 @@ export class PsComClient {
     }
     const now = this.now();
     this.login = { deviceCode: body.deviceCode, startedAt: now, lastPollAt: now };
-    return { userCode: body.userCode, url: `${this.base}/vr` };
+    return { userCode: body.userCode, url: `${this.base}/app/` };
   }
 
   /**

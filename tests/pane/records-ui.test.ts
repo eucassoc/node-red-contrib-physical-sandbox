@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { collisionLines, collisionMarks, mountRecordsUi, myRecordRows, NAME, openedLine, playAgainBody, playingLine, recordingLine, saveButtons, siteResetOffered, unsentLines, type PaneStatus } from '../../src/pane/records-ui.js';
+import { collisionLines, collisionMarks, linkedLine, mountRecordsUi, myRecordRows, NAME, openedLine, playAgainBody, playingLine, recordingLine, saveButtons, siteResetOffered, unsentLines, type PaneStatus } from '../../src/pane/records-ui.js';
 import { machineRows, moveRequest, placedRows, placeRequest, rowAt, turnedBy } from '../../src/pane/place-ui.js';
 import { PaneError } from '../../src/pane/comms-client.js';
 import { forgetLangListeners, setLang, WORDS } from '../../src/pane/words.js';
@@ -226,4 +226,27 @@ test('a status with no collision (an older hub) shows no collision part and does
     records.setStatus({ collision: collision() } as PaneStatus);
     assert.equal((play.querySelector('.ps-collision') as HTMLElement).hidden, false);
   });
+});
+
+test('the sign-in line: the address is a link that opens in another tab, the words around it stay text', () => {
+  const dom = new JSDOM('<!doctype html><p id="line"></p>');
+  const document = dom.window.document;
+  const line = document.getElementById('line')!;
+  const url = 'https://physicalsandbox.com/app/';
+  linkedLine(line, ja('loginCode', { url, code: '123456' }), url);
+  const link = line.querySelector('a')!;
+  assert.equal(link.getAttribute('href'), url);
+  assert.equal(link.textContent, url);
+  assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noopener noreferrer');
+  assert.equal(line.textContent, ja('loginCode', { url, code: '123456' }));
+  assert.equal(line.querySelectorAll('a').length, 1);
+
+  // An address that is not http(s) is never a link; a line without the address is plain text
+  linkedLine(line, 'open javascript:alert(1) now', 'javascript:alert(1)');
+  assert.equal(line.querySelector('a'), null);
+  assert.equal(line.textContent, 'open javascript:alert(1) now');
+  linkedLine(line, 'no address here', url);
+  assert.equal(line.querySelector('a'), null);
+  assert.equal(line.textContent, 'no address here');
 });

@@ -31,14 +31,14 @@ test('the token file sits in <userDir>/physical-sandbox/', () => {
   assert.equal(tokenFileIn('/u'), join('/u', 'physical-sandbox', 'ps-com-token.json'));
 });
 
-test('signing in: a code to enter at /vr, pending until approved, then the token is kept 0600 with the handle', async () => {
+test('signing in: a code to enter in the PS.com app, pending until approved, then the token is kept 0600 with the handle', async () => {
   const fake = await new FakePsCom().start();
   try {
     fake.approveAfter = 2;
     const tokenFile = tokenFileIn(tmp());
     const client = new PsComClient({ base: fake.base + '/', tokenFile, pollMs: 0 });
     assert.deepEqual(client.status(), { signedIn: false, handle: null });
-    assert.deepEqual(await client.loginStart(), { userCode: '123456', url: `${fake.base}/vr` });
+    assert.deepEqual(await client.loginStart(), { userCode: '123456', url: `${fake.base}/app/` });
     assert.equal(await client.loginPoll(), 'pending');
     assert.equal(await client.loginPoll(), 'pending');
     assert.equal(await client.loginPoll(), 'approved');
