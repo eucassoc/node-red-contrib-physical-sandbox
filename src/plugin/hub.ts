@@ -465,19 +465,27 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
       if (from !== 'mqtt' && type !== 'item' && applyState(newStore(), { id: message.topic, type }, message.payload)
-        && heldByStop(topic.id, message)) return 'held';
+        && heldByStop(topic.id, message)) {
+        // The motion is the agent's whole motion: a held state is kept as a free one is, only the panes miss it
+        keepFresh(message, from, opts, false);
+        return 'held';
+      }
       if (from === 'record' && fromOutside) notePlayed(message);
       const echo = from === 'mqtt' && isEcho(message);
       if (!applyState(store, { id: message.topic, type }, message.payload)) return false;
-      if (from !== 'record' && opts.retained !== true && opts.keep !== false && !echo) {
-        const at = opts.keepAt;
-        keep(at === undefined ? message : { ...message, payload: { ...message.payload, at }, at }, from);
-      }
+      keepFresh(message, from, opts, echo);
       if (type !== 'item') collisionsAfterState(topic.id, message.at);
     }
     publish(STATE_TOPIC, { ...message, from }, false);
     if (topic.kind === 'state') scheduleTick();
     return true;
+  }
+
+  /** Keeps a live or agent state (never a record's, a retained one, one an agent loop kept already, or an echo). */
+  function keepFresh(message: Message, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, echo: boolean): void {
+    if (from === 'record' || opts.retained === true || opts.keep === false || echo) return;
+    const at = opts.keepAt;
+    keep(at === undefined ? message : { ...message, payload: { ...message.payload, at }, at }, from);
   }
 
   /** The states played lately (`topic` and `at`) and until when an echo of each is known, oldest first. */

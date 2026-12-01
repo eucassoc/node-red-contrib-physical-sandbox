@@ -790,3 +790,20 @@ test('playing again frees the stopped robot', async () => {
   assert.deepEqual(hub.status().collision.stopped, []);
   hub.close();
 });
+
+test('the agent\'s states of a stopped robot are still kept, so a save has the whole motion', async () => {
+  const { red, hub, clock } = await threeRobots();
+  const messages: any[] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    messages.push({ topic: 'ps/local/a/state', payload: { at: i * 100, position: [r1(-3 + i * 0.1), 0, 0], yaw: 0 }, at: i * 100 });
+  }
+  hub.playMessages(messages, {});
+  clock.advance(7000);
+  assert.ok(lastX(red.published, 'a') < -0.89, `a stopped at ${lastX(red.published, 'a')}`);
+  const kept = hub.liveBuffer().filter((m) => m.topic === 'ps/local/a/state');
+  assert.equal(kept.length, 61);
+  assert.equal((kept.at(-1)!.payload as any).position[0], 3);
+  const trace = (hub.recordNow().record as any).traces.find((t: any) => t.deviceId === 'a');
+  assert.equal(trace.samples.at(-1).position[0], 3);
+  hub.close();
+});
