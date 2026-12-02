@@ -38,7 +38,7 @@ test('signing in: a code to enter in the PS.com app, pending until approved, the
     const tokenFile = tokenFileIn(tmp());
     const client = new PsComClient({ base: fake.base + '/', tokenFile, pollMs: 0 });
     assert.deepEqual(client.status(), { signedIn: false, handle: null });
-    assert.deepEqual(await client.loginStart(), { userCode: '123456', url: `${fake.base}/app/` });
+    assert.deepEqual(await client.loginStart(), { userCode: '123456', url: `${fake.base}/app/?new` });
     assert.equal(await client.loginPoll(), 'pending');
     assert.equal(await client.loginPoll(), 'pending');
     assert.equal(await client.loginPoll(), 'approved');

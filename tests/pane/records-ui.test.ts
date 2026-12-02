@@ -232,7 +232,7 @@ test('the sign-in line: the address is a link that opens in another tab, the wor
   const dom = new JSDOM('<!doctype html><p id="line"></p>');
   const document = dom.window.document;
   const line = document.getElementById('line')!;
-  const url = 'https://physicalsandbox.com/app/';
+  const url = 'https://physicalsandbox.com/app/?new';
   linkedLine(line, ja('loginCode', { url, code: '123456' }), url);
   const link = line.querySelector('a')!;
   assert.equal(link.getAttribute('href'), url);

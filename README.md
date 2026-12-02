@@ -130,8 +130,8 @@ robot cannot be saved to PS.com (PS.com does not have the robot); it stays on th
 
 ## PS.com: sign-in and saving
 
-Press "Sign in to PS.com" in the pane. It shows a 6-digit code and the address to open (`<catalogBase>/app/`, which is
-`https://physicalsandbox.com/app/` by default). Sign in there, choose "Connect a VR headset" from the icon at the top
+Press "Sign in to PS.com" in the pane. It shows a 6-digit code and the address to open (`<catalogBase>/app/?new`, which is
+`https://physicalsandbox.com/app/?new` by default). Sign in there, choose "Connect a VR headset" from the icon at the top
 right, enter the code and press "Allow": the pane is signed in. The token is kept in `<userDir>/physical-sandbox/ps-com-token.json`.
 
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
