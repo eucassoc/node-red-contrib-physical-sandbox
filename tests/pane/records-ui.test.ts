@@ -161,7 +161,7 @@ test('the collision select shows the hub\'s mode and posts a change', async () =
       ['off', '調べない'], ['notify', '知らせるだけ'], ['stopRobot', '当たったロボットを止める'], ['stopAll', '全体を止める'],
     ]);
     assert.equal(select.value, 'stopRobot');
-    assert.match(play.textContent ?? '', /当たったとき/);
+    assert.match(play.textContent ?? '', /衝突時/);
 
     select.value = 'stopAll';
     select.dispatchEvent(new window.Event('change'));

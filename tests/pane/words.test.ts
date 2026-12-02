@@ -28,7 +28,7 @@ test('a word is filled by name, and a name not given is left as it is', () => {
 
 test('the words of a hit are the fixed ones', () => {
   const both = (key: keyof typeof WORDS) => [WORDS[key].ja, WORDS[key].en];
-  assert.deepEqual(both('collisionTitle'), ['当たったとき', 'On a hit']);
+  assert.deepEqual(both('collisionTitle'), ['衝突時', 'On a hit']);
   assert.deepEqual(both('collisionOff'), ['調べない', 'Do not check']);
   assert.deepEqual(both('collisionNotify'), ['知らせるだけ', 'Only tell']);
   assert.deepEqual(both('collisionStopRobot'), ['当たったロボットを止める', 'Stop the robot that hit']);

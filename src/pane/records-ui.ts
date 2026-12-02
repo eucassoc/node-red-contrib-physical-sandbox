@@ -4,7 +4,7 @@
  * which goes back to its start), stopping it; what the stream holds
  * (「流れている動きを記録中（n 件）」, 「記録を空にする」); the two saves, the export, the copies kept
  * while PS.com could not be reached (red, with 「再送信する」, and 「取り除く」 on each); signing in with a 6-digit code;
- * what to do on a hit (「当たったとき」), the hits now and 「続ける」 after a pause; and the switch
+ * what to do on a hit (「衝突時」), the hits now and 「続ける」 after a pause; and the switch
  * that lets the agent have the stage's frames.
  *
  * Everything the pane shows here comes from the hub's retained status, so every pane shows the same.
