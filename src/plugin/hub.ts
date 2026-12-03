@@ -144,6 +144,12 @@ export interface Hub {
    * it must not take the place of an opened record's trace.
    */
   push(message: unknown, from: From, opts?: { retained?: boolean }): boolean;
+  /**
+   * As push, and why: shown (`ok`, with a warning when no robot of the pane answers to the name or
+   * a play moves that robot now and writes over it), or not and the reason (another site's, older
+   * than the robot's last state, nothing a robot takes, held by a stop). `ps in` says it on its status.
+   */
+  take(message: unknown, from: From, opts?: { retained?: boolean }): Taken;
   /** One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped (do not send it on). */
   pushPlayed(message: unknown): { held: boolean };
   /**
@@ -259,6 +265,11 @@ export interface Hub {
   onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
   close(): void;
 }
+
+/** What became of a message given to the hub (Hub.take). */
+export type Taken =
+  | { ok: true; warning?: { reason: 'no-device' | 'overridden'; name: string } }
+  | { ok: false; reason: 'invalid' | 'other-site' | 'older' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
 
 export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
@@ -433,6 +444,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   // ---- the stream and the latest states ----
 
   const store = newStore();
+  /** Why the last message was or was not taken (accept sets it; take answers it). */
+  let why: Taken = { ok: true };
+  /** The state topics a `ps play` node has played since its play began (a state from MQTT for one is written over). */
+  const nodeTopics = new Set<string>();
 
   // ---- robots sent by hand ----
 
@@ -564,9 +579,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    */
   function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, fromOutside: boolean): boolean | 'held' {
     const message = validMessage(raw);
-    if (!message) return false;
+    if (!message) { why = { ok: false, reason: 'invalid' }; return false; }
     const topic = parseTopic(message.topic)!;
-    if (topic.site !== scene.site) return false;
+    if (topic.site !== scene.site) { why = { ok: false, reason: 'other-site', site: topic.site, paneSite: scene.site }; return false; }
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
@@ -574,19 +589,36 @@ export function createHub(RED: any, opts: HubOptions): Hub {
         && heldByStop(topic.id, message)) {
         // The motion is the agent's whole motion: a held state is kept as a free one is, only the panes miss it
         keepFresh(message, from, opts, false);
+        why = { ok: false, reason: 'held', name: topic.id };
         return 'held';
       }
       if ((from === 'record' || from === 'hand') && fromOutside) notePlayed(message);
       // A place from outside takes a robot on its way by hand over: the hand lets go
       if ((from === 'mqtt' || from === 'record' || from === 'agent') && (Array.isArray(message.payload.position) || typeof message.payload.yaw === 'number')) handDrive.stop(topic.id);
       const echo = from === 'mqtt' && isEcho(message);
-      if (!applyState(store, { id: message.topic, type }, message.payload)) return false;
+      if (!applyState(store, { id: message.topic, type }, message.payload)) {
+        const last = (store as Map<string, Json>).get(message.topic)?.at;
+        why = { ok: false, reason: typeof last === 'number' && message.at < last ? 'older' : 'nothing', name: topic.id };
+        return false;
+      }
+      if (from === 'record' && fromOutside) nodeTopics.add(message.topic);
       keepFresh(message, from, opts, echo);
       if (type !== 'item') collisionsAfterState(topic.id, message.at);
     }
     publish(STATE_TOPIC, { ...message, from }, false);
     if (topic.kind === 'state') scheduleTick();
+    why = { ok: true };
+    if (topic.kind === 'state' && deviceIdOf(topic.id) === undefined) why = { ok: true, warning: { reason: 'no-device', name: topic.id } };
+    else if (topic.kind === 'state' && from === 'mqtt' && (run?.topics.has(message.topic) || nodeTopics.has(message.topic))) {
+      why = { ok: true, warning: { reason: 'overridden', name: topic.id } };
+    }
     return true;
+  }
+
+  function take(raw: unknown, from: From, opts: { retained?: boolean } = {}): Taken {
+    why = { ok: true };
+    accept(raw, from, opts, true);
+    return why;
   }
 
   /** Keeps a live or agent state (never a record's, a retained one, one an agent loop kept already, or an echo). */
@@ -697,7 +729,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   // ---- playing a record ----
 
-  let run: { player: Player; source: string } | null = null;
+  /** The play under way, and the state topics it plays (a state from MQTT for one is written over). */
+  let run: { player: Player; source: string; topics: Set<string> } | null = null;
+  const topicsOf = (messages: { topic: string }[]) => new Set(messages.filter((m) => m.topic.endsWith('/state')).map((m) => m.topic));
 
   function play(record: unknown, o: { loop?: boolean; speed?: number; source?: string } = {}): { count: number; duration: number } {
     stopRun();
@@ -716,7 +750,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
         publishStatus();
       },
     });
-    if (messages.length) run = { player, source: o.source ?? 'record' };
+    if (messages.length) run = { player, source: o.source ?? 'record', topics: topicsOf(messages) };
     releaseStops(firstPlaces(messages));
     publishStatus();
     player.start();
@@ -798,7 +832,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
         publishStatus();
       },
     });
-    run = { player, source: 'agent' };
+    run = { player, source: 'agent', topics: topicsOf(messages) };
     releaseStops(firstPlaces(messages));
     publishStatus();
     player.start();
@@ -1264,9 +1298,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       return shown;
     },
     push,
+    take,
     pushPlayed,
-    playStarted: (starts) => { nodePlaying = true; handDrive.stopAll(); if (releaseStops(starts ?? {})) publishStatus(); },
-    playEnded: () => { nodePlaying = false; if (releaseStops()) publishStatus(); },
+    playStarted: (starts) => { nodePlaying = true; nodeTopics.clear(); handDrive.stopAll(); if (releaseStops(starts ?? {})) publishStatus(); },
+    playEnded: () => { nodePlaying = false; nodeTopics.clear(); if (releaseStops()) publishStatus(); },
     play,
     playMessages,
     sortMessages,

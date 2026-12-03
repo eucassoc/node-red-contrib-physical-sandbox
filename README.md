@@ -89,7 +89,11 @@ picture keeps the whole width.
 Put `ps in` after `mqtt in` (topic `ps/#`, or narrower). Messages on `ps/<site>/<id>/<kind>`, with `<kind>`
 one of `state`, `command` or `event`, and a JSON payload with `at` in milliseconds, move the robots in the pane
 and are recorded. The payload may be an object, JSON text or a Buffer, so any Output setting of `mqtt in`
-works; anything else is ignored without an error. The optional Site filter passes only one site. A retained
+works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
+a message, the status says why: another site's than the pane's (a record opened in the pane, or "Back to the
+plugin's site", sets the pane's site; `ps play` plays on the pane's site), older than the robot's last state,
+nothing to move, no robot of that name in the pane, or a play under way that writes over it. The status goes
+blank with the next message the pane shows. The optional Site filter passes only one site. A retained
 message moves the robots but is not recorded. The message goes on to the node's output unchanged.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at

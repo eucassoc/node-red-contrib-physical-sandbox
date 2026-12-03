@@ -149,6 +149,36 @@ test('ps in drops what is not a message without throwing, and says so once with 
   assert.equal(hub.pushed.length, 1, 'a good message still goes after a bad one');
 });
 
+test('ps in clears its yellow once a message is read, and says why the pane did not show one', async () => {
+  const hub = stubHub();
+  const answers: any[] = [
+    { ok: true },
+    { ok: false, reason: 'other-site', site: 'site', paneSite: 'local' },
+    { ok: false, reason: 'older', name: 'so101-1' },
+    { ok: false, reason: 'nothing', name: 'so101-1' },
+    { ok: true, warning: { reason: 'no-device', name: 'so101-1' } },
+    { ok: true, warning: { reason: 'overridden', name: 'so101-1' } },
+    { ok: true },
+  ];
+  (hub as any).take = (message: unknown, from: string, opts: unknown) => { hub.pushed.push({ message, from, opts }); return answers.shift(); };
+  await helper.load(withHub(hub), inFlow());
+  const node = helper.getNode('in');
+  const seen = statuses(node);
+  const send = async (payload: unknown) => { node.receive({ topic: 'ps/site/so101-1/state', payload }); await settle(); return seen.at(-1); };
+  assert.equal((await send(42)).text, '読み込めないメッセージ');
+  assert.deepEqual(await send({ at: 1, joints: { j: 1 } }), {}, 'a message read and shown clears the yellow');
+  const said = [];
+  for (let i = 2; i <= 6; i += 1) said.push(await send({ at: i, joints: { j: 1 } }));
+  assert.deepEqual(said.map((s) => [s.fill, s.text]), [
+    ['yellow', '現地 site は、ペインの現地（local）と違うため反映せず'],
+    ['yellow', '古い時刻のため反映せず（so101-1）'],
+    ['yellow', '動かす値がないため反映せず（so101-1）'],
+    ['yellow', 'ペインに so101-1 がいません'],
+    ['yellow', '再生中のため、so101-1 は再生の動きで上書きされます'],
+  ]);
+  assert.deepEqual(await send({ at: 7, joints: { j: 1 } }), {});
+});
+
 test('ps in with a site takes that site\'s messages only', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), inFlow({ site: 'farm' }));

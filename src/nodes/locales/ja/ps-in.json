@@ -12,7 +12,13 @@
     "status": {
       "notLoaded": "プラグインが読み込まれていません",
       "unreadable": "読み込めないメッセージ",
-      "badSite": "現地の名前が正しくありません"
+      "badSite": "現地の名前が正しくありません",
+      "otherSite": "現地 __site__ は、ペインの現地（__pane__）と違うため反映せず",
+      "older": "古い時刻のため反映せず（__name__）",
+      "nothing": "動かす値がないため反映せず（__name__）",
+      "held": "__name__ は止まっているため反映せず",
+      "noDevice": "ペインに __name__ がいません",
+      "overridden": "再生中のため、__name__ は再生の動きで上書きされます"
     },
     "outputs": {
       "messages": "受け取ったメッセージ",
