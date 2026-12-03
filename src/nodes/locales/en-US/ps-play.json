@@ -10,15 +10,14 @@
       "account": "PS.com account",
       "file": "From a file",
       "openInPane": "Open in the pane",
-      "collision": "On a hit",
-      "search": "Find a record"
+      "collision": "On a hit"
     },
     "option": {
       "inline": "In this node",
       "record": "On PS.com"
     },
     "placeholder": {
-      "ref": "handle/name[:version]",
+      "ref": "Search by name, or type handle/name[:version]",
       "name": "Name"
     },
     "status": {
@@ -57,24 +56,19 @@
     },
     "tip": {
       "collision": "What to do when a robot this node plays hits another. Two robots under different settings take the stronger (Do not check < Only tell < Stop the robot that hit < Stop everything)",
-      "search": "What you type is sent to PS.com only, to search the records. If it is not found, look for it on the catalog page and paste its handle/name below."
-    },
-    "search": {
-      "placeholder": "Search by name, maker or tag",
-      "loading": "Loading",
-      "count": "__n__ items",
-      "empty": "No record matches. Try other words.",
-      "offline": "PS.com cannot be reached. Try again in a moment.",
-      "mine": "Your records",
-      "recent": "Chosen lately",
-      "signedOut": "Sign in with the PS.com account settings to list your own records",
-      "none": "You have no records",
-      "more": "Show more",
-      "catalog": "Search the PS.com catalog"
+      "search": "As you type, PS.com records are suggested (↑ ↓ to choose, Enter to take one, Esc to close). What you type is sent to PS.com only, to search the records. A handle/name may also be typed as it is."
     },
     "card": {
-      "version": "Latest __v__",
       "updated": "Updated __d__"
+    },
+    "suggest": {
+      "mine": "Your records",
+      "recent": "Chosen lately",
+      "catalog": "Search the PS.com catalog…",
+      "none": "Nothing found",
+      "noneMine": "You have no records",
+      "offline": "PS.com cannot be reached",
+      "signedOut": "Sign in with the PS.com account settings to list your own records"
     }
   }
 }

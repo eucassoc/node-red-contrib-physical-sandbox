@@ -135,11 +135,12 @@ event twice. These events are not recorded.
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
 The record is either this node's own (JSON pasted in, or "From a file" to read a record file of this computer)
-or a PS.com record (`handle/name` or `handle/name:version`, typed, or found with "Find a record": words typed
-there search PS.com's catalog a moment after the last key, as its catalog page does, newest first, 20 at a time
-with "Show more"; with no words it shows your own records, signed in, and the ones chosen lately in this
-Node-RED; "Search the PS.com catalog" opens the catalog's records page in the browser, to paste a handle/name
-from there. What you type is sent to PS.com only, to search the records). Its settings also hold the speed, looping, the PS.com account (below) and
+or a PS.com record (`handle/name` or `handle/name:version`). Its field suggests records as you type, as
+Node-RED's own suggestions do: from the first character, a moment after the last key, at most 10 from PS.com's
+catalog with the typed part in bold (name, handle/name and date); ↑ ↓ choose, Enter or a click takes one, Esc
+closes. Focused while empty, it suggests your own records (signed in) and the ones chosen lately in this
+Node-RED. The last row, "Search the PS.com catalog…", opens the catalog's records page in the browser. A
+handle/name typed as it is needs no suggestion. What you type is sent to PS.com only, to search the records). Its settings also hold the speed, looping, the PS.com account (below) and
 "Open in the pane" (on for a new node): before each play the record is opened in the pane, its site and robots,
 as the pane's own play used to; a record with a place (a public background) or a floor brings
 them too, and one without leaves out the background and floor an earlier record brought, keeping the ones you

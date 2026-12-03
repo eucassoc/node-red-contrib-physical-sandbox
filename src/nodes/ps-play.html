@@ -71,93 +71,140 @@
         $('#node-input-source').on('change', shown);
         shown();
 
-        // A PS.com record, found by searching PS.com's catalog (0.5.4: a list of every public record
-        // breaks once there are many). As PS.com's catalog search page: words a moment after the last
-        // key, newest first, 20 at a time. With no words: one's own records and the ones chosen lately.
+        // The PS.com record field suggests records as one types (0.5.4: a list of every public record
+        // breaks once there are many). Drawn as Node-RED's own suggestions are (its popover menu):
+        // from one character, a moment after the last key, at most 10, the typed part in bold; ↑ ↓
+        // choose, Enter or a click takes one, Esc closes. Focused while empty: one's own records and
+        // the ones chosen lately. The last row opens the catalog's records page. A handle/name typed
+        // as it is needs no suggestion.
         var node = this;
-        var search = $('#ps-play-search');
-        var results = $('#ps-play-results');
-        var status = $('#ps-play-search-status');
-        var more = $('#ps-play-more');
-        var catalogLink = $('#ps-play-catalog');
-        var PAGE = 20;
-        var limit = PAGE;
+        var input = $('#node-input-ref');
+        var MAX = 10;
         var turn = 0;
         var typing = null;
+        var active = -1;
+        var catalogUrl = '';
         var lang = (RED.i18n && typeof RED.i18n.lang === 'function' && /^en/.test(RED.i18n.lang())) ? 'en' : 'ja';
+        var menu = $('<div class="red-ui-editor-dialog red-ui-popover-panel red-ui-autoComplete-container ps-play-suggest" style="display:none;left:0;right:0;top:100%;max-height:320px;overflow-y:auto"></div>');
+        var list = $('<ul class="red-ui-menu"></ul>').appendTo(menu);
+        input.closest('.form-row').css('position', 'relative');
+        input.after(menu);
         function titleOf(row) {
           var d = row.display || {};
           return (lang === 'en' ? d.en || d.ja : d.ja || d.en) || row.title || row.name || row.ref;
         }
-        function hitOf(row) {
-          var link = $('<a href="#" class="ps-play-hit" style="display:block;padding:4px 6px;text-decoration:none"></a>');
-          link.append($('<b></b>').text(titleOf(row)), ' ', $('<code></code>').text(row.ref));
-          var meta = $('<span style="display:block;font-size:11px;opacity:.8"></span>');
-          (row.tags || []).forEach(function (tag) { meta.append($('<span class="red-ui-text-bidi-aware" style="margin-right:6px"></span>').text('#' + tag)); });
-          if (row.version) meta.append($('<span style="margin-right:6px"></span>').text(node._('ps-play.card.version', { v: row.version })));
-          if (row.updated) meta.append($('<span></span>').text(node._('ps-play.card.updated', { d: row.updated })));
-          link.append(meta);
-          var item = $('<li style="list-style:none;border-bottom:1px solid rgba(127,127,127,.2);cursor:pointer"></li>').attr('data-ref', row.ref).append(link);
-          // The whole row picks it
-          item.on('click', function (event) {
+        /** `text` with the first place `words` are found in bold (as Node-RED's suggestions mark it). */
+        function marked(text, words) {
+          var at = words ? String(text).toLowerCase().indexOf(words.toLowerCase()) : -1;
+          if (at < 0) return [document.createTextNode(String(text))];
+          return [document.createTextNode(text.slice(0, at)), $('<b style="color:var(--red-ui-text-color-link)"></b>').text(text.slice(at, at + words.length))[0], document.createTextNode(text.slice(at + words.length))];
+        }
+        var shown = false;
+        function close() { menu.hide(); shown = false; active = -1; }
+        function pick(row) {
+          input.val(row.ref).trigger('change');
+          if (!$('#node-input-name').val()) $('#node-input-name').val(row.ref.split('/').pop().split(':')[0]);
+          close();
+          // Kept on this computer for the next time (the suggestions of an empty field)
+          $.ajax({ url: 'physical-sandbox/records/recent', method: 'POST', contentType: 'application/json', data: JSON.stringify({ ref: row.ref, title: titleOf(row) }), dataType: 'json' });
+        }
+        function heading(key) {
+          return $('<li class="ps-play-heading" style="padding:4px 8px;font-size:11px;opacity:.7"></li>').text(node._(key));
+        }
+        function note(key) {
+          return $('<li class="ps-play-note" style="padding:4px 8px 4px 16px;opacity:.8"></li>').text(node._(key));
+        }
+        function rowOf(row, words) {
+          var link = $('<a href="#" style="white-space:normal"></a>');
+          link.append($('<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>').append(marked(titleOf(row), words)));
+          var sub = $('<span style="display:block;font-size:11px;opacity:.75"></span>');
+          sub.append($('<code style="margin-right:8px"></code>').append(marked(row.ref, words)));
+          if (row.updated) sub.append(document.createTextNode(node._('ps-play.card.updated', { d: row.updated })));
+          link.append(sub);
+          var item = $('<li></li>').attr('data-ref', row.ref).append(link);
+          // mousedown, before the field loses its focus
+          item.on('mousedown', function (event) { event.preventDefault(); pick(row); });
+          item.data('row', row);
+          return item;
+        }
+        function catalogRow() {
+          var item = $('<li class="ps-play-catalog-row"></li>').append($('<a href="#"></a>').text(node._('ps-play.suggest.catalog')));
+          item.on('mousedown', function (event) {
             event.preventDefault();
-            $('#node-input-ref').val(row.ref).trigger('change');
-            if (!$('#node-input-name').val()) $('#node-input-name').val(row.ref.split('/').pop());
-            results.find('li').css('background', '');
-            item.css('background', 'rgba(127,127,127,.15)');
-            // Kept on this computer for the next time (the list shown with no words)
-            $.ajax({ url: 'physical-sandbox/records/recent', method: 'POST', contentType: 'application/json', data: JSON.stringify({ ref: row.ref, title: titleOf(row) }), dataType: 'json' });
+            window.open(catalogUrl || '#', '_blank', 'noopener');
+            close();
           });
           return item;
         }
-        function heading(key) {
-          return $('<li style="list-style:none;font-weight:bold;margin-top:6px"></li>').text(node._(key));
+        function show(items) {
+          list.empty().append(items, catalogRow());
+          active = -1;
+          shown = true;
+          // As wide as the field, under it (measured now: the dialog is laid out)
+          menu.css({ left: input.position().left || 105, width: Math.max(input.outerWidth() || 0, 300) });
+          menu.show();
         }
-        function catalogAt(url) { if (url) catalogLink.attr('href', url); }
+        function rows() { return list.children('li[data-ref]'); }
+        function mark() {
+          rows().removeClass('ps-play-active').children('a').css({ background: '', color: '' });
+          if (active >= 0) {
+            var on = rows().eq(active).addClass('ps-play-active');
+            on.children('a').css({ background: 'var(--red-ui-menuHoverBackground)', color: 'var(--red-ui-menuHoverColor)' });
+            var top = on.position().top;
+            if (top < 0 || top > menu.height() - 30) menu.scrollTop(menu.scrollTop() + top);
+          }
+        }
         var get = function (url) { return $.getJSON(url).then(function (a) { return a; }, function () { return { rows: [], offline: true }; }); };
-        function showEmpty() {
-          var mine = turn;
-          more.hide();
-          status.text(node._('ps-play.search.loading'));
-          $.when(get('physical-sandbox/records/search?mine=1&limit=' + PAGE), get('physical-sandbox/records/recent')).then(function (own, recent) {
-            if (mine !== turn) return;
-            catalogAt(own.catalogUrl);
-            results.empty();
-            results.append(heading('ps-play.search.mine'));
-            if (own.rows && own.rows.length) own.rows.forEach(function (row) { results.append(hitOf(row)); });
-            else results.append($('<li style="list-style:none;opacity:.8"></li>').text(node._(own.offline ? 'ps-play.search.offline' : own.signedIn === false ? 'ps-play.search.signedOut' : 'ps-play.search.none')));
-            if (recent.rows && recent.rows.length) {
-              results.append(heading('ps-play.search.recent'));
-              recent.rows.forEach(function (row) { results.append(hitOf({ ref: row.ref, title: row.title })); });
-            }
-            status.text('');
-          });
-        }
-        function run() {
-          var words = String(search.val() || '').trim();
+        function suggestEmpty() {
           var mine = ++turn;
-          if (!words) { showEmpty(); return; }
-          status.text(node._('ps-play.search.loading'));
-          get('physical-sandbox/records/search?q=' + encodeURIComponent(words) + '&limit=' + limit).then(function (answer) {
-            if (mine !== turn) return; // a slower earlier answer never overwrites a newer one
-            catalogAt(answer.catalogUrl);
-            results.empty();
-            (answer.rows || []).forEach(function (row) { results.append(hitOf(row)); });
-            more.toggle(Boolean(answer.more));
-            status.text(answer.offline ? node._('ps-play.search.offline')
-              : (answer.rows || []).length ? node._('ps-play.search.count', { n: answer.rows.length }) : node._('ps-play.search.empty'));
+          $.when(get('physical-sandbox/records/search?mine=1&limit=' + MAX), get('physical-sandbox/records/recent')).then(function (own, recent) {
+            if (mine !== turn || String(input.val() || '').trim() || !input.is(':focus')) return;
+            catalogUrl = own.catalogUrl || catalogUrl;
+            var items = [heading('ps-play.suggest.mine')];
+            if (own.rows && own.rows.length) own.rows.forEach(function (row) { items.push(rowOf(row, '')); });
+            else items.push(note(own.offline ? 'ps-play.suggest.offline' : own.signedIn === false ? 'ps-play.suggest.signedOut' : 'ps-play.suggest.noneMine'));
+            if (recent.rows && recent.rows.length) {
+              items.push(heading('ps-play.suggest.recent'));
+              recent.rows.forEach(function (row) { items.push(rowOf({ ref: row.ref, title: row.title }, '')); });
+            }
+            show(items);
           });
         }
-        search.on('input', function () {
+        function suggest() {
+          var typed = String(input.val() || '').trim();
+          if (!typed) { suggestEmpty(); return; }
+          // A handle/name searches by its name (PS.com's words are prefixes of names, titles and tags)
+          var words = typed.indexOf('/') >= 0 ? typed.split('/').pop().split(':')[0] : typed;
+          var mine = ++turn;
+          if (!words) { close(); return; }
+          get('physical-sandbox/records/search?q=' + encodeURIComponent(words) + '&limit=' + MAX).then(function (answer) {
+            if (mine !== turn) return; // a slower earlier answer never overwrites a newer one
+            catalogUrl = answer.catalogUrl || catalogUrl;
+            var found = (answer.rows || []).slice(0, MAX);
+            show(found.length ? found.map(function (row) { return rowOf(row, words); }) : [note(answer.offline ? 'ps-play.suggest.offline' : 'ps-play.suggest.none')]);
+          });
+        }
+        input.attr('autocomplete', 'off');
+        input.on('input', function () {
           clearTimeout(typing);
-          limit = PAGE;
-          typing = setTimeout(function () { typing = null; run(); }, 250);
+          typing = setTimeout(function () { typing = null; suggest(); }, 250);
         });
-        search.on('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); clearTimeout(typing); limit = PAGE; run(); } });
-        more.on('click', function (event) { event.preventDefault(); limit += PAGE; run(); });
-        more.hide();
-        this._psPlayStop = function () { turn += 1; clearTimeout(typing); };
-        showEmpty();
+        input.on('focus', function () { if (!String(input.val() || '').trim()) suggestEmpty(); });
+        input.on('blur', function () { turn += 1; clearTimeout(typing); close(); });
+        input.on('keydown', function (event) {
+          var open = shown;
+          var count = rows().length;
+          if (event.key === 'ArrowDown' && open && count) { event.preventDefault(); active = Math.min(active + 1, count - 1); mark(); }
+          else if (event.key === 'ArrowUp' && open && count) { event.preventDefault(); active = Math.max(active - 1, 0); mark(); }
+          else if (event.key === 'Enter') {
+            // Enter never closes the dialog here: it takes the chosen one, or keeps what was typed
+            event.preventDefault();
+            clearTimeout(typing);
+            turn += 1;
+            if (open && active >= 0) pick(rows().eq(active).data('row')); else close();
+          } else if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); turn += 1; clearTimeout(typing); close(); }
+        });
+        this._psPlayStop = function () { turn += 1; clearTimeout(typing); close(); };
 
         // A record file of this computer: read here and put in as this node's record
         var file = $('#ps-play-file');
@@ -206,21 +253,12 @@
     <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="ps-play.label.account"></span></label>
     <input type="text" id="node-input-account">
   </div>
-  <div class="form-row ps-play-record">
-    <label for="ps-play-search"><i class="fa fa-search"></i> <span data-i18n="ps-play.label.search"></span></label>
-    <input type="search" id="ps-play-search" autocomplete="off" style="width:70%" data-i18n="[placeholder]ps-play.search.placeholder">
-  </div>
-  <div class="form-row ps-play-record" style="margin-left:105px">
-    <div id="ps-play-search-status" role="status" style="font-size:12px;opacity:.8"></div>
-    <ul id="ps-play-results" style="margin:4px 0;padding:0;max-height:260px;overflow:auto;border:1px solid rgba(127,127,127,.25);border-radius:4px"></ul>
-    <button type="button" id="ps-play-more" class="red-ui-button red-ui-button-small" data-i18n="ps-play.search.more"></button>
-    <a id="ps-play-catalog" target="_blank" rel="noopener noreferrer" href="#" style="margin-left:8px" data-i18n="ps-play.search.catalog"></a>
-    <div class="form-tips" style="margin-top:6px" data-i18n="ps-play.tip.search"></div>
   </div>
   <div class="form-row ps-play-record">
     <label for="node-input-ref"><i class="fa fa-cloud"></i> <span data-i18n="ps-play.label.ref"></span></label>
     <input type="text" id="node-input-ref" data-i18n="[placeholder]ps-play.placeholder.ref">
   </div>
+  <div class="form-tips ps-play-record" style="margin:-4px 0 12px 105px" data-i18n="ps-play.tip.search"></div>
   <div class="form-row">
     <label for="node-input-speed"><i class="fa fa-tachometer"></i> <span data-i18n="ps-play.label.speed"></span></label>
     <input type="number" id="node-input-speed" min="0.1" max="10" step="0.1" style="width:80px">
