@@ -206,7 +206,7 @@ test('every sentence of the core has its Japanese and its English, with the same
   }
 });
 
-/** The robots list drawn in jsdom, with one row from each place. */
+/** 配置 drawn in jsdom, with one robot from each place: each group's label, then its robots and their refs. */
 async function robotsText(language: string): Promise<string> {
   const dom = new JSDOM('<!doctype html><body></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
@@ -214,16 +214,19 @@ async function robotsText(language: string): Promise<string> {
   setLang(language);
   try {
     const doc = dom.window.document;
-    const robots = doc.createElement('section');
+    const select = doc.createElement('select');
+    const surface = doc.createElement('canvas');
+    doc.body.append(select, surface);
     const machines = [
       { ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog', kind: 'machine' },
       { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache', kind: 'machine' },
       { ref: 'myarm', label: 'myarm', source: 'local', kind: 'machine' },
     ];
     const api = { get: async () => ({ machines }), post: async () => ({}), upload: async () => ({}), url: (p: string) => p } as any;
-    const place = mountPlaceUi({ robotsRoot: robots, placedRoot: doc.createElement('section'), api, dropTarget: doc.createElement('div'), floorPointAt: () => null, say() {} });
+    const stage = { whereIs: () => null, headingOf: () => null, setPicked() {}, setHovered() {}, carry() {} };
+    const place = mountPlaceUi({ select, api, surface, stage, floorPointAt: () => null, pagePointOf: () => null, say() {} });
     await place.refresh();
-    return [...robots.querySelectorAll('.ps-machine .ps-source')].map((e) => e.textContent).join('\n');
+    return [...select.querySelectorAll('optgroup')].map((g) => `${g.label}: ${[...g.querySelectorAll('option')].map((o) => `${o.textContent} (${o.title})`).join(', ')}`).join('\n');
   } finally {
     setLang(null);
     forgetLangListeners();
@@ -232,12 +235,15 @@ async function robotsText(language: string): Promise<string> {
   }
 }
 
-test('each robot row says where it comes from in words of the chosen language, never a raw code', async () => {
+test('配置 groups the robots by where they come from, in words of the chosen language, never a raw code', async () => {
   const ja = await robotsText('ja');
   const en = await robotsText('en');
-  assert.equal(ja, [`physical-sandbox/so101:1 · ${WORDS.sourceCatalog.ja}`, WORDS.sourceCache.ja, WORDS.sourceLocal.ja].join('\n'));
-  assert.equal(en, [`physical-sandbox/so101:1 · ${WORDS.sourceCatalog.en}`, WORDS.sourceCache.en, WORDS.sourceLocal.en].join('\n'));
-  assert.doesNotMatch(ja, /catalog|cache|local/);
+  const rows = (w: 'ja' | 'en') => [
+    `${WORDS.sourceCatalog[w]}: SO-101 (physical-sandbox/so101:1)`, `${WORDS.sourceCache[w]}: ada/arm:2 (ada/arm:2)`, `${WORDS.sourceLocal[w]}: myarm (myarm)`,
+  ].join('\n');
+  assert.equal(ja, rows('ja'));
+  assert.equal(en, rows('en'));
+  assert.doesNotMatch(ja.replace(/\(.*?\)/g, ''), /catalog|cache|local/);
   assert.doesNotMatch(en, japanese);
 });
 

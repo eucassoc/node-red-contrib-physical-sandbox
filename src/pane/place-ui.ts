@@ -1,14 +1,25 @@
 /**
- * Robots: the list from `GET machines` (the catalog, the psbx cache, local folders), each dragged
- * onto the floor to place it (`POST scene/place`). A placed robot is picked by a click on it, as on
- * PS.com's screen: 「置き直す」 (the next click on the floor puts it there) and 「削除」 beside it, ← → to
- * turn it. Its row in the list has the same two and its facing in degrees. Moving and turning are
- * `POST scene/place` under its own id; removing is `POST scene/remove`.
+ * The hand on the stage, as on PS.com's video screen (video-view.js, 2026-12-03):
+ *
+ * - 「配置」 in the bar lists the robots (`GET machines`: the catalog, the psbx cache, local
+ *   folders); one chosen is put where the floor is clicked next (`POST scene/place`).
+ * - A click on a robot picks it: an orange ring at its feet and 「置き直す」 / 「削除」 beside it.
+ * - A click on the floor sends the picked robot there (`POST scene/goto`: the hub drives it, or
+ *   turns one that does not drive to face it), and lets it go.
+ * - A drag on a robot carries it, see-through, and puts it down where it is let go; 「置き直す」
+ *   carries it under the pointer until the next click. Esc or the right button puts it back.
+ * - ← → turn the picked robot 15° where it stands; Delete or Backspace takes it away; Esc and the
+ *   right button let go.
+ * - Nothing is moved by hand while a record plays (as PS.com's video screen: no drag, no keys, no
+ *   menu); a floor click then says why.
+ *
+ * Moving and turning are `POST scene/place` under the robot's own id, at the place and facing it is
+ * drawn with now (where it drove to, not where it was first put); removing is `POST scene/remove`.
  */
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import type { PaneScene } from './stage.js';
-import { buttonOf, labelOf, say as word, type WordKey } from './words.js';
+import { buttonOf, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
 
@@ -16,17 +27,16 @@ export interface MachineRow { ref: string; label: string; source: string; kind: 
 /** `xy`: where it stands on the site [m]; `yawDeg`: the way it faces, whole degrees in -180..180. */
 export interface PlacedRow { id: string; product: string; note: string | null; xy: [number, number]; yawDeg: number }
 
-/** Degrees a press of ← or → turns a placed robot by. */
+/** Degrees a press of ← or → turns a placed robot by (PS.com TURN_STEP). */
 export const TURN_STEP_DEG = 15;
+/** How far the pointer goes before a press on a robot is a drag [px] (PS.com CLICK_SLOP_PX). */
+export const DRAG_SLOP_PX = 5;
 
 const wrapDeg = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180;
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
 /** Where a robot comes from (src/core/machines.ts MachineSource), in words. */
 const SOURCE_WORDS: Record<string, WordKey> = { catalog: 'sourceCatalog', cache: 'sourceCache', local: 'sourceLocal' };
-
-/** The drag's data type: the product a dragged row stands for. */
-export const DRAG_TYPE = 'application/x-ps-product';
 
 /** The rows of a `GET machines` answer that can be placed. */
 export function machineRows(answer: unknown): MachineRow[] {
@@ -49,7 +59,7 @@ export function placedRows(scene: PaneScene | null, missing: { deviceId: string;
   });
 }
 
-/** What `POST scene/place` is sent for a product dropped at a floor point (ROS x, y). */
+/** What `POST scene/place` is sent for a product put at a floor point (ROS x, y). */
 export const placeRequest = (product: string, point: [number, number]) => ({ product, xyz: [point[0], point[1], 0], yaw: 0 });
 
 /**
@@ -84,105 +94,117 @@ export function turnedBy(yawDeg: number, key: string): number | null {
   return null;
 }
 
+/** What the stage shows of the hand (src/pane/stage.ts). */
+export interface HandStage {
+  whereIs(id: string): [number, number] | null;
+  headingOf(id: string): number | null;
+  setPicked(id: string | null): void;
+  setHovered(id: string | null): void;
+  carry(id: string, xy: [number, number] | null): void;
+}
+
 export interface PlaceUi {
   setScene(scene: PaneScene, missing: { deviceId: string; product: string }[]): void;
   refresh(): Promise<void>;
+  /** A robot is held by the pointer (pressed on, or carried): the camera does not turn now. */
+  holding(): boolean;
+  /** Let go of everything: what was picked, a carry (put back), a placing. */
+  cancel(): void;
 }
 
 export function mountPlaceUi(opts: {
-  robotsRoot: HTMLElement;
-  placedRoot: HTMLElement;
+  /** 「配置」 in the bar. */
+  select: HTMLSelectElement;
   api: Api;
-  dropTarget: HTMLElement;
+  /** What the pointer acts on (the stage's canvas). */
+  surface: HTMLElement;
   floorPointAt: (clientX: number, clientY: number) => [number, number] | null;
+  /** Where a floor point (ROS [x, y]) is on the page: what a click on a robot is told by. */
+  pagePointOf: (xy: [number, number]) => { x: number; y: number } | null;
+  stage: HandStage;
   say: (text: string, title?: string) => void;
   /** Whether the floor's clicks belong to something else now (the corners being picked). */
   busy?: () => boolean;
-  /** The stage's cursor: a robot is waiting for its place. */
-  onArmed?: (armed: boolean) => void;
-  /** Where a floor point (ROS [x, y]) is on the page: what a click on a robot is told by. */
-  pagePointOf?: (xy: [number, number]) => { x: number; y: number } | null;
+  /** Whether a record plays now: nothing is moved by hand then. */
+  playing?: () => boolean;
   /** What the picked robot's menu is laid in (the stage's box). */
   menuRoot?: HTMLElement;
+  /** The stage's cursor: a robot waits for its place (placing or carrying). */
+  onArmed?: (armed: boolean) => void;
 }): PlaceUi {
-  const { api } = opts;
-  const hint = labelOf('robotsHint', 'p');
-  hint.className = 'ps-hint';
-  const offline = labelOf('robotsOffline', 'p');
-  offline.className = 'ps-hint';
-  offline.hidden = true;
-  const list = document.createElement('ul');
-  list.className = 'ps-list ps-machines';
-  opts.robotsRoot.append(hint, offline, list);
+  const { api, select, surface, stage } = opts;
+  const playing = () => opts.playing?.() === true;
+  const fail = (e: unknown) => opts.say(e instanceof PaneError ? e.message : word('failed'));
 
-  const placed = document.createElement('ul');
-  placed.className = 'ps-list ps-placed';
-  opts.placedRoot.append(placed);
+  // ---- 配置 ----
+
+  let machines: MachineRow[] = [];
+  let offline = false;
+  function drawSelect(): void {
+    const keep = select.value;
+    const prompt = document.createElement('option');
+    prompt.value = '';
+    prompt.textContent = word('placePrompt');
+    const groups = new Map<string, HTMLOptGroupElement>();
+    for (const row of machines) {
+      let group = groups.get(row.source);
+      if (!group) {
+        group = document.createElement('optgroup');
+        group.label = Object.hasOwn(SOURCE_WORDS, row.source) ? word(SOURCE_WORDS[row.source]) : row.source;
+        groups.set(row.source, group);
+      }
+      const option = document.createElement('option');
+      option.value = row.ref;
+      option.textContent = row.label;
+      option.title = row.ref;
+      group.append(option);
+    }
+    select.replaceChildren(prompt, ...groups.values());
+    select.value = machines.some((m) => m.ref === keep) ? keep : '';
+    select.title = offline ? word('robotsOffline') : machines.length ? '' : word('robotsNone');
+    select.setAttribute('aria-label', word('place'));
+  }
+  onLang(drawSelect);
 
   async function refresh(): Promise<void> {
     let answer: Json;
     try {
       answer = await api.get('machines');
     } catch (e) {
-      opts.say(e instanceof PaneError ? e.message : word('failed'));
+      fail(e);
       return;
     }
-    offline.hidden = answer.offline !== true;
-    const rows = machineRows(answer);
-    list.replaceChildren();
-    if (!rows.length) {
-      const none = labelOf('robotsNone', 'li');
-      none.className = 'ps-empty';
-      list.append(none);
-    }
-    for (const row of rows) {
-      const item = document.createElement('li');
-      item.className = 'ps-machine';
-      item.draggable = true;
-      item.dataset.product = row.ref;
-      item.title = row.ref;
-      const name = document.createElement('span');
-      name.textContent = row.label;
-      const source = document.createElement('small');
-      source.className = 'ps-source';
-      if (row.ref !== row.label) source.append(`${row.ref} · `);
-      source.append(Object.hasOwn(SOURCE_WORDS, row.source) ? labelOf(SOURCE_WORDS[row.source], 'span') : row.source);
-      item.append(name, ' ', source);
-      item.addEventListener('dragstart', (event) => {
-        event.dataTransfer?.setData(DRAG_TYPE, row.ref);
-        event.dataTransfer?.setData('text/plain', row.ref);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
-      });
-      list.append(item);
-    }
+    offline = answer.offline === true;
+    machines = machineRows(answer);
+    drawSelect();
+    if (offline) opts.say(word('robotsOffline'));
   }
 
-  opts.dropTarget.addEventListener('dragover', (event) => {
-    if (event.dataTransfer?.types.includes(DRAG_TYPE)) {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-    }
-  });
-  opts.dropTarget.addEventListener('drop', async (event) => {
-    const product = event.dataTransfer?.getData(DRAG_TYPE);
-    if (!product) return;
-    event.preventDefault();
-    const point = opts.floorPointAt(event.clientX, event.clientY);
-    if (!point) { opts.say(word('offFloor')); return; }
-    try {
-      await api.post('scene/place', placeRequest(product, point));
-    } catch (e) {
-      opts.say(e instanceof PaneError ? e.message : word('failed'));
-    }
-  });
+  // ---- what is picked, carried, placed ----
 
-  // ---- the picked robot, as PS.com's screen has it: a click on a robot picks it and puts 「置き直す」 and
-  // 「削除」 beside it; 「置き直す」 arms it and the next click on the floor puts it there; ← → turn it; Esc
-  // lets go. A row's own 「置き直す」 arms it straight away.
   let rows: PlacedRow[] = [];
   let picked: string | null = null;
-  let armed = false;
-  const pickedRow = (): PlacedRow | null => rows.find((r) => r.id === picked) ?? null;
+  /** A robot carried: by a drag (`drag`) or after 置き直す (until the next click). */
+  let carrying: { id: string; by: 'drag' | 'menu'; at: [number, number] | null } | null = null;
+  /** A press on a robot that may become a drag. */
+  let pressed: { id: string; x: number; y: number } | null = null;
+  let pressedAt: { x: number; y: number } | null = null;
+  /** A press that ended a drag (or a cancelled one): its click is not a click. */
+  let swallowClick = false;
+
+  const rowOf = (id: string | null): PlacedRow | null => rows.find((r) => r.id === id) ?? null;
+  /** The rows where each robot is drawn now (a drive moves it from where it was put). */
+  const drawnRows = (): PlacedRow[] => rows.map((r) => {
+    const xy = stage.whereIs(r.id);
+    return xy ? { ...r, xy } : r;
+  });
+  const robotAt = (x: number, y: number): PlacedRow | null => rowAt(drawnRows(), { x, y }, opts.pagePointOf);
+  /** Where a robot is drawn now, and its facing in degrees. */
+  function nowOf(row: PlacedRow): PlacedRow {
+    const xy = stage.whereIs(row.id) ?? row.xy;
+    const heading = stage.headingOf(row.id);
+    return { ...row, xy, yawDeg: heading === null ? row.yawDeg : (heading * 180) / Math.PI };
+  }
 
   const menu = document.createElement('div');
   menu.className = 'ps-pick-menu';
@@ -190,146 +212,230 @@ export function mountPlaceUi(opts: {
   const menuReplace = buttonOf('replace', 'ps-button');
   const menuRemove = buttonOf('removePlaced', 'ps-button ps-danger');
   menu.append(menuReplace, menuRemove);
-  (opts.menuRoot ?? opts.dropTarget.parentElement)?.append(menu);
+  (opts.menuRoot ?? surface.parentElement)?.append(menu);
 
-  function mark(): void {
-    opts.onArmed?.(armed);
-    for (const item of placed.querySelectorAll<HTMLElement>('.ps-device')) item.classList.toggle('ps-armed', item.dataset.device === picked);
+  const armed = () => carrying !== null || select.value !== '';
+  const showArmed = () => opts.onArmed?.(armed());
+
+  function showMenu(at: { x: number; y: number }): void {
+    if (playing()) { menu.hidden = true; return; }
+    menu.hidden = false;
+    // Beside the click, kept inside the stage; over it in the lower part of the picture (PS.com showPickMenu)
+    const box = (menu.parentElement ?? surface).getBoundingClientRect();
+    const left = at.x - box.left + 14;
+    const y = at.y - box.top;
+    const top = y > box.height * 0.6 ? y - menu.offsetHeight - 14 : y + 14;
+    menu.style.left = `${Math.max(8, Math.min(left, box.width - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(top, box.height - menu.offsetHeight - 8))}px`;
   }
 
-  function unpick(): void {
-    picked = null;
-    armed = false;
-    menu.hidden = true;
-    mark();
-  }
-
-  /** Pick a robot: the menu beside the click (when there was one), the keys on it. */
-  function pick(id: string, at?: { x: number; y: number }): void {
+  function pick(id: string | null, at?: { x: number; y: number }): void {
     picked = id;
-    armed = false;
-    if (at) {
-      menu.hidden = false;
-      const box = (menu.parentElement ?? opts.dropTarget).getBoundingClientRect();
-      menu.style.left = `${Math.max(8, Math.min(at.x - box.left + 14, box.width - menu.offsetWidth - 8))}px`;
-      menu.style.top = `${Math.max(8, Math.min(at.y - box.top + 14, box.height - menu.offsetHeight - 8))}px`;
-    } else {
-      menu.hidden = true;
-    }
-    mark();
-    opts.say(word('picked'));
+    stage.setPicked(id);
+    if (id && at) showMenu(at);
+    else menu.hidden = true;
   }
 
-  /** 「置き直す」: the next click on the floor puts the picked robot there. */
-  function arm(id: string): void {
-    picked = id;
-    armed = true;
-    menu.hidden = true;
-    mark();
-    opts.say(word('replaceHint', { name: id }));
+  /** Put a carried robot back where it was drawn before. */
+  function dropCarry(): void {
+    if (!carrying) return;
+    stage.carry(carrying.id, null);
+    carrying = null;
+    showArmed();
+  }
+
+  function cancel(): void {
+    dropCarry();
+    pressed = null;
+    if (select.value) { select.value = ''; showArmed(); }
+    pick(null);
   }
 
   async function move(row: PlacedRow, to: { xy?: [number, number]; yawDeg?: number }): Promise<boolean> {
     try {
-      await api.post('scene/place', moveRequest(row, to));
+      await api.post('scene/place', moveRequest(nowOf(row), to));
       return true;
     } catch (e) {
-      opts.say(e instanceof PaneError ? e.message : word('failed'));
+      fail(e);
       return false;
     }
   }
 
+  async function putDown(xy: [number, number]): Promise<void> {
+    const held = carrying;
+    if (!held) return;
+    const row = rowOf(held.id);
+    carrying = null;
+    showArmed();
+    if (row && (await move(row, { xy }))) opts.say(word('replaced', { name: row.id }));
+    // The scene and its state have come (or the move failed): the robot is drawn from them again
+    stage.carry(held.id, null);
+  }
+
   async function remove(id: string): Promise<void> {
-    if (picked === id) unpick();
+    if (picked === id) pick(null);
     try {
       await api.post('scene/remove', { id });
     } catch (e) {
-      opts.say(e instanceof PaneError ? e.message : word('failed'));
+      fail(e);
     }
   }
 
-  menuReplace.addEventListener('click', () => { if (picked) arm(picked); });
-  menuRemove.addEventListener('click', () => { if (picked) void remove(picked); });
+  async function sendTo(id: string, to: [number, number]): Promise<void> {
+    try {
+      const answer = await api.post('scene/goto', { id, to });
+      opts.say(answer?.defaults === true ? word('defaultMotion') : '');
+    } catch (e) {
+      fail(e);
+    }
+  }
 
-  // A drag that turned the camera ends in a click too: only a click that stayed put picks or places
-  let pressedAt: { x: number; y: number } | null = null;
-  opts.dropTarget.addEventListener('pointerdown', (event) => { pressedAt = { x: event.clientX, y: event.clientY }; });
-  opts.dropTarget.addEventListener('click', async (event) => {
-    if (opts.busy?.()) return;
-    if (pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4) return;
-    const at = { x: event.clientX, y: event.clientY };
-    const row = pickedRow();
-    if (row && armed) {
-      const point = opts.floorPointAt(at.x, at.y);
-      if (!point) { opts.say(word('offFloor')); return; }
-      unpick();
-      if (await move(row, { xy: point })) opts.say(word('replaced', { name: row.id }));
+  menuReplace.addEventListener('click', () => {
+    const id = picked;
+    menu.hidden = true;
+    if (!id || playing()) return;
+    carrying = { id, by: 'menu', at: null };
+    showArmed();
+    opts.say(word('replaceHint'));
+  });
+  menuRemove.addEventListener('click', () => {
+    menu.hidden = true;
+    if (picked && !playing()) void remove(picked);
+  });
+
+  select.addEventListener('change', () => {
+    select.blur?.();
+    if (select.value) {
+      dropCarry();
+      pick(null);
+      opts.say(word('clickFloor'));
+    }
+    showArmed();
+  });
+
+  // ---- the pointer ----
+
+  // Taken before the stage's own handlers (capture on the stage's box): a press on a robot holds it, so the camera stays
+  const onDown = (event: MouseEvent) => {
+    if (event.target !== surface) return;
+    pressedAt = { x: event.clientX, y: event.clientY };
+    if (event.button !== 0 || opts.busy?.() || armed() || playing()) { pressed = null; return; }
+    const hit = robotAt(event.clientX, event.clientY);
+    pressed = hit ? { id: hit.id, x: event.clientX, y: event.clientY } : null;
+  };
+  (surface.parentElement ?? surface).addEventListener('pointerdown', onDown as EventListener, true);
+
+  surface.addEventListener('pointermove', (event: MouseEvent) => {
+    const at = (): [number, number] | null => opts.floorPointAt(event.clientX, event.clientY);
+    if (pressed && !carrying && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_SLOP_PX) {
+      carrying = { id: pressed.id, by: 'drag', at: null };
+      pick(pressed.id);
+      showArmed();
+    }
+    if (carrying) {
+      const xy = at();
+      if (xy) { carrying.at = xy; stage.carry(carrying.id, xy); }
+      stage.setHovered(null);
       return;
     }
-    const hit = opts.pagePointOf ? rowAt(rows, at, opts.pagePointOf) : null;
-    if (hit) pick(hit.id, at);
-    else if (picked) { unpick(); opts.say(''); }
+    if (opts.busy?.()) return;
+    stage.setHovered(robotAt(event.clientX, event.clientY)?.id ?? null);
   });
-  opts.dropTarget.ownerDocument?.addEventListener('keydown', async (event) => {
-    const row = pickedRow();
-    if (!row) return;
-    if ((event.target as HTMLElement | null)?.closest?.('input, select, textarea')) return;
-    if (event.key === 'Escape') { unpick(); opts.say(''); return; }
-    const yawDeg = turnedBy(row.yawDeg, event.key);
+
+  surface.addEventListener('pointerup', (event: MouseEvent) => {
+    const was = pressed;
+    pressed = null;
+    if (!was) return;
+    if (carrying?.by === 'drag') {
+      swallowClick = true;
+      const xy = opts.floorPointAt(event.clientX, event.clientY) ?? carrying.at;
+      if (xy) void putDown(xy);
+      else dropCarry();
+    }
+  });
+
+  surface.addEventListener('click', async (event: MouseEvent) => {
+    if (swallowClick) { swallowClick = false; return; }
+    if (opts.busy?.()) return;
+    // A drag that turned the camera ends in a click too: only a click that stayed put acts
+    if (pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > DRAG_SLOP_PX) return;
+    const point = opts.floorPointAt(event.clientX, event.clientY);
+    // 配置: the chosen robot goes where the floor is clicked
+    if (select.value) {
+      const product = select.value;
+      if (!point) { opts.say(word('offFloor')); return; }
+      select.value = '';
+      showArmed();
+      opts.say('');
+      try { await api.post('scene/place', placeRequest(product, point)); } catch (e) { fail(e); }
+      return;
+    }
+    // 置き直す: the carried robot is put down here
+    if (carrying) {
+      if (!point) { opts.say(word('offFloor')); return; }
+      await putDown(point);
+      return;
+    }
+    const hit = robotAt(event.clientX, event.clientY);
+    if (hit) {
+      pick(hit.id, { x: event.clientX, y: event.clientY });
+      opts.say(playing() ? '' : word('picked'));
+      return;
+    }
+    const row = rowOf(picked);
+    if (row && point) {
+      if (playing()) { opts.say(word('gotoPlaying')); return; }
+      pick(null);
+      if (rows.find((r) => r.id === row.id) && !isItem(row.id)) await sendTo(row.id, point);
+      return;
+    }
+    if (picked) { pick(null); opts.say(''); }
+  });
+
+  // The right button is AR's cancel (PS.com onContextMenu): it puts a carried robot back and lets go
+  surface.addEventListener('contextmenu', (event: MouseEvent) => {
+    event.preventDefault();
+    cancel();
+    opts.say('');
+  });
+
+  surface.ownerDocument?.addEventListener('keydown', async (event: KeyboardEvent) => {
+    if ((event.target as HTMLElement | null)?.closest?.('input, select, textarea, dialog')) return;
+    if (event.key === 'Escape') {
+      if (picked || carrying || select.value) { cancel(); opts.say(''); }
+      return;
+    }
+    const row = rowOf(picked);
+    if (!row || playing() || carrying) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      await remove(row.id);
+      return;
+    }
+    const now = nowOf(row);
+    const yawDeg = turnedBy(now.yawDeg, event.key);
     if (yawDeg === null) return;
     event.preventDefault();
-    // Counted here at once: a second press before the scene comes back turns on from this one
-    row.yawDeg = yawDeg;
     await move(row, { yawDeg });
   });
 
+  let items = new Set<string>();
+  const isItem = (id: string) => items.has(id);
+
   function setScene(scene: PaneScene, missing: { deviceId: string; product: string }[]): void {
     rows = placedRows(scene, missing);
-    // What was being re-placed is gone (removed, or another record opened): nothing waits any more
-    if (picked !== null && !pickedRow()) unpick();
-    placed.replaceChildren();
-    if (!rows.length) {
-      const none = labelOf('placedNone', 'li');
-      none.className = 'ps-empty';
-      placed.append(none);
-    }
-    for (const row of rows) {
-      const item = document.createElement('li');
-      item.className = 'ps-device';
-      item.dataset.device = row.id;
-      const name = document.createElement('span');
-      name.textContent = row.id;
-      const product = document.createElement('small');
-      product.className = 'ps-source';
-      product.textContent = row.product;
-      if (row.id === picked) item.classList.add('ps-armed');
-      const replace = buttonOf('replace', 'ps-button ps-small');
-      replace.addEventListener('click', () => { if (picked === row.id && armed) { unpick(); opts.say(''); } else arm(row.id); });
-      const facing = labelOf('facing', 'label');
-      facing.className = 'ps-facing';
-      const degrees = document.createElement('input');
-      degrees.type = 'number';
-      degrees.min = '-180';
-      degrees.max = '180';
-      degrees.step = String(TURN_STEP_DEG);
-      degrees.value = String(row.yawDeg);
-      degrees.addEventListener('change', () => {
-        const yawDeg = Number(degrees.value);
-        if (Number.isFinite(yawDeg)) void move(row, { yawDeg });
-      });
-      facing.append(' ', degrees);
-      const removeButton = buttonOf('removePlaced', 'ps-button ps-small');
-      removeButton.addEventListener('click', () => { void remove(row.id); });
-      item.append(name, ' ', product, ' ', replace, ' ', facing, ' ', removeButton);
-      if (row.note) {
-        const note = document.createElement('div');
-        note.className = 'ps-error';
-        note.textContent = row.note;
-        item.append(note);
-      }
-      placed.append(item);
-    }
+    items = new Set(scene.devices.filter((d) => d.type === 'item').map((d) => d.id));
+    // What was picked or carried is gone (removed, or another record opened): nothing waits any more
+    if (picked !== null && !rowOf(picked)) pick(null);
+    if (carrying && !rowOf(carrying.id)) { carrying = null; showArmed(); }
+    const lost = rows.filter((r) => r.note).map((r) => r.note!);
+    if (lost.length) opts.say(lost.join(' / '));
   }
 
-  return { setScene, refresh };
+  return {
+    setScene,
+    refresh,
+    holding: () => pressed !== null || carrying !== null,
+    cancel,
+  };
 }

@@ -27,6 +27,16 @@ test('each ps-pane topic goes to its handler; anything else is let go', () => {
   assert.deepEqual(heard.map(([k]) => k), ['scene', 'state', 'snapshot', 'status']);
 });
 
+test('the robots on their way by hand go to the drive handler (when there is one)', () => {
+  const { heard, handlers } = recorder();
+  const drives: any[] = [];
+  dispatch('ps-pane/drive', { 'scout-1': { target: [1, 0], path: [[0, 0], [1, 0]], defaults: false } }, handlers);
+  dispatch('ps-pane/drive', { a: {} }, { ...handlers, drive: (d) => drives.push(d) });
+  dispatch('ps-pane/drive', [], { ...handlers, drive: (d) => drives.push(d) });
+  assert.deepEqual(drives, [{ a: {} }]);
+  assert.deepEqual(heard, []);
+});
+
 test('a request on the editor link goes to the request handler, a cancel to the cancel handler (when there is one); one of no shape is let go', () => {
   const { heard, handlers } = recorder();
   const requests: any[] = [];

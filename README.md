@@ -30,6 +30,11 @@ another screen. Both show the same scene and the same stream, so you can use eit
 The screens follow Node-RED's language setting (Japanese or English); messages to the agent stay in both languages.
 The labels below are the English ones (the Japanese ones are in [README.ja.md](README.ja.md)).
 
+The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
+floor", "Place…", "Playback ▾", "Record ▾", "PS.com ▾"); what plays, the hits and the copies PS.com does not have
+stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
+picture keeps the whole width.
+
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
 - **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
@@ -44,12 +49,23 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 - **Floor.** Click the four corners of a rectangle on the ground in the picture (1 to 4, going round), enter
   the lengths of edges 1→2 and 2→3 in metres, and press "Decide". The robots are placed on this floor
   at real scale.
-- **Robots.** The list is made from three places: the PS.com catalog, the psbx cache
-  (`~/.cache/physical-sandbox`) and local folders (below). Drag a robot onto the floor to place it. Click a placed
-  robot to pick it, as on PS.com: "Re-place" (the next click on the floor puts it there) and "Delete" come up
-  beside it, the left and right arrow keys turn it, and Esc lets go. Its line in the list has the same two
-  buttons and its facing in degrees. Without a
-  connection to PS.com, only the robots on this computer are listed.
+- **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
+  (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
+  Without a connection to PS.com, only the robots on this computer are listed.
+- **Moving robots by hand**, as on PS.com's video screen. Click a robot to pick it: an orange ring lies at its feet
+  and "Re-place" and "Delete" come up beside it. Click the floor to send the picked robot there: a robot that
+  drives (its bundle.json's `locomotion`: wheels, legs, a drone) is driven along PS.com's drive plan, and one that
+  does not (`Static`, an arm on a bench) turns on the spot to face the point. A robot whose bundle.json says
+  nothing of how it drives is driven as a wheeled one on PS.com's default figures, and the pane says so. Drag a
+  robot to carry it (it goes see-through) and let go where it goes; "Re-place" carries it until the next click.
+  The left and right arrow keys turn the picked robot 15°, Delete takes it away, and Esc or the right button lets
+  go (a robot being carried goes back). Nothing is moved by hand while a record plays. Only the place and the
+  facing move: wheels and legs are not turned yet.
+- **What the hand does goes into the flow.** A robot driven to a floor click says where it is ten times a second
+  as `ps/<site>/<id>/state` (`{ "at", "type": "mover", "position", "yaw" }`), then `ps/<site>/<id>/event`
+  `{ "at", "event": "arrived" }`; one put somewhere or turned by hand says one such state. These come out of every
+  `ps in` node's first output, as MQTT's messages do, with `msg.from = "pane"`, and are recorded. A state with a
+  position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
 - **Records.** Open one of your own records on PS.com (the list needs a sign-in), a record by `handle/name`, or
   a record file from this computer. Then play, stop or go back to the start (these play the open record
   again; only opening reads it). The pane shows the site ("Site") whose messages it takes: opening a record
@@ -79,6 +95,10 @@ message moves the robots but is not recorded. The message goes on to the node's 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
 least one of `joints` and `position` (metres, ROS axes), or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
+
+The first output also sends what the hand does in the pane (a robot driven to a floor click, put somewhere or
+turned), in the same form, with `msg.from = "pane"` (see "Moving robots by hand" above). Sent on to a broker and
+back through `mqtt in` and `ps in`, such a message moves the robot but is not recorded twice.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.

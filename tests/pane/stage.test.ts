@@ -495,3 +495,48 @@ test('a point on the floor is a point of the page, the way back from floorPointA
     close(back[1], 0.3, 'ROS y', 1e-6);
   }
 });
+
+const named = (root: any, name: string) => { const out: any[] = []; root.traverse((o: any) => { if (o.name === name) out.push(o); }); return out; };
+
+test('the robots on their way by hand: an orange dashed ring where each goes and the way it takes, gone when it is there', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm()]));
+  stage.setDriveMarks({ 'arm-1': { target: [1, 2], path: [[0, 0], [0.5, 1], [1, 2]], defaults: false } });
+  const [target] = named(stage.scene, 'drive-target');
+  assert.ok(target, 'a ring where it goes');
+  assert.equal(target.material.color.getHex(), 0xff9a3c);
+  assert.deepEqual([target.position.x, target.position.y], [1, 2], 'in ROS, on the site');
+  assert.equal(named(stage.scene, 'drive-path').length, 1);
+  stage.setDriveMarks({});
+  assert.equal(named(stage.scene, 'drive-target').length, 0);
+  assert.equal(named(stage.scene, 'drive-path').length, 0);
+});
+
+test('a picked robot has a solid orange ring at its feet, a hovered one a dashed one; ghosted while carried; whereIs says where it is drawn now', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } })]));
+  stage.setPicked('arm-1');
+  assert.equal(named(stage.scene, 'picked-ring').length, 1);
+  stage.setHovered('arm-1');
+  assert.equal(named(stage.scene, 'hover-ring').length, 0, 'the picked one has its own ring');
+  stage.setPicked(null);
+  assert.equal(named(stage.scene, 'hover-ring').length, 1);
+  stage.setHovered(null);
+  assert.equal(named(stage.scene, 'picked-ring').length + named(stage.scene, 'hover-ring').length, 0);
+  assert.deepEqual(stage.whereIs('arm-1'), [1, 0]);
+  stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 5, position: [2, 3, 0], yaw: 0 } });
+  assert.deepEqual(stage.whereIs('arm-1'), [2, 3]);
+  assert.equal(stage.headingOf('arm-1'), 0);
+  stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 6, position: [2, 3, 0], yaw: 1.25 } });
+  assert.equal(stage.headingOf('arm-1'), 1.25);
+  assert.equal(stage.whereIs('nobody'), null);
+  // carried: drawn see-through where the pointer is, then put back as it was
+  stage.carry('arm-1', [4, 4]);
+  assert.deepEqual(stage.whereIs('arm-1'), [4, 4]);
+  const meshes: any[] = [];
+  stage.scene.getObjectByName('device:arm-1').traverse((o: any) => { if (o.isMesh && o.name !== 'picked-ring') meshes.push(o); });
+  assert.ok(meshes.length > 0 && meshes.every((m) => m.material.opacity === 0.45 && m.material.transparent));
+  stage.carry('arm-1', null);
+  assert.deepEqual(stage.whereIs('arm-1'), [2, 3]);
+  assert.ok(meshes.every((m) => m.material.opacity !== 0.45));
+});

@@ -6,7 +6,7 @@
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
 import { mountFloorUi } from './floor-ui.js';
 import { mountPlaceUi } from './place-ui.js';
-import { collisionMarks, mountRecordsUi, type PaneStatus } from './records-ui.js';
+import { collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
 import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
@@ -72,11 +72,13 @@ async function resolveBundle(product: string) {
 const fetchWithAuth = (url: string, init: Json = {}) => fetch(url, { ...init, headers: { ...authHeaders(), ...(init.headers ?? {}) } });
 
 let floorPicking = (): boolean => false;
+/** A robot held by the pointer (place-ui): the camera does not turn under it. */
+let holdingRobot = (): boolean => false;
 const stage = createPaneStage(canvas, {
   resolveBundle,
   fetchImpl: fetchWithAuth,
   overlay,
-  canOrbit: () => !floorPicking(),
+  canOrbit: () => !floorPicking() && !holdingRobot(),
 });
 
 // ---- the background ----
@@ -166,21 +168,47 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   stage.setBackground(element, size);
 }
 
-const backgroundSection = byId<HTMLElement>('ps-background-section');
-const backgroundHeading = labelOf('background', 'h2');
-const backgroundRow = document.createElement('div');
-backgroundRow.className = 'ps-row';
+// ---- the bar (PS.com's #video-bar): 背景 ▾, 床を決定, 配置, 再生 ▾, 記録 ▾, PS.com ▾ ----
+
+const bar = byId<HTMLDivElement>('ps-bar');
+/** A menu of the bar: a <details> whose items drop under the bar; one open at a time. */
+function barMenu(key: WordKey, opts: { end?: boolean } = {}): { menu: HTMLDetailsElement; items: HTMLDivElement } {
+  const menu = document.createElement('details');
+  menu.className = opts.end ? 'ps-menu ps-menu-end' : 'ps-menu';
+  menu.append(labelOf(key, 'summary'));
+  const items = document.createElement('div');
+  items.className = 'ps-menu-items';
+  menu.append(items);
+  menu.addEventListener('toggle', () => {
+    if (!menu.open) return;
+    for (const other of bar.querySelectorAll<HTMLDetailsElement>('details.ps-menu')) if (other !== menu) other.open = false;
+  });
+  return { menu, items };
+}
+const closeMenus = () => { for (const menu of bar.querySelectorAll<HTMLDetailsElement>('details.ps-menu')) menu.open = false; };
+// A press anywhere off the menus closes them (as a menu does)
+document.addEventListener('pointerdown', (event) => {
+  if (!(event.target as HTMLElement | null)?.closest?.('details.ps-menu')) closeMenus();
+});
+
+// 背景 ▾: a picture or a video of this computer, a public background by address, or none
+const backgroundMenu = barMenu('background');
 const chooseLabel = labelOf('chooseBackground', 'label');
-chooseLabel.className = 'ps-button ps-file';
+chooseLabel.className = 'ps-button ps-file ps-menu-item';
 const chooseInput = document.createElement('input');
 chooseInput.type = 'file';
 chooseInput.name = 'background';
 chooseInput.accept = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
 chooseLabel.append(chooseInput);
-backgroundRow.append(chooseLabel);
 const backgroundHint = labelOf('backgroundHint', 'p');
 backgroundHint.className = 'ps-hint';
-const geoLabel = labelOf('geoLabel', 'label');
+const geoOpenButton = buttonOf('geoLabel', 'ps-button ps-menu-item');
+const geoOffButton = buttonOf('geoOff', 'ps-button ps-menu-item');
+backgroundMenu.items.append(chooseLabel, backgroundHint, geoOpenButton, geoOffButton);
+
+// The address, asked for over the picture (PS.com #video-geo)
+const geoDialog = byId<HTMLDialogElement>('ps-geo-dialog');
+const geoLabel = labelOf('geoLabel', 'h2');
 const geoRow = document.createElement('div');
 geoRow.className = 'ps-row';
 const geoInput = document.createElement('input');
@@ -189,11 +217,9 @@ geoInput.name = 'place';
 geoInput.className = 'ps-geo-input';
 geoInput.placeholder = '北海道河西郡更別村 / 42.65132, 143.18545';
 geoInput.autocomplete = 'off';
-(geoLabel as HTMLLabelElement).htmlFor = 'ps-geo-input';
 geoInput.id = 'ps-geo-input';
-const geoShowButton = buttonOf('geoShow');
-const geoOffButton = buttonOf('geoOff');
-geoRow.append(geoInput, geoShowButton, geoOffButton);
+const geoShowButton = buttonOf('geoShow', 'ps-button ps-primary');
+geoRow.append(geoInput, geoShowButton);
 const geoHint = labelOf('geoHint', 'p');
 geoHint.className = 'ps-hint';
 // How fine the place found for the address is, and whose data it is: kept until the next search
@@ -203,8 +229,17 @@ geoFound.hidden = true;
 const geoFoundCredit = document.createElement('p');
 geoFoundCredit.className = 'ps-hint ps-geo-found-credit';
 geoFoundCredit.hidden = true;
-const floorRoot = document.createElement('div');
-backgroundSection.append(backgroundHeading, backgroundRow, backgroundHint, geoLabel, geoRow, geoFound, geoFoundCredit, geoHint, floorRoot);
+const geoActions = document.createElement('div');
+geoActions.className = 'ps-dialog-actions';
+const geoCloseButton = buttonOf('close');
+geoActions.append(geoCloseButton);
+geoDialog.append(geoLabel, geoRow, geoFound, geoFoundCredit, geoHint, geoActions);
+geoOpenButton.addEventListener('click', () => {
+  closeMenus();
+  if (typeof geoDialog.showModal === 'function') geoDialog.showModal(); else geoDialog.setAttribute('open', '');
+  geoInput.focus();
+});
+geoCloseButton.addEventListener('click', () => { if (typeof geoDialog.close === 'function') geoDialog.close(); else geoDialog.removeAttribute('open'); });
 
 const linkTo = (href: string, text: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener noreferrer' });
 function showFound(place: FineAddress | null): void {
@@ -234,7 +269,7 @@ async function sendPlace(body: Json): Promise<void> {
 }
 /**
  * What was typed: numbers go to the hub as they are (it reads them); anything else is an address,
- * looked up here in the browser by GSI's address search, and only the place found goes to the hub.
+ * looked up here in the browser (address-search.ts), and only the place found goes to the hub.
  */
 async function sendTyped(): Promise<void> {
   const typed = geoInput.value;
@@ -247,12 +282,13 @@ async function sendTyped(): Promise<void> {
   await sendPlace({ lat: place.lat, lon: place.lon });
 }
 geoShowButton.addEventListener('click', () => { void sendTyped(); });
-geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') void sendTyped(); });
-geoOffButton.addEventListener('click', () => { showFound(null); void sendPlace({ off: true }); });
+geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void sendTyped(); } });
+geoOffButton.addEventListener('click', () => { closeMenus(); showFound(null); void sendPlace({ off: true }); });
 
 chooseInput.addEventListener('change', async () => {
   const file = chooseInput.files?.[0];
   chooseInput.value = '';
+  closeMenus();
   if (!file) return;
   try {
     const answer = await api.upload('scene/background', file, file.name);
@@ -263,47 +299,66 @@ chooseInput.addEventListener('change', async () => {
   }
 });
 
-// ---- the floor, the robots, the records ----
-
+// 床を決定: the button in the bar, the corners on the picture, the lengths in the panel over its lower right
+const floorStart = document.createElement('span');
+floorStart.style.display = 'contents';
+const floorPanel = byId<HTMLDivElement>('ps-floor-panel');
 const floor = mountFloorUi({
-  root: floorRoot,
+  root: floorPanel,
+  startRoot: floorStart,
   overlay,
   api,
   pixelAt: (x, y) => stage.pixelAt(x, y),
   pictureSize: () => backgroundSize,
+  onShown: (shown) => { floorPanel.hidden = !shown; },
+  say,
 });
 floorPicking = () => floor.picking();
 canvas.addEventListener('click', (event) => {
   floor.click(event.clientX, event.clientY);
   stageBox.classList.toggle('ps-picking', floor.picking());
 });
-new MutationObserver(() => stageBox.classList.toggle('ps-picking', floor.picking())).observe(floorRoot, { subtree: true, childList: true, characterData: true });
+new MutationObserver(() => stageBox.classList.toggle('ps-picking', floor.picking())).observe(floorPanel, { subtree: true, childList: true, characterData: true, attributes: true });
 
-const robotsSection = byId<HTMLElement>('ps-robots-section');
-robotsSection.append(labelOf('robots', 'h2'));
-const placedSection = byId<HTMLElement>('ps-placed-section');
-placedSection.append(labelOf('placed', 'h2'));
+// 配置 and the hand on the stage (place-ui.ts)
+const placeSelect = document.createElement('select');
+placeSelect.id = 'ps-place';
+let playingNow = false;
 const place = mountPlaceUi({
-  robotsRoot: robotsSection,
-  placedRoot: placedSection,
+  select: placeSelect,
   api,
-  dropTarget: canvas,
+  surface: canvas,
   floorPointAt: (x, y) => stage.floorPointAt(x, y),
-  say,
-  // The corners being clicked own the floor's clicks; a robot waiting for its place shows the same cursor
-  busy: () => floor.picking(),
   pagePointOf: (xy) => stage.pagePointOf(xy),
+  stage,
+  say,
+  // The corners being clicked own the floor's clicks
+  busy: () => floor.picking(),
+  playing: () => playingNow,
   menuRoot: stageBox,
   onArmed: (armed) => stageBox.classList.toggle('ps-placing', armed),
 });
+holdingRobot = () => place.holding();
 
-const playSection = byId<HTMLElement>('ps-play-section');
-playSection.append(labelOf('playback', 'h2'));
-const saveSection = byId<HTMLElement>('ps-save-section');
-saveSection.append(labelOf('records', 'h2'));
-const accountSection = byId<HTMLElement>('ps-account-section');
-accountSection.append(labelOf('account', 'h2'));
-const records = mountRecordsUi({ playRoot: playSection, saveRoot: saveSection, accountRoot: accountSection, api, say });
+// 再生 ▾, 記録 ▾, PS.com ▾ (records-ui.ts)
+const playMenu = barMenu('playback');
+const saveMenu = barMenu('records');
+const accountMenu = barMenu('account', { end: true });
+const records = mountRecordsUi({ playRoot: playMenu.items, saveRoot: saveMenu.items, accountRoot: accountMenu.items, api, say });
+
+bar.append(backgroundMenu.menu, floorStart, placeSelect, playMenu.menu, saveMenu.menu, accountMenu.menu);
+
+// ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
+
+const bands = byId<HTMLDivElement>('ps-bands');
+function drawBands(status: PaneStatus): void {
+  const lines: { text: string; error?: boolean }[] = [];
+  const playingText = playingLine(status);
+  if (playingText) lines.push({ text: playingText });
+  for (const text of collisionLines(status)) lines.push({ text, error: true });
+  for (const { text } of unsentLines(status)) lines.push({ text, error: true });
+  bands.replaceChildren(...lines.map(({ text, error }) => Object.assign(document.createElement('span'), { textContent: text, className: error ? 'ps-error' : '' })));
+}
 
 // ---- what the hub says ----
 
@@ -323,8 +378,11 @@ const answers = createPaneAnswers(api, page, {
   picture: (o) => stage.picture(o as { states?: { topic: string; payload: Json }[]; maxSide: number }),
 });
 
+let toldHowTo = false;
 const handlers: PaneHandlers = {
   scene(next) {
+    // The first scene: how the hand works on this stage, as PS.com's video screen says it
+    if (!toldHowTo) { toldHowTo = true; say(word('howTo')); }
     scene = next as PaneScene;
     const shown = scene;
     floor.setKnownEdges(shown.floor?.edgesM ?? null);
@@ -349,9 +407,13 @@ const handlers: PaneHandlers = {
   status(status) {
     sharesFrames = status.agentFrames === true;
     records.setStatus(status as PaneStatus);
+    drawBands(status as PaneStatus);
+    // Nothing is moved by hand while a record plays (as on PS.com's video screen)
+    playingNow = Boolean((status as PaneStatus).playing);
     // The robots that hit, red on the stage (and in the agent's frames); none from an older hub
     stage.setCollision(collisionMarks(status as PaneStatus));
   },
+  drive(marks) { stage.setDriveMarks(marks as Record<string, { target: [number, number]; path: [number, number][] }>); },
   request(request) { void answers.request(request); },
   cancel(id) { answers.cancel(id); },
 };

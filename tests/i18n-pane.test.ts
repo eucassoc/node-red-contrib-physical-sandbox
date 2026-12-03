@@ -120,7 +120,12 @@ async function render(language: string): Promise<string> {
     const overlay = doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as unknown as SVGSVGElement;
     const floor = mountFloorUi({ root: floorRoot, overlay, api: fakeApi(), pixelAt: (x, y) => ({ x, y }) as any, pictureSize: () => ({ width: 100, height: 100 }) });
     floor.click(0, 0);
-    const place = mountPlaceUi({ robotsRoot: robots, placedRoot: placed, api: fakeApi(async () => ({ machines: [{ ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog' }, { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache' }], offline: true })), dropTarget: doc.createElement('div'), floorPointAt: () => null, say() {} });
+    const select = doc.createElement('select');
+    robots.append(select);
+    const surface = doc.createElement('canvas');
+    placed.append(surface);
+    const stage = { whereIs: () => null, headingOf: () => null, setPicked() {}, setHovered() {}, carry() {} };
+    const place = mountPlaceUi({ select, surface, stage, pagePointOf: () => null, menuRoot: placed, api: fakeApi(async () => ({ machines: [{ ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog' }, { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache' }], offline: true })), floorPointAt: () => null, say() {} });
     await place.refresh();
     place.setScene({ site: 'local', devices: [{ id: 'arm-1', product: 'ada/arm:1' }], names: {} } as any, [{ deviceId: 'arm-1', product: 'ada/arm:1' }]);
     const records = mountRecordsUi({ playRoot: play, saveRoot: save, accountRoot: account, api: fakeApi(async () => ({ signedIn: true, records: [] })), say() {} });

@@ -119,10 +119,18 @@ export function mountFloorUi(opts: {
   api: Api;
   pixelAt: (clientX: number, clientY: number) => Pixel | null;
   pictureSize: () => { width: number; height: number } | null;
+  /** Where the 「床を決定」 button goes (the bar), else at the top of `root`. */
+  startRoot?: HTMLElement;
+  /** Whether the floor is being decided (the prompt, the lengths, 決定 are shown): the panel is shown only then. */
+  onShown?: (shown: boolean) => void;
+  /** Where a note is said when the floor is not being decided (the pane's message), else in the prompt. */
+  say?: (text: string) => void;
 }): FloorUi {
   const { root, overlay, api } = opts;
   let state = idleFloor();
   let known: [number, number] | null = null;
+  /** The last note given to `say` (a language change says nothing again). */
+  let said: string | null = null;
 
   const startButton = buttonOf('decideFloor');
   const prompt = document.createElement('p');
@@ -149,10 +157,15 @@ export function mountFloorUi(opts: {
   const actions = document.createElement('div');
   actions.className = 'ps-row';
   actions.append(decideButton, overButton, cancelButton);
-  root.append(startButton, prompt, lengths, actions);
+  if (opts.startRoot) {
+    opts.startRoot.append(startButton);
+    root.append(prompt, lengths, actions);
+  } else {
+    root.append(startButton, prompt, lengths, actions);
+  }
 
   startButton.addEventListener('click', () => {
-    if (!opts.pictureSize()) { show(word('needPicture')); return; }
+    if (!opts.pictureSize()) { if (opts.say) opts.say(word('needPicture')); else show(word('needPicture')); return; }
     go({ type: 'start', edges: known });
   });
   decideButton.addEventListener('click', () => { go({ type: 'decide' }); void send(); });
@@ -184,7 +197,8 @@ export function mountFloorUi(opts: {
 
   function draw(): void {
     const active = state.step !== 'idle';
-    startButton.hidden = active;
+    // In the bar the button stays, pressed while the floor is being decided (PS.com's bar keeps its buttons)
+    if (opts.startRoot) { startButton.setAttribute('aria-pressed', String(active)); startButton.disabled = active; } else startButton.hidden = active;
     lengths.hidden = !active;
     actions.hidden = !active;
     decideButton.disabled = state.step !== 'lengths';
@@ -193,8 +207,16 @@ export function mountFloorUi(opts: {
       const { edges } = state;
       inputs.forEach((input, i) => { if (input.value !== edges[i]) input.value = edges[i]; });
     }
-    show(state.noteWord ? word(state.noteWord.key, state.noteWord.params) : state.note ?? floorPrompt(state));
+    const text = state.noteWord ? word(state.noteWord.key, state.noteWord.params) : state.note ?? floorPrompt(state);
+    if (!active && opts.say) {
+      show(null);
+      if (text && text !== said) opts.say(text);
+      said = text;
+    } else {
+      show(text);
+    }
     drawMarks();
+    opts.onShown?.(active);
   }
 
   function drawMarks(): void {

@@ -121,6 +121,21 @@ export interface PaneStage {
    * as they were. Called with the same marks again it changes nothing.
    */
   setCollision(marks: CollisionMarks): void;
+  /**
+   * The robots on their way by hand (hub DRIVE_TOPIC), by outside name: an orange dashed ring
+   * where each goes and the way it takes, as PS.com's targetMarker and path (ROS x, y on the site).
+   */
+  setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean }>): void;
+  /** The picked robot (a device id): a solid orange ring at its feet, as PS.com's selection ring; null for none. */
+  setPicked(id: string | null): void;
+  /** The robot under the pointer: an orange dashed ring at its feet, as PS.com's hover ring; null for none. */
+  setHovered(id: string | null): void;
+  /** A robot carried by hand: drawn see-through (45 %) at `xy` (ROS x, y); null puts it back where it was. */
+  carry(id: string, xy: [number, number] | null): void;
+  /** Where a device is drawn now on the floor (ROS x, y): its latest state, else its pose. */
+  whereIs(id: string): [number, number] | null;
+  /** The way a device faces now [rad about ROS +Z]: its latest state's yaw, else its pose's. */
+  headingOf(id: string): number | null;
   /** The devices that could not be drawn: { deviceId, product, error }. */
   missing(): { deviceId: string; product: string; error: string }[];
   /** For tests and the agent: where a device's holder is (ROS) and a joint's value. */
@@ -139,6 +154,8 @@ type MarkKind = 'hit' | 'stopped';
 /** The sky behind an empty stage and the grid's lines (PS.com catalog.css). */
 const COLOURS = { sky: 0xe7eef7, gridMajor: 0x9aa8bb, grid: 0xc3cedc, floor: 0xff9a3c };
 const ABOVE_GRID = 0.004;
+/** What the hand does is orange, as on PS.com (COLOR_ROBOT): the picked and hovered rings, where a robot goes. */
+const HAND_COLOUR = 0xff9a3c;
 /** A robot that hit is bright red; one stopped before it would hit is a deeper red. */
 const MARK_COLOURS: Record<MarkKind, number> = { hit: 0xff2d2d, stopped: 0xb3001b };
 /** The ring's radius when the robot's size is not known yet. */
@@ -467,6 +484,125 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     h.mark = { kind, robot: h.robot, materials, ring };
   }
 
+  // ---- what the hand does: the picked and hovered rings, a carried robot, the drives under way ----
+
+  /** PS.com placing-rules.js: the ring is 0.3 m, smaller round a small robot (selectionRingScale, ringIsThin). */
+  const RING_M = 0.3;
+  function ringScaleOf(h: Held): { scale: number; thin: boolean } {
+    const r = radiusOf(h);
+    return { scale: Math.min(1, (r * 1.25) / RING_M), thin: r < RING_M };
+  }
+  function dashedCircle(radius: number, name: string): any {
+    const points: any[] = [];
+    for (let i = 0; i <= 64; i += 1) points.push(new THREE.Vector3(Math.cos((i / 64) * Math.PI * 2) * radius, Math.sin((i / 64) * Math.PI * 2) * radius, 0));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: HAND_COLOUR, dashSize: 0.06, gapSize: 0.04, transparent: true, depthWrite: false }));
+    line.computeLineDistances();
+    line.name = name;
+    line.renderOrder = 2;
+    return line;
+  }
+  function dropNamed(parent: any, name: string): void {
+    for (const child of [...parent.children]) {
+      if (child.name !== name) continue;
+      parent.remove(child);
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+    }
+  }
+  let pickedId: string | null = null;
+  let hoveredId: string | null = null;
+  function showRings(): void {
+    for (const h of held.values()) {
+      dropNamed(h.holder, 'picked-ring');
+      dropNamed(h.holder, 'hover-ring');
+      const { scale, thin } = ringScaleOf(h);
+      if (h.device.id === pickedId) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(RING_M, thin ? RING_M * 1.06 : RING_M * 1.27, 48),
+          new THREE.MeshBasicMaterial({ color: HAND_COLOUR, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+        );
+        ring.name = 'picked-ring';
+        ring.scale.setScalar(scale);
+        ring.position.z = ABOVE_GRID * 3;
+        ring.renderOrder = 2;
+        h.holder.add(ring);
+      } else if (h.device.id === hoveredId) {
+        const ring = dashedCircle(RING_M * 1.13 * scale, 'hover-ring');
+        ring.position.z = ABOVE_GRID * 3;
+        h.holder.add(ring);
+      }
+    }
+  }
+  function setPicked(id: string | null): void { if (id !== pickedId) { pickedId = id; showRings(); } }
+  function setHovered(id: string | null): void { if (id !== hoveredId) { hoveredId = id; showRings(); } }
+
+  /** A carried robot's own materials, put back when it is let go. */
+  const carried = new Map<string, Map<any, any>>();
+  function carry(id: string, xy: [number, number] | null): void {
+    const h = held.get(id);
+    if (!h) return;
+    if (xy === null) {
+      const kept = carried.get(id);
+      if (!kept) return;
+      for (const [mesh, material] of kept) { mesh.material.dispose?.(); mesh.material = material; }
+      carried.delete(id);
+      setPose(h);
+      showState(h);
+      return;
+    }
+    if (!carried.has(id)) {
+      const kept = new Map<any, any>();
+      h.holder.traverse((node: any) => {
+        if (!node.isMesh || !node.material || ['picked-ring', 'hover-ring', 'collision-mark'].includes(node.name)) return;
+        kept.set(node, node.material);
+        const see = (m: any) => Object.assign(m.clone(), { transparent: true, opacity: 0.45 });
+        node.material = Array.isArray(node.material) ? node.material.map(see) : see(node.material);
+      });
+      carried.set(id, kept);
+    }
+    h.holder.position.x = xy[0];
+    h.holder.position.y = xy[1];
+  }
+
+  function headingOf(id: string): number | null {
+    const h = held.get(id);
+    return h ? h.holder.rotation.z : null;
+  }
+
+  function whereIs(id: string): [number, number] | null {
+    const h = held.get(id);
+    return h ? [h.holder.position.x, h.holder.position.y] : null;
+  }
+
+  const driveGroup = new THREE.Group();
+  driveGroup.name = 'drive-marks';
+  site.add(driveGroup);
+  function setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][] }>): void {
+    for (const child of [...driveGroup.children]) {
+      driveGroup.remove(child);
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+    }
+    for (const mark of Object.values(marks ?? {})) {
+      const t = mark?.target;
+      if (!Array.isArray(t) || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) continue;
+      const ring = dashedCircle(0.34, 'drive-target');
+      ring.position.set(t[0], t[1], ABOVE_GRID * 3);
+      driveGroup.add(ring);
+      const way = (Array.isArray(mark.path) ? mark.path : []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+      if (way.length >= 2) {
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(way.map((p) => new THREE.Vector3(p[0], p[1], ABOVE_GRID * 3))),
+          new THREE.LineDashedMaterial({ color: HAND_COLOUR, dashSize: 0.03, gapSize: 0.05, transparent: true, depthWrite: false }),
+        );
+        line.computeLineDistances();
+        line.name = 'drive-path';
+        line.renderOrder = 2;
+        driveGroup.add(line);
+      }
+    }
+  }
+
   function setCollision(marks: CollisionMarks): void {
     const next = new Map<string, MarkKind>();
     for (const name of Array.isArray(marks?.hit) ? marks.hit : []) if (typeof name === 'string') next.set(name, 'hit');
@@ -740,6 +876,12 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     floorPointAt,
     pagePointOf,
     setCollision,
+    setDriveMarks,
+    setPicked,
+    setHovered,
+    carry,
+    whereIs,
+    headingOf,
     missing: () => missingList.map((m) => ({ ...m })),
     placeOf(id) {
       const h = held.get(id);

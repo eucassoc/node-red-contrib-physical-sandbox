@@ -30,6 +30,8 @@ export interface PaneHandlers {
   state(message: Json): void;
   snapshot(messages: Json[]): void;
   status(status: Json): void;
+  /** The robots on their way by hand (hub DRIVE_TOPIC): where each goes and the way. */
+  drive?(marks: Json): void;
   /** A request of the plugin on the editor link (src/plugin/editor-link.ts). */
   request?(request: EditorRequest): void;
   /** The plugin no longer needs the answer to this request (another answered, or the time ran out). */
@@ -45,6 +47,7 @@ export function dispatch(topic: unknown, data: unknown, handlers: PaneHandlers):
   else if (topic === 'ps-pane/state' && !Array.isArray(data)) handlers.state(data as Json);
   else if (topic === 'ps-pane/snapshot' && Array.isArray(data)) handlers.snapshot(data);
   else if (topic === 'ps-pane/status' && !Array.isArray(data)) handlers.status(data as Json);
+  else if (topic === 'ps-pane/drive' && !Array.isArray(data)) handlers.drive?.(data as Json);
   else if (topic === 'ps-editor/request' && !Array.isArray(data) && typeof (data as Json).id === 'string' && typeof (data as Json).op === 'string') {
     handlers.request?.(data as EditorRequest);
   } else if (topic === 'ps-editor/cancel' && !Array.isArray(data) && typeof (data as Json).id === 'string') {
