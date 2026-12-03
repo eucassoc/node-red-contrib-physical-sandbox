@@ -110,6 +110,34 @@ test('ps in takes a payload object, JSON text or a Buffer as mqtt in gives it, i
   assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state', 'ps/local/arm/state', 'ps/local/arm/event']);
 });
 
+test('ps in gives a payload without at the time it came (the hub\'s clock), on a copy, also on its output', async () => {
+  const clock = fakeClock();
+  const hub = stubHub({ clock });
+  await helper.load(withHub(hub), inFlow());
+  const out = collect('out');
+  const node = helper.getNode('in');
+  const seen = statuses(node);
+  const now = clock.now();
+  const joints = { shoulder_pan: 0.5 };
+  const given = { joints };
+  node.receive({ topic: 'ps/local/arm/state', payload: given });
+  node.receive({ topic: 'ps/local/arm/state', payload: JSON.stringify({ joints }) });
+  node.receive({ topic: 'ps/local/arm/state', payload: Buffer.from(JSON.stringify({ joints })) });
+  node.receive({ topic: 'ps/local/arm/state', payload: { at: 5, joints } });
+  await settle();
+  assert.deepEqual(hub.pushed.map((p) => (p.message as any).payload), [
+    { joints, at: now }, { joints, at: now }, { joints, at: now }, { at: 5, joints },
+  ]);
+  assert.deepEqual(out.map((m) => m.payload), [{ joints, at: now }, { joints, at: now }, { joints, at: now }, { at: 5, joints }]);
+  assert.equal(Object.hasOwn(given, 'at'), false, 'the message given is not written on');
+  assert.deepEqual(seen.filter((s) => s?.fill), [], 'nothing unreadable');
+  // an at that is not a number is still unreadable
+  node.receive({ topic: 'ps/local/arm/state', payload: { at: 'soon', joints } });
+  await settle();
+  assert.equal(hub.pushed.length, 4);
+  assert.equal(seen.at(-1)?.text, '読み込めないメッセージ');
+});
+
 test('ps in passes a retained message to the hub as retained', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), inFlow());
@@ -130,7 +158,7 @@ test('ps in drops what is not a message without throwing, and says so once with 
     { topic: 'ps/local/arm/state', payload: 42 },
     { topic: 'ps/local/arm/state', payload: 'not json' },
     { topic: 'ps/local/arm/state', payload: Buffer.from([0xff, 0x00]) },
-    { topic: 'ps/local/arm/state', payload: { joints: { j: 1 } } }, // no at
+    { topic: 'ps/local/arm/state', payload: { at: 'soon', joints: { j: 1 } } }, // an at that is not a number (none at all is given the time it came)
     { topic: 'sensors/temp', payload: { at: 1 } },
     { topic: 'ps/local/arm/wave', payload: { at: 1 } },
     { payload: { at: 1 } },

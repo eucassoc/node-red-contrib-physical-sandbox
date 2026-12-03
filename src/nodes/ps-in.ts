@@ -1,6 +1,9 @@
 /**
  * The "ps in" node: takes MQTT messages into the pane.
  *
+ * A payload without `at` is given the time the node took it (the hub's clock, in ms), on a copy of
+ * the message, which is also what goes on to the output; one with `at` keeps its own.
+ *
  * Each `ps/<site>/<id>/<kind>` message (its payload an object, JSON text or a Buffer, as `mqtt in`
  * gives it by its Output setting) goes to the plugin's hub as a live (`mqtt`) message, with the
  * broker's `retain` flag, and on to the node's output unchanged. Anything else is dropped, never
@@ -26,6 +29,26 @@ import { validMessage, type Hub, type Taken } from '../plugin/hub.js';
 import { isTopicName, parseTopic } from '../pscom/state.js';
 
 interface PsInDef extends NodeDef { site?: string }
+
+/** The payload as an object (as it is, or read from JSON text or a Buffer), or null. */
+function payloadObject(payload: unknown): Record<string, unknown> | null {
+  let value = payload;
+  if (Buffer.isBuffer(value)) value = value.toString('utf8');
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return null; }
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * The message with `at` (ms) given to a payload that has none: a copy whose payload is the object
+ * read, `at` added. A payload with an `at` (a number or not) is left as it came.
+ */
+export function withTime(msg: any, nowMs: number): any {
+  const payload = payloadObject(msg?.payload);
+  if (!payload || payload.at !== undefined) return msg;
+  return { ...msg, payload: { ...payload, at: nowMs } };
+}
 
 export default function psInNode(RED: NodeAPI): void {
   const hubOf = (): Hub | undefined => (RED as any).plugins?.get?.('physical-sandbox')?.hub;
@@ -67,7 +90,9 @@ export default function psInNode(RED: NodeAPI): void {
     });
     node.on('close', () => { stopHearing?.(); stopHand?.(); });
 
-    node.on('input', (msg: any, send: (m: any) => void, done: (err?: Error) => void) => {
+    node.on('input', (given: any, send: (m: any) => void, done: (err?: Error) => void) => {
+      // A payload without `at` is given the time it came, on a copy (the hub's clock, else this one's)
+      const msg = withTime(given, hubOf()?.clock?.now?.() ?? Date.now());
       if (badSite) {
         node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });
         done();

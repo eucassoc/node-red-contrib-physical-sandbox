@@ -5,7 +5,7 @@
     <dt>topic <span class="property-type">string</span></dt>
     <dd><code>ps/&lt;site&gt;/&lt;id&gt;/state</code>・<code>command</code>・<code>event</code></dd>
     <dt>payload <span class="property-type">object | string | buffer</span></dt>
-    <dd>JSON のオブジェクト。<code>at</code>（ミリ秒）が必要です。<code>mqtt in</code> の出力の設定が「自動判定」「文字列」「バイナリバッファ」のどれでも受け取れます。</dd>
+    <dd>JSON のオブジェクト。<code>at</code>（ミリ秒）は省略できます。省くと、受け取った時刻を付けます（出力にも入ります）。数でない <code>at</code> は読み込めません。<code>mqtt in</code> の出力の設定が「自動判定」「文字列」「バイナリバッファ」のどれでも受け取れます。</dd>
     <dt class="optional">retain <span class="property-type">boolean</span></dt>
     <dd>ブローカーが保持していたメッセージは画面のロボットを動かしますが、開いている記録の動きとしては残しません。</dd>
   </dl>

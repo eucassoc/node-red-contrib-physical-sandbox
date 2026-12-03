@@ -87,7 +87,8 @@ picture keeps the whole width.
 ## `ps in`: from MQTT into the pane
 
 Put `ps in` after `mqtt in` (topic `ps/#`, or narrower). Messages on `ps/<site>/<id>/<kind>`, with `<kind>`
-one of `state`, `command` or `event`, and a JSON payload with `at` in milliseconds, move the robots in the pane
+one of `state`, `command` or `event`, and a JSON payload with `at` in milliseconds (`at` may be left out: `ps in`
+then gives the payload the time it took it, also on its output), move the robots in the pane
 and are recorded. The payload may be an object, JSON text or a Buffer, so any Output setting of `mqtt in`
 works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
 a message, the status says why: another site's than the pane's (a record opened in the pane, or "Back to the
@@ -97,7 +98,8 @@ blank with the next message the pane shows. The optional Site filter passes only
 message moves the robots but is not recorded. The message goes on to the node's output unchanged.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
-least one of `joints` and `position` (metres, ROS axes), or for an item
+least one of `joints` and `position` (metres, ROS axes); `{ "joints": { "shoulder": 0.5 } }` alone is enough, as
+`ps in` gives it the time it came. Give `at` yourself when the device sends its own time or a record is sent again, or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
 
 The first output also sends what the hand does in the pane (a robot driven to a floor click, put somewhere or

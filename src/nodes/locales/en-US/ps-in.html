@@ -5,7 +5,7 @@
     <dt>topic <span class="property-type">string</span></dt>
     <dd><code>ps/&lt;site&gt;/&lt;id&gt;/state</code>, <code>command</code> or <code>event</code></dd>
     <dt>payload <span class="property-type">object | string | buffer</span></dt>
-    <dd>A JSON object with <code>at</code> (milliseconds). Any Output setting of <code>mqtt in</code> works: a parsed object, a string or a Buffer.</dd>
+    <dd>A JSON object, with <code>at</code> (milliseconds) or without: <code>at</code> may be left out, and the node then gives it the time it took the message (also on its output). An <code>at</code> that is not a number is not read. Any Output setting of <code>mqtt in</code> works: a parsed object, a string or a Buffer.</dd>
     <dt class="optional">retain <span class="property-type">boolean</span></dt>
     <dd>A message the broker kept moves the robots in the pane but is not kept as part of the opened record.</dd>
   </dl>
