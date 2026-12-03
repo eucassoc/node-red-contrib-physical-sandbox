@@ -9,7 +9,7 @@ import { mountPlaceUi } from './place-ui.js';
 import { collisionMarks, mountRecordsUi, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
-import { findAddress } from '../pscom/geo-lookup.js';
+import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
 import { parseLatLon } from '../pscom/geo-frame.js';
 
 type Json = Record<string, any>;
@@ -196,8 +196,33 @@ const geoOffButton = buttonOf('geoOff');
 geoRow.append(geoInput, geoShowButton, geoOffButton);
 const geoHint = labelOf('geoHint', 'p');
 geoHint.className = 'ps-hint';
+// How fine the place found for the address is, and whose data it is: kept until the next search
+const geoFound = document.createElement('p');
+geoFound.className = 'ps-line ps-geo-found';
+geoFound.hidden = true;
+const geoFoundCredit = document.createElement('p');
+geoFoundCredit.className = 'ps-hint ps-geo-found-credit';
+geoFoundCredit.hidden = true;
 const floorRoot = document.createElement('div');
-backgroundSection.append(backgroundHeading, backgroundRow, backgroundHint, geoLabel, geoRow, geoHint, floorRoot);
+backgroundSection.append(backgroundHeading, backgroundRow, backgroundHint, geoLabel, geoRow, geoFound, geoFoundCredit, geoHint, floorRoot);
+
+const linkTo = (href: string, text: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener noreferrer' });
+function showFound(place: FineAddress | null): void {
+  geoFound.hidden = !place;
+  geoFoundCredit.hidden = !place;
+  if (!place) { geoFound.replaceChildren(); geoFoundCredit.replaceChildren(); return; }
+  geoFound.replaceChildren(labelOf(foundLineKey(place), 'span', { title: place.title }));
+  if (place.source === 'gsi') {
+    geoFoundCredit.replaceChildren(labelOf('addressCreditGsi'), ' (', linkTo(ADDRESS_LINKS.gsi, 'GSI'), ')');
+    return;
+  }
+  const parts: (Node | string)[] = [labelOf('addressCredit'), ' (', linkTo(ADDRESS_LINKS.geolonia, 'Geolonia'), ' / ',
+    linkTo(ADDRESS_LINKS.abr, 'ABR'), ' / ', linkTo(ADDRESS_LINKS.ccBy, 'CC BY 4.0'), ')'];
+  if (place.level === 'chiban') parts.push(' ／ ', labelOf('addressCreditChiban'), ' (', linkTo(ADDRESS_LINKS.registryMaps, 'geospatial.jp'), ')');
+  geoFoundCredit.replaceChildren(...parts);
+}
+/** The pane's own fetch for the address data, kept as one (the data it fetched is kept with it); never the editor token. */
+const plainFetch = globalThis.fetch.bind(globalThis);
 
 async function sendPlace(body: Json): Promise<void> {
   try {
@@ -213,15 +238,17 @@ async function sendPlace(body: Json): Promise<void> {
  */
 async function sendTyped(): Promise<void> {
   const typed = geoInput.value;
+  showFound(null);
   if (parseLatLon(typed) || !typed.trim()) { await sendPlace({ text: typed }); return; }
   say(word('geoSearching'));
-  const { place, problem } = await findAddress(typed, globalThis.fetch.bind(globalThis));   // plain fetch: never the editor token
+  const { place, problem } = await findFineAddress(typed, plainFetch);
   if (!place) { say(word(problem === 'search-failed' ? 'geoSearchFailed' : 'geoNotFound')); return; }
+  showFound(place);
   await sendPlace({ lat: place.lat, lon: place.lon });
 }
 geoShowButton.addEventListener('click', () => { void sendTyped(); });
 geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') void sendTyped(); });
-geoOffButton.addEventListener('click', () => { void sendPlace({ off: true }); });
+geoOffButton.addEventListener('click', () => { showFound(null); void sendPlace({ off: true }); });
 
 chooseInput.addEventListener('change', async () => {
   const file = chooseInput.files?.[0];

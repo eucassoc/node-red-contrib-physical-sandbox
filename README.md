@@ -33,7 +33,9 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
 - **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
-  press "Show" (an address is turned into a latitude and longitude by GSI's address search): the town
+  press "Show" (an address is placed by Geolonia's address data, made from the Digital Agency's Address Base
+  Registry, to the house number, block or land lot number where the data has it, else by GSI's address search;
+  the pane says how fine the place found is, and credits the data): the town
   round it is drawn from open data (the aerial photo of GSI, the Geospatial Information Authority of Japan, with
   the buildings, street furniture and roads of MLIT PLATEAU), in Japan. Drag to turn, Shift-drag to slide the
   ground, wheel to come closer. The source is shown on the stage while it is. A record saved on it carries the
@@ -194,8 +196,14 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 - The background photo or video never leaves this computer, except while you turn on the pane's "Share frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com). Only the record (states and the scene's devices)
   goes to PS.com, and only when you save.
 - When Node-RED's `adminAuth` is on, the textures of robots are not loaded (the shapes are).
+- An address typed in the pane is looked up by this browser in Geolonia's address data
+  (`japanese-addresses-v2.geoloniamaps.com`, CC BY 4.0, made from the Digital Agency's Address Base Registry; land lot
+  places also come from the registry office maps of the Ministry of Justice). Geolonia sees the prefecture, the
+  municipality and which town (the files and byte ranges asked for), never the numbers. Geolonia offers this data
+  free for now and may stop or change it. When it finds no block, house or land lot, the address as typed also goes
+  to GSI's address search.
 - A background by address or latitude and longitude is fetched by this browser straight from GSI and PLATEAU (never
-  through Node-RED or PS.com): they see which place is looked at, and GSI sees the address typed. GSI says its
+  through Node-RED or PS.com): they see which place is looked at. GSI says its
   address search is meant mainly for its own map and may change or stop without notice. PLATEAU's delivery is a trial without a promise of
   service; when it cannot be reached only the aerial photo is shown.
 - When an agent chooses the background by an address (`ps_scene_background`), Node-RED sends the address to GSI's
