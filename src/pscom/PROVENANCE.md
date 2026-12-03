@@ -4,13 +4,14 @@ Everything in this folder is copied from PS.com (`~/work/ps-com`, commit `615120
 The owner of PS.com allowed the copy into this public repository under Apache-2.0 (2026-11-11).
 
 Each file starts with a three-line header (source path, commit, licence note) and is otherwise
-the same text as its source. Three exceptions, all marked:
+the same text as its source. Four exceptions, all marked:
 
 - `catalog-client.js` has one seam, `setCatalogBase(base, fetchImpl?)`, so the pane can reach the
   catalog through a Node-RED route. Seam lines sit between `PSCOM-SEAM-BEGIN` / `PSCOM-SEAM-END`, or
   are a `PSCOM-SEAM-WAS <original line>` comment followed by the new line ending in `PSCOM-SEAM-NEW`.
 - `fit-rect.js` is an excerpt: only `fitRect` (with its comment) from `app/src/video-rules.js`.
 - `state.js` is `app/src/devices/state.js`.
+- `mover-drive.js` is `app/src/devices/mover-drive.js`; its imports of `../drive-path.js` and `../record-upgrade.js` are seams to `./`.
 
 | Here | PS.com (app/src/) |
 | --- | --- |
@@ -18,6 +19,8 @@ the same text as its source. Three exceptions, all marked:
 | orbit.js, geo-frame.js, geo-background.js (copied again or first on 2026-11-26, from commit `8f3ac76`) | the same name |
 | geo-lookup.js (copied again on 2026-11-26, from commit `3640bc2`: plain buildings, the address search) | the same name |
 | collision.js (copied on 2026-12-01, from commit `30657fb`: robot boxes, overlapping pairs, the stop gate) | the same name |
+| drive-defaults.js, drive-geometry.js, drive-speed.js, drive-poses.js, drive-path.js (copied on 2026-12-03, from commit `d9bf4a9`: planning a drive to a floor point) | the same name |
+| mover-drive.js (copied on 2026-12-03, from commit `d9bf4a9`; its two imports point to this folder, as seams) | devices/mover-drive.js |
 | state.js | devices/state.js |
 | fit-rect.js | excerpt of video-rules.js |
 

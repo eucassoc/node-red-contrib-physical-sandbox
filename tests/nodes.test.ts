@@ -30,9 +30,16 @@ type Pushed = { message: any; from: string; opts: any };
 function stubHub(opts: { clock?: ReturnType<typeof fakeClock>; client?: unknown; site?: string } = {}) {
   const pushed: Pushed[] = [];
   const listeners = new Set<(event: any) => void>();
+  const handListeners = new Set<(message: any) => void>();
   return {
     pushed,
     listeners,
+    handListeners,
+    onHand(listener: (message: any) => void) {
+      handListeners.add(listener);
+      return () => { handListeners.delete(listener); };
+    },
+    hand(message: any) { for (const listener of handListeners) listener(message); },
     onEvent(listener: (event: any) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -186,6 +193,35 @@ test('a ps in sends the hub\'s hit on its second output, and only its own site\'
   // a node that is closed stops hearing the hub
   await helper.unload();
   assert.equal(hub.listeners.size, 0);
+});
+
+test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s, marked from: pane; only its own site\'s', async () => {
+  const hub = stubHub();
+  await helper.load(withHub(hub), [
+    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], ['yardEvents']] },
+    { id: 'out', type: 'helper' },
+    { id: 'events', type: 'helper' },
+    { id: 'yardOut', type: 'helper' },
+    { id: 'yardEvents', type: 'helper' },
+  ]);
+  const out = collect('out');
+  const events = collect('events');
+  const yardOut = collect('yardOut');
+  const state = { topic: 'ps/local/scout-1/state', payload: { at: 1000, type: 'mover', position: [1, 0, 0], yaw: 0.5 } };
+  hub.hand(state);
+  hub.hand({ topic: 'ps/local/scout-1/event', payload: { at: 1100, event: 'arrived' } });
+  await settle();
+  assert.deepEqual(out.map((m) => ({ topic: m.topic, payload: m.payload, from: m.from })), [
+    { topic: 'ps/local/scout-1/state', payload: { at: 1000, type: 'mover', position: [1, 0, 0], yaw: 0.5 }, from: 'pane' },
+    { topic: 'ps/local/scout-1/event', payload: { at: 1100, event: 'arrived' }, from: 'pane' },
+  ]);
+  assert.notEqual(out[0].payload, state.payload, 'each node sends a copy of the payload');
+  assert.equal(events.length, 0, 'not on the second output');
+  assert.equal(yardOut.length, 0, 'another site\'s ps in does not send it');
+  assert.equal(hub.pushed.length, 0, 'the hub has it already: nothing is pushed back');
+  await helper.unload();
+  assert.equal(hub.handListeners.size, 0);
 });
 
 test('ps in without the plugin says so with a red status, and still passes the message on', async () => {

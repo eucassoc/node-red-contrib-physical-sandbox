@@ -8,6 +8,13 @@
  * a site that is not a site name takes nothing and says so in red. Without the plugin the
  * messages still go on to the output (the status says the plugin is missing).
  *
+ * What the hand does in a pane goes out of the first output too, in the same form as MQTT's
+ * messages, with `from: 'pane'`: a robot driven to a floor click says `ps/<site>/<name>/state`
+ * `{at, type: 'mover', position, yaw}` ten times a second, then `ps/<site>/<name>/event`
+ * `{at, event: 'arrived'}`; one put somewhere or turned by hand says one state. It is in the hub
+ * already (`from: 'hand'`); sent on to a broker and back through `mqtt in`, it is known as its
+ * echo and not kept twice.
+ *
  * The second output sends the hub's collision events (`ps/<site>/<name>/event` with
  * `{at, event: 'hit' | 'clear', with}`, and `stopped: true` on the robot a stop held), only its own site's when a site is set. Every `ps in`
  * sends them: two nodes send each event twice.
@@ -34,7 +41,13 @@ export default function psInNode(RED: NodeAPI): void {
       if (site && parseTopic(event.topic)?.site !== site) return;
       node.send([null, { topic: event.topic, payload: { ...event.payload } }]);
     });
-    node.on('close', () => { stopHearing?.(); });
+    // What the hand does in a pane (a robot driven to a floor click, put somewhere, turned) on the
+    // first output, as MQTT's messages come out of it, marked `from: 'pane'`
+    const stopHand = badSite ? undefined : hubOf()?.onHand?.((message) => {
+      if (site && parseTopic(message.topic)?.site !== site) return;
+      node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'pane' }, null]);
+    });
+    node.on('close', () => { stopHearing?.(); stopHand?.(); });
 
     node.on('input', (msg: any, send: (m: any) => void, done: (err?: Error) => void) => {
       if (badSite) {

@@ -11,8 +11,8 @@
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">
-    <li>Messages as they came
-      <p>The message as it came.</p>
+    <li>Messages as they came, and what the hand does in the pane
+      <p>The message as it came. Also what the hand does in the pane, in the same form with <code>from: "pane"</code>: a robot driven to a floor click sends <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> <code>{ at, type: "mover", position, yaw }</code> ten times a second, then <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> <code>{ at, event: "arrived" }</code>; one put somewhere or turned sends one state.</p>
     </li>
     <li>Hits and clears
       <dl class="message-properties">

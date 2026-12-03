@@ -26,7 +26,7 @@
     var FROM_EDITOR = 'ps-pane-message';
     var PANE_READY = 'ps-pane-ready';
     var EDITOR_TOKEN = 'ps-pane-token';
-    var RETAINED = { 'ps-pane/scene': true, 'ps-pane/snapshot': true, 'ps-pane/status': true };
+    var RETAINED = { 'ps-pane/scene': true, 'ps-pane/snapshot': true, 'ps-pane/status': true, 'ps-pane/drive': true };
     // The pane's address, relative to the editor as the editor's own API calls are. The page needs
     // no token to load; the iframe is handed the editor's token by postMessage (below), and a
     // window of its own reads it where the editor keeps it. Never in the address.

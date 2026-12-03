@@ -95,6 +95,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/goto', 'flows.write'],
       ['POST', '/physical-sandbox/scene/collision', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
@@ -371,6 +372,26 @@ test('place adds robots and boxes with ids <name>-<n>; placing an id again moves
     assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['myarm-1', 'crate-1', 'pallet-1', 'left']);
     assert.equal(Object.hasOwn(s.hub.scene().names, 'myarm-2'), false);
     assert.equal((await s.call('POST', '/physical-sandbox/scene/remove', { id: 'myarm-2' })).status, 404);
+  } finally { await s.close(); }
+});
+
+test('goto sends a placed robot to a floor point by hand; moving one by place says where it now stands', async () => {
+  const local = tmp();
+  makeBundle(join(local, 'myarm'), 'myarm');
+  const s = await setup({ localDirs: [local] });
+  try {
+    await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [0, 0] });
+    let r = await s.call('POST', '/physical-sandbox/scene/goto', { id: 'myarm-1', to: [1, 0] });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.kind, 'drive');
+    assert.equal(r.json.defaults, true, 'a bundle that says nothing of how it drives: driven on assumed figures');
+    assert.equal((await s.call('POST', '/physical-sandbox/scene/goto', { id: 'myarm-1', to: ['a', 0] })).status, 400);
+    r = await s.call('POST', '/physical-sandbox/scene/goto', { id: 'nobody', to: [1, 0] });
+    assert.deepEqual([r.status, r.json.reason], [404, 'no-device']);
+    // put somewhere by hand: one state from the hand where it stands now
+    await s.call('POST', '/physical-sandbox/scene/place', { id: 'myarm-1', product: 'myarm', xyz: [5, 6], yaw: 1 });
+    const last = s.hub.streamBuffer().filter((m) => m.topic === 'ps/local/myarm-1/state').at(-1)!;
+    assert.deepEqual([last.payload.position, last.payload.yaw], [[5, 6, 0], 1]);
   } finally { await s.close(); }
 });
 

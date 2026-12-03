@@ -19,6 +19,8 @@ const files = {
   'orbit.js': 'orbit.js', 'state.js': 'devices/state.js',
   'geo-frame.js': 'geo-frame.js', 'geo-lookup.js': 'geo-lookup.js', 'geo-background.js': 'geo-background.js',
   'collision.js': 'collision.js',
+  'drive-defaults.js': 'drive-defaults.js', 'drive-geometry.js': 'drive-geometry.js', 'drive-speed.js': 'drive-speed.js',
+  'drive-poses.js': 'drive-poses.js', 'drive-path.js': 'drive-path.js', 'mover-drive.js': 'devices/mover-drive.js',
 };
 
 /** The copy as the source would have been: header off, seam blocks off, seam edits undone. */

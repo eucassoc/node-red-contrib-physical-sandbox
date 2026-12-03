@@ -11,8 +11,8 @@
   </dl>
   <h3>出力</h3>
   <ol class="node-ports">
-    <li>受け取ったメッセージ
-      <p>受け取ったメッセージをそのまま送ります。</p>
+    <li>受け取ったメッセージと、ペインで手で動かしたこと
+      <p>受け取ったメッセージをそのまま送ります。ペインで手で動かしたことも、同じ形で <code>from: "pane"</code> を付けて送ります。床のクリックで走らせたロボットは、走っている間 1 秒に 10 回 <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> の <code>{ at, type: "mover", position, yaw }</code> を、着いたら <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> の <code>{ at, event: "arrived" }</code> を送ります。置き直したり向きを変えたりしたときは、state を 1 つ送ります。</p>
     </li>
     <li>衝突したとき・離れたとき
       <dl class="message-properties">

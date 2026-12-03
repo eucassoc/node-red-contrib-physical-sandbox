@@ -48,6 +48,8 @@ import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type Se
 import { isLocalMachine } from '../core/machines.js';
 import { createPlayer, realClock, type Clock, type Player } from '../core/player.js';
 import type { PluginSettings } from './settings.js';
+import { createHandDrive, handSpecOf, HAND_STEP_MS, type DriveMark, type GotoAnswer } from './hand-drive.js';
+export { HAND_STEP_MS, type GotoAnswer };
 import { boxOf, modeOf, sizeOf } from '../pscom/collision.js';
 import {
   createCollisions, isCollisionMode, pairsOf, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size,
@@ -56,7 +58,8 @@ import {
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
 
-export type From = 'mqtt' | 'record' | 'agent';
+/** Where a message came from: `hand` is a robot sent or moved by hand in a pane (hand-drive.ts). */
+export type From = 'mqtt' | 'record' | 'agent' | 'hand';
 
 export { realClock, type Clock };
 export type { CollisionEvent, CollisionMode, CollisionStatus };
@@ -244,6 +247,16 @@ export interface Hub {
   resume(): void;
   /** Hear the hub pause and go on (`ps play` nodes pause their own players); returns the function that stops hearing. */
   onPause(listener: (paused: boolean) => void): () => void;
+  /**
+   * A click on the floor in a pane: drive the device there (ROS x, y), or turn it to face the point
+   * when it does not drive (hand-drive.ts). Its states go into the stream `from: 'hand'`, to the
+   * panes and to `onHand`. Refused while a record or the agent plays, or a `ps play` node plays.
+   */
+  goto(deviceId: string, target: [number, number]): Promise<GotoAnswer>;
+  /** A device was put somewhere or turned by hand (its scene pose is new): one state from the hand where it now stands; a drive under way stops. */
+  handMoved(deviceId: string): void;
+  /** Hear every message from the hand (states and `arrived`), as `ps in` sends them on; returns the function that stops hearing. */
+  onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
   close(): void;
 }
 
@@ -251,6 +264,8 @@ export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
 export const SNAPSHOT_TOPIC = 'ps-pane/snapshot';
 export const STATUS_TOPIC = 'ps-pane/status';
+/** Retained: the robots on their way by hand, each with where it goes and the way (hand-drive.ts DriveMark). */
+export const DRIVE_TOPIC = 'ps-pane/drive';
 /** The snapshot goes out at most this often. */
 export const SNAPSHOT_MS = 100;
 /** A stream keeps at most this many state messages (about an hour of ten devices at 5/s); later ones still reach the panes. */
@@ -403,6 +418,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     }
     scene = normalized;
     keepScene();
+    // A robot on its way by hand that is gone (removed, renamed) stops
+    handDrive.stopGone((name) => deviceIdOf(name) !== undefined);
     publish(SCENE_TOPIC, scene, true);
     // Other robots, or robots elsewhere: the pairs are counted again, and the sizes read again
     syncCollisions(clock.now());
@@ -416,6 +433,63 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   // ---- the stream and the latest states ----
 
   const store = newStore();
+
+  // ---- robots sent by hand ----
+
+  const handListeners = new Set<(message: { topic: string; payload: Json }) => void>();
+  /** A `ps play` node is playing (between playStarted and playEnded): nothing is driven by hand. */
+  let nodePlaying = false;
+
+  /** The outside name a device's states go under: its name in `names`, else in `streamNames`, else its id when that names it. */
+  function nameOfDevice(id: string): string | null {
+    for (const table of [scene.names, scene.streamNames ?? {}]) {
+      const name = Object.keys(table).find((k) => table[k] === id);
+      if (name !== undefined) return name;
+    }
+    return null;
+  }
+
+  function sayFromHand(message: { topic: string; payload: Json }): void {
+    if (accept(message, 'hand', {}, true) === false) return;
+    for (const listener of handListeners) {
+      try { listener({ topic: message.topic, payload: { ...message.payload } }); } catch { /* a listener's fault stays its own */ }
+    }
+  }
+
+  const handDrive = createHandDrive({
+    clock,
+    say: sayFromHand,
+    stateTopic: (name) => (deviceIdOf(name) === undefined ? null : `ps/${scene.site}/${name}/state`),
+    onMarks: (marks: Record<string, DriveMark>) => publish(DRIVE_TOPIC, marks, true),
+  });
+
+  async function goto(deviceId: string, target: [number, number]): Promise<GotoAnswer> {
+    const device = scene.devices.find((d) => d.id === deviceId);
+    const name = nameOfDevice(deviceId);
+    if (!device || name === null) return { problem: 'no-device' };
+    if (device.type === 'item') return { problem: 'item' };
+    if (run || nodePlaying) return { problem: 'playing' };
+    let bundle: unknown = null;
+    if (readBundle && typeof device.product === 'string') {
+      try { bundle = await readBundle(device.product); } catch { bundle = null; }
+    }
+    // The scene may have moved on while the bundle was read
+    if (!scene.devices.some((d) => d.id === deviceId) || nameOfDevice(deviceId) !== name) return { problem: 'no-device' };
+    if (run || nodePlaying) return { problem: 'playing' };
+    const from = placeOf(name, device);
+    if (!from) return { problem: 'no-place' };
+    return handDrive.go(name, from, target, handSpecOf(bundle));
+  }
+
+  function handMoved(deviceId: string): void {
+    const device = scene.devices.find((d) => d.id === deviceId);
+    const name = nameOfDevice(deviceId);
+    if (!device || name === null || device.type === 'item') return;
+    handDrive.stop(name);
+    const xyz = device.pose?.xyz;
+    if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(Number.isFinite)) return;
+    handDrive.sayPose(name, clock.now(), xyz, placedYawOf(device));
+  }
   /** The opened record's states, on the record's time; and the live and agent ones, on their own. */
   let loaded: Message[] = [];
   let live: Message[] = [];
@@ -496,13 +570,15 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
-      if (from !== 'mqtt' && type !== 'item' && stopping() && applyState(newStore(), { id: message.topic, type }, message.payload)
+      if (from !== 'mqtt' && from !== 'hand' && type !== 'item' && stopping() && applyState(newStore(), { id: message.topic, type }, message.payload)
         && heldByStop(topic.id, message)) {
         // The motion is the agent's whole motion: a held state is kept as a free one is, only the panes miss it
         keepFresh(message, from, opts, false);
         return 'held';
       }
-      if (from === 'record' && fromOutside) notePlayed(message);
+      if ((from === 'record' || from === 'hand') && fromOutside) notePlayed(message);
+      // A place from outside takes a robot on its way by hand over: the hand lets go
+      if ((from === 'mqtt' || from === 'record' || from === 'agent') && (Array.isArray(message.payload.position) || typeof message.payload.yaw === 'number')) handDrive.stop(topic.id);
       const echo = from === 'mqtt' && isEcho(message);
       if (!applyState(store, { id: message.topic, type }, message.payload)) return false;
       keepFresh(message, from, opts, echo);
@@ -648,6 +724,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   function stopRun(): boolean {
+    // A play, another record or another site: the robots on their way by hand stop where they are
+    handDrive.stopAll();
     if (!run) return false;
     run.player.stop();
     run = null;
@@ -1150,6 +1228,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function close(): void {
     closed = true;
     stopRun();
+    handDrive.stopAll();
     if (tickTimer !== null) clock.clearTimeout(tickTimer);
     tickTimer = null;
   }
@@ -1158,6 +1237,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   readHeld();
   publish(SCENE_TOPIC, scene, true);
   publish(SNAPSHOT_TOPIC, [], true);
+  publish(DRIVE_TOPIC, {}, true);
   publishStatus();
 
   return {
@@ -1185,8 +1265,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     push,
     pushPlayed,
-    playStarted: (starts) => { if (releaseStops(starts ?? {})) publishStatus(); },
-    playEnded: () => { if (releaseStops()) publishStatus(); },
+    playStarted: (starts) => { nodePlaying = true; handDrive.stopAll(); if (releaseStops(starts ?? {})) publishStatus(); },
+    playEnded: () => { nodePlaying = false; if (releaseStops()) publishStatus(); },
     play,
     playMessages,
     sortMessages,
@@ -1218,6 +1298,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     onPause(listener) {
       pauseListeners.add(listener);
       return () => { pauseListeners.delete(listener); };
+    },
+    goto,
+    handMoved,
+    onHand(listener) {
+      handListeners.add(listener);
+      return () => { handListeners.delete(listener); };
     },
     close,
   };

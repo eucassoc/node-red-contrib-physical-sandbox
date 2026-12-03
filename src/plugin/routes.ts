@@ -309,6 +309,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
 
   app.post(`${P}/scene/place`, write, jsonBody, handle(async (req, res) => { res.json(await actions.place(req.body)); }));
   app.post(`${P}/scene/remove`, write, jsonBody, handle((req, res) => { res.json(actions.remove(req.body)); }));
+  app.post(`${P}/scene/goto`, write, jsonBody, handle(async (req, res) => { res.json(await actions.goto(req.body)); }));
   // What to do on a hit: `{mode}`, one of off, notify, stopRobot, stopAll (kept, never in a record)
   app.post(`${P}/scene/collision`, write, jsonBody, handle((req, res) => {
     try { hub.setCollisionMode(req.body.mode); } catch (e) {

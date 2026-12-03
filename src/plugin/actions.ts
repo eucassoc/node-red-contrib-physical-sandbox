@@ -38,6 +38,9 @@ export const PLAIN = {
   badPlace: { ja: 'ロボットと置く位置（x, y）を指定してください', en: 'Give a robot and where to place it (x, y)' },
   idTaken: { ja: 'その名前はもう使われています。別の名前を指定してください', en: 'That name is already in use. Give another name' },
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
+  badGoto: { ja: 'ロボットと行き先（x, y）を指定してください', en: 'Give a robot and where it goes (x, y)' },
+  gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
+  gotoItem: { ja: '物は床をクリックしても動きません。「置き直す」で置き場所を変えてください', en: 'An object does not move to a floor click. Use Re-place to move it' },
   noProduct: { ja: 'そのロボットは見つかりませんでした', en: 'That robot was not found' },
   noRecord: { ja: '記録か、PS.com の記録の名前（handle/name）を指定してください', en: 'Give a record, or the name of a PS.com record (handle/name)' },
   offline: { ja: 'PS.com に接続できませんでした', en: 'PS.com could not be reached' },
@@ -160,6 +163,8 @@ export interface Actions {
   bundleJson(product: string): Promise<Json | null>;
   /** Place a robot or a box (`{id?, product, xyz, yaw?}`), or move one placed already. */
   place(body: Json): Promise<{ device: Device }>;
+  /** Send a placed robot to a floor point by hand (`{id, to: [x, y]}`), as PS.com's floor click (hub.goto). */
+  goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number }>;
   /** Take a device off the scene (`{id}`). */
   remove(body: Json): { removed: string };
   /** Take another site's messages (`{site}`), or the plugin's own with none. */
@@ -226,6 +231,8 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
       const rpy = held.pose?.rpy ?? [0, 0, 0];
       devices[at] = { ...held, pose: { xyz: [xyz[0], xyz[1], z], rpy: [rpy[0], rpy[1], turn] } };
       hub.setScene({ devices });
+      // Moved by hand: it says where it now stands (into the stream, the panes and `ps in`)
+      hub.handMoved(id);
       return { device: devices[at] };
     }
 
@@ -252,6 +259,16 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     names[newId] = newId;
     hub.setScene({ devices, names });
     return { device };
+  }
+
+  async function goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number }> {
+    const { id, to } = body;
+    if (typeof id !== 'string' || !(Array.isArray(to) && finite(to[0]) && finite(to[1]))) throw new Answer(400, PLAIN.badGoto, 'bad-goto');
+    const answer = await hub.goto(id, [to[0], to[1]]);
+    if (!('problem' in answer)) return answer;
+    if (answer.problem === 'playing') throw new Answer(409, PLAIN.gotoPlaying, 'playing');
+    if (answer.problem === 'item') throw new Answer(409, PLAIN.gotoItem, 'item');
+    throw new Answer(404, WORDS.noDevice, 'no-device');
   }
 
   function remove(body: Json): { removed: string } {
@@ -363,6 +380,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     noteListed: (rows) => { for (const row of rows) listedKinds.set(row.ref, row.kind); },
     bundleJson,
     place,
+    goto,
     remove,
     setSite,
     play,
