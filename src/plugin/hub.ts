@@ -5,10 +5,12 @@
  *   `<userDir>/physical-sandbox/scene.json` and restored at start.
  * - The stream: every message that comes in (`push`, from `ps in`, a record being played, or the
  *   agent's `playMessages`) is checked as PS.com's devices/state.js checks a broker's (rubbish until it proves
- *   otherwise, an older `at` never wins) and sent to every pane. A message for another site than
+ *   otherwise, an older `at` never wins) and sent to every pane. An outside (`mqtt`) `at` is relative:
+ *   each sender is put on the hub's clock at its first message and kept on its own spacing (onHubClock),
+ *   so the last state to come is the one shown, and a record keeps the spacing on the time it came. A message for another site than
  *   the scene's moves nothing, as in the pane: it is not sent, counted, kept or saved. The stream buffer
  *   is the opened record's states on the record's own time (loaded when it is opened, and the saved
- *   record's after a save) and the live (`mqtt`) and `agent` states on their own `at`; a live state
+ *   record's after a save) and the live (`mqtt`, on the hub's clock) and `agent` states on their own `at`; a live state
  *   for a device takes the place of that device's loaded states. One function, `recordNow`, says
  *   what a save would write from it: the save, the frames (`statesAt`) and the export all use it.
  *   Emptying the stream (「記録を空にする」, another site) lets the opened record's traces go too: a
@@ -137,7 +139,7 @@ export interface Hub {
    */
   setSite(site?: string): Scene;
   /**
-   * One message into the stream; false (and nothing else happens) when it is not one, is older, or
+   * One message into the stream; false (and nothing else happens) when it is not one, is older (a played or agent one; an outside at is put on the hub's clock first), or
    * is for another site than the scene's.
    * A `retained` one (the broker's last message, given again on subscribing) moves the panes and
    * the latest states but is not kept in the buffer: it is not something that happened now, and
@@ -146,8 +148,8 @@ export interface Hub {
   push(message: unknown, from: From, opts?: { retained?: boolean }): boolean;
   /**
    * As push, and why: shown (`ok`, with a warning when no robot of the pane answers to the name or
-   * a play moves that robot now and writes over it), or not and the reason (another site's, older
-   * than the robot's last state, nothing a robot takes, held by a stop). `ps in` says it on its status.
+   * a play moves that robot now and writes over it), or not and the reason (another site's, nothing
+   * a robot takes, held by a stop). An outside at is never too old: it is put on the hub's clock. `ps in` says it on its status.
    */
   take(message: unknown, from: From, opts?: { retained?: boolean }): Taken;
   /** One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped (do not send it on). */
@@ -275,7 +277,7 @@ export interface Hub {
 /** What became of a message given to the hub (Hub.take). */
 export type Taken =
   | { ok: true; warning?: { reason: 'no-device' | 'overridden'; name: string } }
-  | { ok: false; reason: 'invalid' | 'other-site' | 'older' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
+  | { ok: false; reason: 'invalid' | 'other-site' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
 
 /** A `ps play` node as the pane's 再生 menu sees it. */
 export interface PlayEntry { label(): string; playing(): boolean; command(command: 'start' | 'stop'): void }
@@ -290,6 +292,11 @@ export const DRIVE_TOPIC = 'ps-pane/drive';
 export const SNAPSHOT_MS = 100;
 /** A stream keeps at most this many state messages (about an hour of ten devices at 5/s); later ones still reach the panes. */
 export const STREAM_MAX = 200_000;
+/**
+ * A sender's `at` (ps in, MQTT) is spacing, not a clock: each sender (topic) is put on the hub's clock at
+ * its first message, and again when its `at` goes back or drifts from the time it comes by more than this.
+ */
+export const REBASE_DRIFT_MS = 3000;
 /** A played state's echo is known by its topic and `at` for this long, and for at most this many states. */
 export const ECHO_MS = 30_000;
 export const ECHO_MAX = 50_000;
@@ -589,10 +596,13 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    * 'held': a played state of a stopped robot, which nothing takes.
    */
   function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, fromOutside: boolean): boolean | 'held' {
-    const message = validMessage(raw);
+    let message = validMessage(raw);
     if (!message) { why = { ok: false, reason: 'invalid' }; return false; }
     const topic = parseTopic(message.topic)!;
     if (topic.site !== scene.site) { why = { ok: false, reason: 'other-site', site: topic.site, paneSite: scene.site }; return false; }
+    // A message from outside: its echo is known by the at it came with; then its at is put on the hub's clock
+    const echo = from === 'mqtt' && isEcho(message);
+    if (from === 'mqtt') message = onHubClock(message);
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
       // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
@@ -606,10 +616,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       if ((from === 'record' || from === 'hand') && fromOutside) notePlayed(message);
       // A place from outside takes a robot on its way by hand over: the hand lets go
       if ((from === 'mqtt' || from === 'record' || from === 'agent') && (Array.isArray(message.payload.position) || typeof message.payload.yaw === 'number')) handDrive.stop(topic.id);
-      const echo = from === 'mqtt' && isEcho(message);
       if (!applyState(store, { id: message.topic, type }, message.payload)) {
-        const last = (store as Map<string, Json>).get(message.topic)?.at;
-        why = { ok: false, reason: typeof last === 'number' && message.at < last ? 'older' : 'nothing', name: topic.id };
+        why = { ok: false, reason: 'nothing', name: topic.id };
         return false;
       }
       if (from === 'record' && fromOutside) nodeTopics.add(message.topic);
@@ -624,6 +632,27 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       why = { ok: true, warning: { reason: 'overridden', name: topic.id } };
     }
     return true;
+  }
+
+  /** Each outside sender's offset onto the hub's clock, and the at it last sent (by topic). */
+  const senders = new Map<string, { offset: number; lastAt: number }>();
+
+  /**
+   * An outside message on the hub's clock: its at plus its sender's offset (taken at the sender's first
+   * message, and again when its at goes back or drifts more than REBASE_DRIFT_MS from now), never
+   * before the robot's last state, so that the last one to come is the one shown.
+   */
+  function onHubClock(message: Message): Message {
+    const now = clock.now();
+    let sender = senders.get(message.topic);
+    if (!sender || message.at < sender.lastAt || Math.abs(message.at + sender.offset - now) > REBASE_DRIFT_MS) {
+      sender = { offset: now - message.at, lastAt: message.at };
+      senders.set(message.topic, sender);
+    }
+    sender.lastAt = message.at;
+    const last = (store as Map<string, Json>).get(message.topic)?.at;
+    const at = Math.max(Math.round(message.at + sender.offset), typeof last === 'number' ? last : -Infinity);
+    return { ...message, at, payload: { ...message.payload, at } };
   }
 
   function take(raw: unknown, from: From, opts: { retained?: boolean } = {}): Taken {

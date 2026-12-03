@@ -8,7 +8,7 @@
  * gives it by its Output setting) goes to the plugin's hub as a live (`mqtt`) message, with the
  * broker's `retain` flag, and on to the node's output unchanged. Anything else is dropped, never
  * thrown, and the status turns yellow. The status also says why the pane did not show a message
- * (another site's, older than the robot's last state, nothing to move, no robot of that name in the
+ * (another site's, nothing to move, no robot of that name in the
  * pane, a play writing over it: hub.take), and goes blank again with the next one it shows. With a site set, other sites' messages are dropped;
  * a site that is not a site name takes nothing and says so in red. Without the plugin the
  * messages still go on to the output (the status says the plugin is missing).
@@ -72,7 +72,7 @@ export default function psInNode(RED: NodeAPI): void {
         say(w ? RED._(w.reason === 'no-device' ? 'ps-in.status.noDevice' : 'ps-in.status.overridden', { name: w.name }) : '');
         return;
       }
-      const key = { 'other-site': 'otherSite', older: 'older', nothing: 'nothing', held: 'held', invalid: 'unreadable' }[taken.reason];
+      const key = { 'other-site': 'otherSite', nothing: 'nothing', held: 'held', invalid: 'unreadable' }[taken.reason];
       say(RED._(`ps-in.status.${key}`, { site: taken.site ?? '', pane: taken.paneSite ?? '', name: taken.name ?? '' }));
     }
     if (badSite) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });

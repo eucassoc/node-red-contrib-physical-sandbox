@@ -883,7 +883,8 @@ test('a retained state moves the panes but does not take the place of the opened
   try {
     await signedInWith(fake, s, 'two');
     assert.equal(s.hub.push({ topic: 'ps/local/arm/state', payload: { at: s.clock.now() + 10_000, joints: { j: 7 } } }, 'mqtt', { retained: true }), true);
-    assert.deepEqual(s.red.published.filter((p) => p.topic === 'ps-pane/state').at(-1)?.data.payload, { at: s.clock.now() + 10_000, joints: { j: 7 } });
+    // an outside at is put on the hub's clock (relative-at.test.ts): this one at the time it came
+    assert.deepEqual(s.red.published.filter((p) => p.topic === 'ps-pane/state').at(-1)?.data.payload, { at: s.clock.now(), joints: { j: 7 } });
     s.clock.advance(100);
     assert.ok(s.red.retained('ps-pane/snapshot').some((m: any) => m.payload.joints?.j === 7), 'the latest state has it');
     const saved = await s.call('POST', '/physical-sandbox/record/save', { mode: 'over' });

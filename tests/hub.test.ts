@@ -11,9 +11,9 @@ import { fakeClock, fakeRed } from './helpers/fake-red.js';
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'ps-hub-'));
 
-function setup(userDir = tmp(), settings: Record<string, unknown> = {}) {
+function setup(userDir = tmp(), settings: Record<string, unknown> = {}, start?: number) {
   const red = fakeRed({ userDir });
-  const clock = fakeClock();
+  const clock = fakeClock(start);
   const hub = createHub(red.RED, { userDir, settings: readSettings(settings, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
   return { red, clock, hub, userDir };
 }
@@ -44,7 +44,7 @@ test('a new hub has an empty scene on the configured site and tells the panes at
 });
 
 test('push drops bad topics and payloads without throwing', () => {
-  const { red, hub } = setup();
+  const { red, hub, clock } = setup();
   const bad: unknown[] = [
     null, 'ps/local/arm/state', {}, { topic: 1, payload: { at: 1 } },
     { topic: 'ps/local/arm', payload: { at: 1, joints: { j: 1 } } },
@@ -64,23 +64,27 @@ test('push drops bad topics and payloads without throwing', () => {
   for (const message of bad) assert.equal(hub.push(message, 'mqtt'), false, JSON.stringify(message, (_k, v) => (typeof v === 'bigint' ? `${v}n` : v)));
   assert.deepEqual(states(red.published), []);
   assert.deepEqual(hub.streamBuffer(), []);
-  // JSON text and a Buffer are taken as the payload they hold
+  // JSON text and a Buffer are taken as the payload they hold (their at on the hub's clock: relative-at.test.ts)
+  const t0 = clock.now();
   assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: '{"at":5,"joints":{"j":1}}' }, 'mqtt'), true);
   assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: Buffer.from('{"at":6,"joints":{"j":2}}') }, 'mqtt'), true);
   assert.deepEqual(states(red.published).map((m) => [m.topic, m.payload, m.at, m.from]), [
-    ['ps/local/arm/state', { at: 5, joints: { j: 1 } }, 5, 'mqtt'],
-    ['ps/local/arm/state', { at: 6, joints: { j: 2 } }, 6, 'mqtt'],
+    // the same sender sent { at: 1 } above (nothing to apply): 5 and 6 keep their spacing from it
+    ['ps/local/arm/state', { at: t0 + 4, joints: { j: 1 } }, t0 + 4, 'mqtt'],
+    ['ps/local/arm/state', { at: t0 + 5, joints: { j: 2 } }, t0 + 5, 'mqtt'],
   ]);
 });
 
-test('an older at is ignored: not sent, not kept, the latest stays', () => {
+// 2026-12-03: an outside at is relative (relative-at.test.ts): an older one is shown too, the last to come wins
+test('an older at from outside is still shown and kept: the last state to come is the one the panes have', () => {
   const { red, hub, clock } = setup();
+  const t0 = clock.now();
   assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: { at: 2000, joints: { j: 2 } } }, 'mqtt'), true);
-  assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: { at: 1000, joints: { j: 1 } } }, 'mqtt'), false);
+  assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: { at: 1000, joints: { j: 1 } } }, 'mqtt'), true);
   clock.advance(SNAPSHOT_MS);
-  assert.equal(states(red.published).length, 1);
-  assert.equal(hub.streamBuffer().length, 1);
-  assert.deepEqual(red.retained('ps-pane/snapshot'), [{ topic: 'ps/local/arm/state', payload: { at: 2000, joints: { j: 2 } }, at: 2000 }]);
+  assert.equal(states(red.published).length, 2);
+  assert.equal(hub.streamBuffer().length, 2);
+  assert.deepEqual(red.retained('ps-pane/snapshot'), [{ topic: 'ps/local/arm/state', payload: { at: t0, joints: { j: 1 } }, at: t0 }]);
 });
 
 test('commands and events reach the panes but are neither kept in the stream nor in the snapshot', () => {
@@ -98,6 +102,7 @@ test('the snapshot holds the latest state of every device, merged as the pane me
   hub.setScene({ devices: [arm, box] as any, names: { arm: 'arm', box: 'box' } });
   const snapshots = () => red.published.filter((p) => p.topic === 'ps-pane/snapshot').length;
   const before = snapshots();
+  const t0 = clock.now();
   hub.push({ topic: 'ps/local/arm/state', payload: { at: 10, joints: { a: 1, b: 2 } } }, 'mqtt');
   assert.equal(snapshots(), before + 1, 'the first change goes at once');
   hub.push({ topic: 'ps/local/arm/state', payload: { at: 20, joints: { b: 3 }, position: [1, 2, 0], yaw: 0.5 } }, 'mqtt');
@@ -106,8 +111,9 @@ test('the snapshot holds the latest state of every device, merged as the pane me
   clock.advance(SNAPSHOT_MS);
   assert.equal(snapshots(), before + 2);
   assert.deepEqual(red.retained('ps-pane/snapshot'), [
-    { topic: 'ps/local/arm/state', payload: { at: 20, position: [1, 2, 0], yaw: 0.5, joints: { a: 1, b: 3 } }, at: 20 },
-    { topic: 'ps/local/box/state', payload: { at: 30, parent: 'site', xyz: [1, 1, 0], type: 'item' }, at: 30 },
+    // each sender on the hub's clock from its first message: arm's 10 → t0, 20 → t0 + 10; box's 30 → t0
+    { topic: 'ps/local/arm/state', payload: { at: t0 + 10, position: [1, 2, 0], yaw: 0.5, joints: { a: 1, b: 3 } }, at: t0 + 10 },
+    { topic: 'ps/local/box/state', payload: { at: t0, parent: 'site', xyz: [1, 1, 0], type: 'item' }, at: t0 },
   ]);
   // with the stream count in the status
   assert.equal(red.retained('ps-pane/status').recorded, 3);
@@ -121,18 +127,19 @@ test('two panes see the same scene and stream; a pane opened late gets the scene
   const { red, hub, clock } = setup();
   const early = red.pane();
   hub.setScene({ devices: [arm] as any, names: { arm: 'arm' } });
+  const t0 = clock.now();
   hub.push({ topic: 'ps/local/arm/state', payload: { at: 10, joints: { a: 1 } } }, 'mqtt');
   hub.push({ topic: 'ps/local/arm/state', payload: { at: 20, joints: { a: 2 } } }, 'mqtt');
   clock.advance(SNAPSHOT_MS);
 
   const late = red.pane();
   assert.deepEqual(late.latest('ps-pane/scene'), hub.scene());
-  assert.deepEqual(late.latest('ps-pane/snapshot'), [{ topic: 'ps/local/arm/state', payload: { at: 20, joints: { a: 2 } }, at: 20 }]);
+  assert.deepEqual(late.latest('ps-pane/snapshot'), [{ topic: 'ps/local/arm/state', payload: { at: t0 + 10, joints: { a: 2 } }, at: t0 + 10 }]);
   assert.equal(late.latest('ps-pane/status').recorded, 2);
   assert.deepEqual(early.latest('ps-pane/scene'), late.latest('ps-pane/scene'));
 
   hub.push({ topic: 'ps/local/arm/state', payload: { at: 30, joints: { a: 3 } } }, 'mqtt');
-  for (const pane of [early, late]) assert.deepEqual(pane.latest('ps-pane/state').payload, { at: 30, joints: { a: 3 } });
+  for (const pane of [early, late]) assert.deepEqual(pane.latest('ps-pane/state').payload, { at: t0 + 20, joints: { a: 3 } });
 });
 
 test('the scene survives a restart: a new hub on the same user directory has it, written atomically', () => {
@@ -351,7 +358,7 @@ test('a full stream says so in the status: later live states move the panes but 
   assert.equal(hub.status().full, true);
   assert.equal(hub.push({ topic: 'ps/local/arm/state', payload: { at: 4, joints: { j: 4 } } }, 'mqtt'), true);
   assert.equal(hub.streamBuffer().length, 3);
-  assert.equal(states(red.published).at(-1).payload.at, 4);
+  assert.equal(states(red.published).at(-1).payload.joints.j, 4);
   clock.advance(SNAPSHOT_MS);
   assert.equal(red.retained('ps-pane/status').full, true);
   hub.clearStream();
@@ -521,7 +528,8 @@ const robot = (id: string, xyz: number[], extra: Record<string, unknown> = {}) =
 
 /** Two delivery robots, a at the origin and b 1 m along x (apart), their sizes read, every event heard. */
 async function twoRobots(extra: { devices?: unknown[]; names?: Record<string, string> } = {}) {
-  const s = setup();
+  // From 0: moveTo's at is then the hub's own time (see moveTo)
+  const s = setup(tmp(), {}, 0);
   s.hub.setScene({ devices: [robot('a', [0, 0, 0]), robot('b', [1, 0, 0]), ...(extra.devices ?? [])] as any, names: { a: 'a', b: 'b', ...extra.names } });
   s.hub.useBundles(deliverySize);
   await s.hub.sizesReady();
@@ -529,8 +537,14 @@ async function twoRobots(extra: { devices?: unknown[]; names?: Record<string, st
   s.hub.onEvent((e) => events.push(e));
   return { ...s, events };
 }
-const moveTo = (hub: any, name: string, at: number, position: number[]) =>
-  hub.push({ topic: `ps/local/${name}/state`, payload: { at, position, yaw: 0 } }, 'mqtt');
+/**
+ * A live state from a robot whose clock is the hub's: the hub's clock is moved on to `at` first, so the
+ * at it keeps (an outside at is put on the hub's clock: relative-at.test.ts) is `at` itself.
+ */
+const moveTo = (hub: any, name: string, at: number, position: number[]) => {
+  if (at > hub.clock.now()) hub.clock.advance(at - hub.clock.now());
+  return hub.push({ topic: `ps/local/${name}/state`, payload: { at, position, yaw: 0 } }, 'mqtt');
+};
 
 test('a live state that moves a robot into another makes a hit for both, and a clear when it leaves', async () => {
   const { hub, events } = await twoRobots();
@@ -692,7 +706,7 @@ test('a size read that ends after close does nothing', async () => {
 
 /** a at x −3 and b at the origin (as in the tests above), c 5 m off along y; mode stopRobot, sizes read, every event heard. */
 async function threeRobots(a: number[] = [-3, 0, 0], b: number[] = [0, 0, 0]) {
-  const s = setup();
+  const s = setup(tmp(), {}, 0);
   s.hub.setScene({ devices: [robot('a', a), robot('b', b), robot('c', [0, 5, 0])] as any, names: { a: 'a', b: 'b', c: 'c' } });
   s.hub.useBundles(deliverySize);
   await s.hub.sizesReady();

@@ -15,7 +15,6 @@
       "unreadable": "Message that cannot be read",
       "badSite": "Not a valid site name",
       "otherSite": "Not shown: site __site__ is not the pane's (__pane__)",
-      "older": "Not shown: older than __name__'s last state",
       "nothing": "Not shown: nothing to move (__name__)",
       "held": "Not shown: __name__ is stopped",
       "noDevice": "__name__ is not in the pane",

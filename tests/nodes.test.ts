@@ -182,7 +182,6 @@ test('ps in clears its yellow once a message is read, and says why the pane did 
   const answers: any[] = [
     { ok: true },
     { ok: false, reason: 'other-site', site: 'site', paneSite: 'local' },
-    { ok: false, reason: 'older', name: 'so101-1' },
     { ok: false, reason: 'nothing', name: 'so101-1' },
     { ok: true, warning: { reason: 'no-device', name: 'so101-1' } },
     { ok: true, warning: { reason: 'overridden', name: 'so101-1' } },
@@ -196,15 +195,14 @@ test('ps in clears its yellow once a message is read, and says why the pane did 
   assert.equal((await send(42)).text, '読み込めないメッセージ');
   assert.deepEqual(await send({ at: 1, joints: { j: 1 } }), {}, 'a message read and shown clears the yellow');
   const said = [];
-  for (let i = 2; i <= 6; i += 1) said.push(await send({ at: i, joints: { j: 1 } }));
+  for (let i = 2; i <= 5; i += 1) said.push(await send({ at: i, joints: { j: 1 } }));
   assert.deepEqual(said.map((s) => [s.fill, s.text]), [
     ['yellow', '現地 site は、ペインの現地（local）と違うため反映せず'],
-    ['yellow', '古い時刻のため反映せず（so101-1）'],
     ['yellow', '動かす値がないため反映せず（so101-1）'],
     ['yellow', 'ペインに so101-1 がいません'],
     ['yellow', '再生中のため、so101-1 は再生の動きで上書きされます'],
   ]);
-  assert.deepEqual(await send({ at: 7, joints: { j: 1 } }), {});
+  assert.deepEqual(await send({ at: 6, joints: { j: 1 } }), {});
 });
 
 test('ps in with a site takes that site\'s messages only', async () => {

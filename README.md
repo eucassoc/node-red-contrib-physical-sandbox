@@ -92,15 +92,16 @@ then gives the payload the time it took it, also on its output), move the robots
 and are recorded. The payload may be an object, JSON text or a Buffer, so any Output setting of `mqtt in`
 works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
 a message, the status says why: another site's than the pane's (a record opened in the pane, or "Back to the
-plugin's site", sets the pane's site; `ps play` plays on the pane's site), older than the robot's last state,
+plugin's site", sets the pane's site; `ps play` plays on the pane's site),
 nothing to move, no robot of that name in the pane, or a play under way that writes over it. The status goes
 blank with the next message the pane shows. The optional Site filter passes only one site. A retained
 message moves the robots but is not recorded. The message goes on to the node's output unchanged.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
 least one of `joints` and `position` (metres, ROS axes); `{ "joints": { "shoulder": 0.5 } }` alone is enough, as
-`ps in` gives it the time it came. Give `at` yourself when the device stamps the time it measured on its own clock:
-the state is then kept at that time even when messages arrive late or out of order, and an older one never takes the robot back to an earlier pose, or for an item
+`ps in` gives it the time it came. An `at` you give is used as spacing only: the pane shows the last state to come,
+whatever its `at` (past or future), and a record keeps the spacing of each robot's `at` on the time the pane took the
+first one (taken again when `at` goes back or drifts from the time it comes by more than 3 s), or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
 
 The first output also sends what the hand does in the pane (a robot driven to a floor click, put somewhere or

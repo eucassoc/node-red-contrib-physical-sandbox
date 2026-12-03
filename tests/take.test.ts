@@ -33,10 +33,10 @@ test('another site\'s message is not shown, and the answer names both sites', ()
   assert.deepEqual(hub.take(state('so101-1', 1000, 'site'), 'mqtt'), { ok: false, reason: 'other-site', site: 'site', paneSite: 'local' });
 });
 
-test('a state older than the robot\'s last is not shown', () => {
+test('a state older than the robot\'s last is shown all the same (an outside at is relative: relative-at.test.ts)', () => {
   const { hub } = setup();
   hub.take(state('so101-1', 2000), 'mqtt');
-  assert.deepEqual(hub.take(state('so101-1', 1000), 'mqtt'), { ok: false, reason: 'older', name: 'so101-1' });
+  assert.deepEqual(hub.take(state('so101-1', 1000), 'mqtt'), { ok: true });
 });
 
 test('a state with nothing a robot takes is not shown', () => {

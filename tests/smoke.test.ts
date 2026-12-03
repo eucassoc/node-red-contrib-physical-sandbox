@@ -201,14 +201,15 @@ test('two editors see the same stream, and one that subscribes late gets the sce
       const scene = await until(() => late.received.find((m) => m.topic === 'ps-pane/scene')?.data, 'the scene, late');
       assert.deepEqual(scene.devices.map((d: any) => d.id), ['arm']);
       const snapshot = await until(() => late.received.find((m) => m.topic === 'ps-pane/snapshot')?.data, 'the snapshot, late');
-      assert.deepEqual(snapshot, [{ topic: 'ps/smoke/arm/state', payload: { at: 2, joints: { j: 0.5, k: 1 } }, at: 2 }]);
+      // an outside at is put on the hub's clock (relative-at.test.ts): the joints are what is compared
+      assert.deepEqual(snapshot.map((m: any) => [m.topic, m.payload.joints, m.payload.at === m.at]), [['ps/smoke/arm/state', { j: 0.5, k: 1 }, true]]);
       const status = await until(() => late.received.find((m) => m.topic === 'ps-pane/status')?.data, 'the status, late');
       assert.equal(status.recorded, 2);
 
       hub.push({ topic: 'ps/smoke/arm/state', payload: { at: 3, joints: { j: 1 } } }, 'mqtt');
       for (const pane of [early, late]) {
-        const state = await until(() => pane.received.find((m) => m.topic === 'ps-pane/state' && m.data.at === 3)?.data, 'the state at 3');
-        assert.deepEqual(state.payload, { at: 3, joints: { j: 1 } });
+        const state = await until(() => pane.received.find((m) => m.topic === 'ps-pane/state' && m.data.payload?.joints?.j === 1)?.data, 'the state of j 1');
+        assert.deepEqual(state.payload.joints, { j: 1 });
       }
     } finally { late.close(); }
   } finally { early.close(); }
