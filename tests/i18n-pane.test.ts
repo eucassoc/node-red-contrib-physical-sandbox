@@ -149,7 +149,7 @@ async function render(language: string): Promise<string> {
 
 test('in Japanese the pane\'s panels show no English, in English no Japanese', async () => {
   // what stays the same in both: the product's own names and the shape of a ref
-  const names = /physical-sandbox\/so101|SO-101|PS\.com|Physical Sandbox|handle\/name|ada\/walk|ada\/arm|yard|local|walk|arm-1|arm|ada|Deploy|m\b/g;
+  const names = /ps play|ps in|physical-sandbox\/so101|SO-101|PS\.com|Physical Sandbox|handle\/name|ada\/walk|ada\/arm|yard|local|walk|arm-1|arm|ada|Deploy|m\b/g;
   const ja = await render('ja');
   const en = await render('en');
   assert.ok(ja.length > 200 && en.length > 200, 'something was drawn');

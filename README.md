@@ -31,7 +31,7 @@ The screens follow Node-RED's language setting (Japanese or English); messages t
 The labels below are the English ones (the Japanese ones are in [README.ja.md](README.ja.md)).
 
 The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
-floor", "Place…", "Playback ▾", "Record ▾", "PS.com ▾"); what plays, the hits and the copies PS.com does not have
+floor", "Place…", "Playback ▾", "Record ▾", "PS.com ▾"; signing in to PS.com is in the nodes' settings, below); what plays, the hits and the copies PS.com does not have
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
@@ -66,10 +66,10 @@ picture keeps the whole width.
   `{ "at", "event": "arrived" }`; one put somewhere or turned by hand says one such state. These come out of every
   `ps in` node's first output, as MQTT's messages do, with `msg.from = "pane"`, and are recorded. A state with a
   position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
-- **Records.** Open one of your own records on PS.com (the list needs a sign-in), a record by `handle/name`, or
-  a record file from this computer. Then play, stop or go back to the start (these play the open record
-  again; only opening reads it). The pane shows the site ("Site") whose messages it takes: opening a record
-  takes the record's site, and "Back to the plugin's site" goes back to the plugin's.
+- **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. "Playback ▾" lists
+  the `ps play` nodes of the deployed flows, each with "Play" or "Stop". The pane shows the site ("Site") whose
+  messages it takes: a `ps play` node with "Open in the pane" takes the record's site and robots, and "Back to the
+  plugin's site" goes back to the plugin's.
 - **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
 - **Saving.** "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record under a name you give. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
@@ -120,7 +120,12 @@ event twice. These events are not recorded.
 ## `ps play`: from a record out to MQTT
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
-The record is either JSON pasted into the node or a PS.com record (`handle/name` or `handle/name:version`).
+The record is either this node's own (JSON pasted in, or "From a file" to read a record file of this computer)
+or a PS.com record (`handle/name` or `handle/name:version`, typed or chosen from the list of your own records,
+signed in, and PS.com's public ones). Its settings also hold the speed, looping, the PS.com account (below) and
+"Open in the pane" (on for a new node): before each play the record is opened in the pane, its site and robots,
+as the pane's own play used to; off, the states play on the pane's site as it is. The pane's "Playback ▾" starts
+and stops the node as a `start` or `stop` message does.
 Send it `start`, `stop` or `rewind` as the payload, or `{"command": "start", "speed": 2, "loop": true}`.
 Wire its output to `mqtt out` to publish; retain is `mqtt out`'s setting.
 
@@ -159,9 +164,13 @@ robot cannot be saved to PS.com (PS.com does not have the robot); it stays on th
 
 ## PS.com: sign-in and saving
 
-Press "Sign in to PS.com" in the pane. It shows a 6-digit code and the address to open (`<catalogBase>/app/?new`, which is
-`https://physicalsandbox.com/app/?new` by default). Sign in there, choose "Connect a VR headset" from the icon at the top
-right, enter the code and press "Allow": the pane is signed in. The token is kept in `<userDir>/physical-sandbox/ps-com-token.json`.
+Signing in is in the nodes' settings, as Node-RED keeps an account: choose or add a "PS.com account" (`ps account`
+config node) in the settings of a `ps play` or `ps in` node and press "Sign in to PS.com". It shows a code and the
+address to open (`<catalogBase>/app/?new`, which is `https://physicalsandbox.com/app/?new` by default). Sign in
+there, choose "Connect a VR headset" from the icon at the top right, enter the code and press "Allow". "Sign out"
+forgets it. There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-token.json`: every
+`ps account` node shows the same account, and the pane's saves, `ps play`'s PS.com records and the agent all use
+it. The pane only says whether it is signed in.
 
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your

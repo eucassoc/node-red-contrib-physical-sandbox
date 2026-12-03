@@ -159,6 +159,8 @@ export interface RecordsUi {
   setStatus(status: PaneStatus): void;
   /** The scene's site (from the hub's scene). */
   setSite(site: string): void;
+  /** Ask again for the ps play nodes (the menu was opened, a deploy may have changed them). */
+  refreshPlays(): Promise<void>;
 }
 
 export function mountRecordsUi(opts: {
@@ -178,26 +180,9 @@ export function mountRecordsUi(opts: {
     return made;
   };
 
-  // ---- playback ----
+  // ---- playback: the ps play nodes of the flows, started and stopped from here ----
+  // (which record, how fast, looping: in each ps play node's settings)
 
-  const openHeading = labelOf('openRecord', 'h3');
-  const refRow = el('div', 'ps-row');
-  const refInput = el('input');
-  refInput.type = 'text';
-  refInput.placeholder = word('refPlaceholder');
-  onLang(() => { refInput.placeholder = word('refPlaceholder'); });
-  refInput.name = 'ref';
-  const openRefButton = buttonOf('openRef');
-  refRow.append(refInput, openRefButton);
-  const fileRow = el('div', 'ps-row');
-  const fileLabel = labelOf('openFile', 'label');
-  fileLabel.className = 'ps-button ps-file';
-  const fileInput = el('input');
-  fileInput.type = 'file';
-  fileInput.accept = '.json,application/json';
-  fileInput.name = 'record-file';
-  fileLabel.append(fileInput);
-  fileRow.append(fileLabel);
   const openedText = el('p', 'ps-line');
   const siteRow = el('div', 'ps-row');
   const siteText = el('span', 'ps-line');
@@ -205,17 +190,15 @@ export function mountRecordsUi(opts: {
   siteResetButton.hidden = true;
   siteRow.append(siteText, siteResetButton);
   const playingText = el('p', 'ps-line');
-  const playRow = el('div', 'ps-row');
-  const playButton = buttonOf('play');
+  const playsHeading = labelOf('playsHeading', 'h3');
+  const playsList = el('ul', 'ps-list ps-plays');
+  const playsNote = labelOf('playsNone', 'p');
+  playsNote.className = 'ps-hint';
+  playsNote.hidden = true;
+  // What the hub plays itself (the agent's motion): stopped here
+  const stopRow = el('div', 'ps-row');
   const stopButton = buttonOf('stop');
-  const startButton = buttonOf('toStart');
-  playRow.append(playButton, stopButton, startButton);
-  const mineRow = el('div', 'ps-row');
-  const mineHeading = labelOf('myRecords', 'span');
-  const refreshButton = buttonOf('refreshList', 'ps-button ps-small');
-  mineRow.append(mineHeading, refreshButton);
-  const mineList = el('ul', 'ps-list ps-mine');
-  const mineNote = el('p', 'ps-hint');
+  stopRow.append(stopButton);
   // What to do on a hit, under the play row: the setting, 「続ける」 after a pause, the hits now
   const collisionBox = el('div', 'ps-collision');
   collisionBox.hidden = true;
@@ -235,7 +218,7 @@ export function mountRecordsUi(opts: {
   collisionRow.append(collisionLabel, collisionSelect, resumeButton);
   const collisionList = el('div', 'ps-collision-lines');
   collisionBox.append(collisionRow, collisionList);
-  opts.playRoot.append(openHeading, mineRow, mineList, mineNote, refRow, fileRow, openedText, siteRow, playRow, playingText, collisionBox);
+  opts.playRoot.append(playsHeading, playsList, playsNote, playingText, stopRow, openedText, siteRow, collisionBox);
 
   collisionSelect.addEventListener('change', async () => {
     const mode = collisionSelect.value;
@@ -283,61 +266,33 @@ export function mountRecordsUi(opts: {
     }
   });
 
-  async function listMine(): Promise<void> {
+  /** The ps play nodes deployed, each with 再生 or 停止 (GET plays). */
+  async function listPlays(): Promise<void> {
     let answer: Json | null;
-    try { answer = await api.get('records/mine'); } catch { answer = null; }
-    const { rows, note } = myRecordRows(answer);
-    mineList.replaceChildren();
-    for (const row of rows) {
-      const item = el('li', 'ps-record');
-      item.dataset.ref = row.ref;
-      const open = el('button', 'ps-link');
-      open.type = 'button';
-      open.textContent = row.label;
-      open.addEventListener('click', () => { void play({ ref: row.ref }); });
-      const detail = el('small', 'ps-source');
-      detail.textContent = row.detail;
-      item.append(open, ' ', detail);
-      mineList.append(item);
-    }
-    mineNote.textContent = note ?? '';
-    mineNote.hidden = !note;
-  }
-  refreshButton.addEventListener('click', () => { void listMine(); });
-
-  async function play(body: Json, thenStop = false): Promise<void> {
-    try {
-      await api.post('stream/play', body, { asText: 'record' in body });
-      // 頭へ: the first samples go out as the play starts; stopping there leaves each device at its start
-      if (thenStop) await api.post('stream/stop');
-    } catch (e) {
-      fail(e);
-    }
+    try { answer = await api.get('plays'); } catch { answer = null; }
+    const plays: { id: string; label: string; playing: boolean }[] = Array.isArray(answer?.plays) ? answer!.plays : [];
+    playsList.replaceChildren(...plays.map((p) => {
+      const item = el('li', 'ps-play-node');
+      item.dataset.play = p.id;
+      const name = el('span');
+      name.textContent = p.label;
+      const button = buttonOf(p.playing ? 'stop' : 'play', 'ps-button ps-small');
+      button.addEventListener('click', async () => {
+        try {
+          await api.post('plays/command', { id: p.id, command: p.playing ? 'stop' : 'start' });
+        } catch (e) {
+          fail(e);
+        }
+        void listPlays();
+      });
+      item.append(name, ' ', button);
+      if (p.playing) item.append(' ', labelOf('playsPlaying', 'small'));
+      return item;
+    }));
+    playsNote.hidden = plays.length > 0;
   }
 
-  openRefButton.addEventListener('click', () => {
-    const ref = refInput.value.trim();
-    if (!ref) return;
-    void play({ ref });
-  });
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
-    fileInput.value = '';
-    if (!file) return;
-    let record: unknown;
-    try { record = JSON.parse(await file.text()); } catch { record = null; }
-    if (!record || typeof record !== 'object' || Array.isArray(record)) { say(word('badFile')); return; }
-    void play({ record, file: file.name });
-  });
-  playButton.addEventListener('click', () => {
-    const body = playAgainBody(status);
-    if (body) void play(body);
-  });
   stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
-  startButton.addEventListener('click', () => {
-    const body = playAgainBody(status);
-    if (body) void play(body, true);
-  });
 
   // ---- the stream and saving ----
 
@@ -386,7 +341,10 @@ export function mountRecordsUi(opts: {
       fail(e);
     }
   });
-  opts.saveRoot.append(recordingRow, fullText, saveRow, newForm, unsentList, resendButton);
+  // Saving to PS.com needs the sign-in of the nodes' settings; until then a save is kept on this computer
+  const saveSignIn = labelOf('saveSignIn', 'p');
+  saveSignIn.className = 'ps-hint';
+  opts.saveRoot.append(recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
 
@@ -429,7 +387,7 @@ export function mountRecordsUi(opts: {
 
   // ---- PS.com and the agent ----
 
-  const loginButton = buttonOf('login');
+  // Signing in is in the nodes' settings (the ps account config node): here only what it is
   const loginText = el('p', 'ps-line');
   const agentLabel = labelOf('agentFrames', 'label');
   agentLabel.className = 'ps-switch';
@@ -437,35 +395,7 @@ export function mountRecordsUi(opts: {
   agentBox.type = 'checkbox';
   agentBox.name = 'agent-frames';
   agentLabel.prepend(agentBox, ' ');
-  opts.accountRoot.append(loginButton, loginText, agentLabel);
-
-  let polling = false;
-  loginButton.addEventListener('click', async () => {
-    let started: Json;
-    try {
-      started = await api.post('login/start');
-    } catch (e) {
-      fail(e);
-      return;
-    }
-    linkedLine(loginText, word('loginCode', { url: started.url, code: started.userCode }), String(started.url));
-    loginText.dataset.code = String(started.userCode);
-    delete loginText.dataset.signedIn;
-    if (polling) return;
-    polling = true;
-    try {
-      for (;;) {
-        await new Promise((done) => setTimeout(done, 3000));
-        const answer = await api.get('login/poll');
-        if (answer.status === 'approved') { loginText.textContent = ''; break; }
-        if (answer.status === 'expired') { loginText.textContent = word('loginExpired'); break; }
-      }
-    } catch (e) {
-      fail(e);
-    } finally {
-      polling = false;
-    }
-  });
+  opts.accountRoot.append(loginText, agentLabel);
   agentBox.addEventListener('change', async () => {
     const on = agentBox.checked;
     agentBox.checked = status?.agentFrames === true; // the hub's answer decides what is shown
@@ -477,18 +407,13 @@ export function mountRecordsUi(opts: {
     }
   });
 
-  let listedSignedIn: boolean | null = null;
-  let listedOpened = 'null';
   function setStatus(next: PaneStatus): void {
     status = next;
     openedText.textContent = openedLine(status);
     const playing = playingLine(status);
     playingText.textContent = playing ?? '';
     playingText.hidden = !playing;
-    const canPlay = playAgainBody(status) !== null;
-    playButton.disabled = !canPlay;
-    startButton.disabled = !canPlay;
-    stopButton.disabled = !status.playing;
+    stopButton.hidden = !status.playing;
     recordingText.textContent = recordingLine(status);
     clearButton.disabled = !status.recorded;
     const full = fullLine(status);
@@ -522,25 +447,10 @@ export function mountRecordsUi(opts: {
     }
     resendButton.hidden = unsent.length === 0;
 
-    // The list of one's own records follows the login (and is fetched again after a save)
-    const signedInNow = Boolean(status.login?.signedIn);
-    if (signedInNow !== listedSignedIn || status.opened !== null && JSON.stringify(status.opened) !== listedOpened) {
-      listedSignedIn = signedInNow;
-      listedOpened = JSON.stringify(status.opened ?? null);
-      void listMine();
-    }
-
     const login = status.login;
-    loginButton.hidden = Boolean(login?.signedIn);
-    if (login?.signedIn) {
-      loginText.textContent = word('signedIn', { handle: login.handle ?? '' });
-      loginText.dataset.signedIn = '1';
-      if (!refInput.value && login.handle) refInput.value = `${login.handle}/`;
-    } else if (loginText.dataset.signedIn) {
-      // Signed out meanwhile (a token PS.com refused); a code line under way stays
-      loginText.textContent = '';
-      delete loginText.dataset.signedIn;
-    }
+    loginText.textContent = login?.signedIn ? word('signedIn', { handle: login.handle ?? '' }) : word('signInInNode');
+    loginText.dataset.signedIn = login?.signedIn ? '1' : '0';
+    saveSignIn.hidden = Boolean(login?.signedIn);
     agentBox.checked = status.agentFrames === true;
   }
 
@@ -548,6 +458,7 @@ export function mountRecordsUi(opts: {
 
   return {
     setStatus,
+    refreshPlays: listPlays,
     setSite(next) {
       site = next;
       showSite();

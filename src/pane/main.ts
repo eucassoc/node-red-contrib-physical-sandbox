@@ -345,6 +345,15 @@ const playMenu = barMenu('playback');
 const saveMenu = barMenu('records');
 const accountMenu = barMenu('account', { end: true });
 const records = mountRecordsUi({ playRoot: playMenu.items, saveRoot: saveMenu.items, accountRoot: accountMenu.items, api, say });
+// The ps play nodes are asked for each time the menu opens (a deploy may have changed them)
+// (and every 2 s while it is open: a play starts once its record has come, and ends by itself)
+let playsTimer: ReturnType<typeof setInterval> | null = null;
+playMenu.menu.addEventListener('toggle', () => {
+  if (playsTimer) { clearInterval(playsTimer); playsTimer = null; }
+  if (!playMenu.menu.open) return;
+  void records.refreshPlays();
+  playsTimer = setInterval(() => { void records.refreshPlays(); }, 2000);
+});
 
 bar.append(backgroundMenu.menu, floorStart, placeSelect, playMenu.menu, saveMenu.menu, accountMenu.menu);
 

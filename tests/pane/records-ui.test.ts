@@ -128,7 +128,7 @@ test('a click picks the placed robot standing nearest it on the page, within rea
 const collision = (extra: Record<string, unknown> = {}) => ({ mode: 'notify', pairs: [], stopped: [], paused: false, ...extra });
 
 /** The records part mounted in jsdom with an api that keeps what it is sent; run `fn`, then let the page go. */
-async function mounted(fn: (o: { play: HTMLElement; posts: [string, unknown][]; said: string[]; records: ReturnType<typeof mountRecordsUi>; answer: (path: string, body: unknown) => Promise<any> }) => Promise<void>, answer?: (path: string, body: unknown) => Promise<any>) {
+async function mounted(fn: (o: { play: HTMLElement; posts: [string, unknown][]; said: string[]; records: ReturnType<typeof mountRecordsUi>; answer: (path: string, body: unknown) => Promise<any>; plays: any[]; doc: Document }) => Promise<void>, answer?: (path: string, body: unknown) => Promise<any>) {
   const dom = new JSDOM('<!doctype html><body></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -138,8 +138,8 @@ async function mounted(fn: (o: { play: HTMLElement; posts: [string, unknown][]; 
     const play = root();
     const posts: [string, unknown][] = [];
     const said: string[] = [];
-    const o = { play, posts, said, records: null as any, answer: answer ?? (async () => ({})) };
-    const api = { get: async () => ({ signedIn: false, rows: [] }), post: (path: string, body?: unknown) => { posts.push([path, body]); return o.answer(path, body); }, upload: async () => ({}), url: (p: string) => p } as any;
+    const o = { play, posts, said, records: null as any, answer: answer ?? (async () => ({})), plays: [] as any[], doc };
+    const api = { get: async (path: string) => (path === 'plays' ? { plays: o.plays } : { signedIn: false, rows: [] }), post: (path: string, body?: unknown) => { posts.push([path, body]); return o.answer(path, body); }, upload: async () => ({}), url: (p: string) => p } as any;
     o.records = mountRecordsUi({ playRoot: play, saveRoot: root(), accountRoot: root(), api, say: (text) => said.push(text) });
     await fn(o);
   } finally {
@@ -199,7 +199,7 @@ test('the go-on button shows only while paused and posts stream/resume', async (
   });
 });
 
-test('the line under the play row names the pairs and the stopped robots', async () => {
+test('the line under the ps play nodes names the pairs and the stopped robots', async () => {
   const status = { collision: collision({ mode: 'stopAll', pairs: [['left', 'right']], stopped: [{ name: 'cart', with: 'left' }], paused: true }) } as PaneStatus;
   assert.deepEqual(collisionLines(status), ['当たり: left と right', 'cart は left に当たるので止まりました', '当たったので一時停止しました']);
   assert.deepEqual(collisionLines({ collision: collision() } as PaneStatus), []);
@@ -211,9 +211,9 @@ test('the line under the play row names the pairs and the stopped robots', async
     records.setStatus(status);
     const lines = [...play.querySelectorAll('.ps-collision-line')].map((e) => e.textContent);
     assert.deepEqual(lines, collisionLines(status));
-    const row = play.querySelector('[data-word="play"]')!.parentElement!;
+    const plays = play.querySelector('.ps-plays')!;
     const box = play.querySelector('.ps-collision') as HTMLElement;
-    assert.ok(row.compareDocumentPosition(box) & 4, 'under the play row');
+    assert.ok(plays.compareDocumentPosition(box) & 4, 'under the ps play nodes');
     records.setStatus({ collision: collision() } as PaneStatus);
     assert.deepEqual([...play.querySelectorAll('.ps-collision-line')].map((e) => e.textContent), []);
   });
@@ -249,4 +249,36 @@ test('the sign-in line: the address is a link that opens in another tab, the wor
   linkedLine(line, 'no address here', url);
   assert.equal(line.querySelector('a'), null);
   assert.equal(line.textContent, 'no address here');
+});
+
+// 2026-12-03: playing is the ps play nodes' (their settings choose the record); signing in is in the nodes' settings
+test('再生 lists the ps play nodes with 再生 or 停止, which start or stop them; with none, a line says how to add one', async () => {
+  await mounted(async ({ play, posts, records, plays }) => {
+    await records.refreshPlays();
+    assert.equal((play.querySelector('.ps-plays') as HTMLElement).children.length, 0);
+    const none = [...play.querySelectorAll('p')].find((p) => p.textContent === WORDS.playsNone.ja)!;
+    assert.equal(none.hidden, false, 'with no ps play node, how to add one');
+    plays.push({ id: 'p1', label: 'pickplace', playing: false }, { id: 'p2', label: 'walk', playing: true });
+    await records.refreshPlays();
+    const rows = [...play.querySelectorAll('.ps-play-node')].map((li) => li.textContent);
+    assert.deepEqual(rows, ['pickplace 再生', 'walk 停止 再生中']);
+    assert.equal(none.hidden, true);
+    (play.querySelector('[data-play="p1"] button') as HTMLButtonElement).click();
+    (play.querySelector('[data-play="p2"] button') as HTMLButtonElement).click();
+    await settle();
+    assert.deepEqual(posts.filter(([p]) => p === 'plays/command'), [['plays/command', { id: 'p1', command: 'start' }], ['plays/command', { id: 'p2', command: 'stop' }]]);
+  });
+});
+
+test('signed out, the pane says to sign in in the nodes\' settings, there is no sign-in button, and the save part says so too', async () => {
+  await mounted(async ({ records, doc }) => {
+    records.setStatus({ login: { signedIn: false, handle: null } } as PaneStatus);
+    const text = doc.body.textContent ?? '';
+    assert.ok(text.includes(WORDS.signInInNode.ja));
+    assert.ok(text.includes(WORDS.saveSignIn.ja));
+    assert.equal(doc.querySelector('[data-word="login"]'), null);
+    records.setStatus({ login: { signedIn: true, handle: 'ada' } } as PaneStatus);
+    assert.ok((doc.body.textContent ?? '').includes('ada でログインしています'));
+    assert.equal([...doc.querySelectorAll('p')].find((p) => p.textContent === WORDS.saveSignIn.ja)?.hidden, true);
+  });
 });
