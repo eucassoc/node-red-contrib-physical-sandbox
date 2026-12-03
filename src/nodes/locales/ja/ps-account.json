@@ -3,16 +3,19 @@
     "label": {
       "default": "PS.com アカウント",
       "status": "PS.com のログイン",
-      "name": "名前"
+      "name": "名前",
+      "agent": "映像",
+      "agentFrames": "エージェントに映像を渡す"
     },
     "placeholder": {
       "name": "名前"
     },
     "button": {
       "login": "PS.com にログイン",
-      "logout": "ログアウト"
+      "logout": "ログアウト",
+      "stop": "停止",
+      "resume": "続ける"
     },
-    "tip": "PS.com のログインは、この Node-RED に 1 つです。どの ps account ノードも同じアカウントを表示します。ペインから記録を PS.com に保存するときと、ps play で自分の PS.com の記録を再生するときに使います。",
     "status": {
       "signedIn": "__handle__ でログインしています",
       "signedOut": "ログインしていません",
@@ -20,7 +23,19 @@
       "codeTail": "）にログインし、右上のアイコンの「VR ゴーグルをつなぐ」を選び、コード __code__ を入力して「許可する」を押してください",
       "expired": "コードの期限が切れました。もう一度ログインしてください",
       "failed": "ログインを始められませんでした",
-      "notLoaded": "プラグインが読み込まれていません"
+      "notLoaded": "プラグインが読み込まれていません",
+      "playing": "__source__ を再生中（__d__ 秒）",
+      "notPlaying": "エージェントの再生はありません",
+      "paused": "当たったので一時停止しています"
+    },
+    "tip": {
+      "account": "PS.com のログインは、この Node-RED に 1 つです。どの ps account ノードも同じアカウントを表示します。ペインから記録を PS.com に保存するときと、ps play で自分の PS.com の記録を再生するときに使います。",
+      "agent": "オンにしてデプロイしている間だけ、ps-nodered-mcp でつないだエージェントがペインの映像を受け取れます（既定はオフ）。下の行は今のエージェントの再生です（2 秒ごとに更新）。「停止」「続ける」はすぐに効きます。ps play ノードの再生は、そのノードのボタンで止める・続けます。"
+    },
+    "source": {
+      "agent": "エージェントのメッセージ",
+      "record": "送られた記録",
+      "mqtt": "MQTT のメッセージ"
     }
   }
 }

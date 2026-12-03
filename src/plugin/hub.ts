@@ -151,9 +151,25 @@ export interface Hub {
    * a play moves that robot now and writes over it), or not and the reason (another site's, nothing
    * a robot takes, held by a stop). An outside at is never too old: it is put on the hub's clock. `ps in` says it on its status.
    */
-  take(message: unknown, from: From, opts?: { retained?: boolean }): Taken;
-  /** One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped (do not send it on). */
-  pushPlayed(message: unknown): { held: boolean };
+  take(message: unknown, from: From, opts?: { retained?: boolean; source?: string }): Taken;
+  /**
+   * One state a `ps play` node plays: as push(message, 'record'), and `held` when its robot is stopped
+   * (do not send it on). `source`: the node (its useCollisionMode setting is its robots').
+   */
+  pushPlayed(message: unknown, opts?: { source?: string }): { held: boolean };
+  /** The latest state of every robot and item, as the panes show them now. */
+  latestStates(): Message[];
+  /**
+   * A `ps play` (`kind: 'play'`) or `ps in` (`kind: 'live'`) node's setting for what to do on a hit,
+   * for the robots it moves (the last node to move a robot owns it). Without one (a node from 0.5.2)
+   * it is the hub's own (collision.json). A pair under two settings takes the stronger. `release`
+   * (the node closing) frees the robots its stops hold.
+   */
+  useCollisionMode(source: string, mode: unknown, kind: 'play' | 'live'): { mode: CollisionMode; release(): void };
+  /** Free the robots a `ps in` node's stops hold (its `release` message); whether there were any. */
+  releaseStopsOf(source: string): boolean;
+  /** A `ps account` node's switch: the agent may have the frames while any one deployed has it on. */
+  useAgentFrames(id: string, on: boolean): () => void;
   /**
    * A `ps play` node begins a play (or a round of it): the robots a play stopped are free again, and
    * the checks take each robot of `starts` (firstPlaces of its messages) where it first is.
@@ -269,14 +285,11 @@ export interface Hub {
   registerPlay(id: string, play: PlayEntry): () => void;
   /** The `ps play` nodes, in the order they were deployed. */
   plays(): { id: string; label: string; playing: boolean }[];
-  /** Start or stop a `ps play` node (`toggle`: stop it when it plays, else start it); false when there is no such node. */
-  commandPlay(id: string, command: 'start' | 'stop' | 'toggle'): boolean;
   /**
-   * The `ps pane` config node's settings (what to do on a hit, the agent's frames), applied when the
-   * first such node starts. A second one while the first is deployed changes nothing (`used: false`).
-   * `release` (the node closing) takes the agent's frames away; the hit setting stays as it was.
+   * Start or stop a `ps play` node (`toggle`, its button: go on when the hub is paused on a hit and
+   * it plays, stop it when it plays, else start it); false when there is no such node.
    */
-  usePaneSettings(id: string, settings: { collision?: unknown; agentFrames?: unknown }): { used: boolean; badCollision: boolean; release(): void };
+  commandPlay(id: string, command: 'start' | 'stop' | 'toggle'): boolean;
   close(): void;
 }
 
@@ -286,7 +299,7 @@ export type Taken =
   | { ok: false; reason: 'invalid' | 'other-site' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
 
 /** A `ps play` node as its button in the editor sees it. */
-export interface PlayEntry { label(): string; playing(): boolean; command(command: 'start' | 'stop'): void }
+export interface PlayEntry { label(): string; playing(): boolean; command(command: 'start' | 'stop' | 'resume'): void }
 
 export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
@@ -590,12 +603,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   /** A message from outside (`ps in`, `ps play`, the agent). */
-  function push(raw: unknown, from: From, opts: { retained?: boolean } = {}): boolean {
+  function push(raw: unknown, from: From, opts: { retained?: boolean; source?: string } = {}): boolean {
     return accept(raw, from, opts, true) !== false;
   }
 
-  function pushPlayed(raw: unknown): { held: boolean } {
-    return { held: accept(raw, 'record', {}, true) === 'held' };
+  function pushPlayed(raw: unknown, opts: { source?: string } = {}): { held: boolean } {
+    return { held: accept(raw, 'record', opts, true) === 'held' };
   }
 
   /**
@@ -605,7 +618,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    * later rounds); `keepAt`: kept at this time instead of the one it was played at (the agent's own).
    * 'held': a played state of a stopped robot, which nothing takes.
    */
-  function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number }, fromOutside: boolean): boolean | 'held' {
+  function accept(raw: unknown, from: From, opts: { retained?: boolean; keep?: boolean; keepAt?: number; source?: string }, fromOutside: boolean): boolean | 'held' {
     let message = validMessage(raw);
     if (!message) { why = { ok: false, reason: 'invalid' }; return false; }
     const topic = parseTopic(message.topic)!;
@@ -615,11 +628,15 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (from === 'mqtt') message = onHubClock(message);
     if (topic.kind === 'state') {
       const type = isItemTopic(topic.id, message.payload) ? 'item' : 'mover';
-      // A state that is not one is refused as ever, also for a stopped robot; a played one may then be held
-      if (from !== 'mqtt' && from !== 'hand' && type !== 'item' && stopping() && applyState(newStore(), { id: message.topic, type }, message.payload)
+      // The node that moves a robot owns it: its setting is the robot's (the hand moves none)
+      if (from !== 'hand' && type !== 'item') owners.set(topic.id, opts.source ?? HUB);
+      // A state that is not one is refused as ever, also for a stopped robot; a played one, or one a
+      // ps in brings, may then be held (MQTT's without a ps in never are)
+      const holdable = from !== 'hand' && (from !== 'mqtt' || (opts.source !== undefined && liveSources.has(opts.source)));
+      if (holdable && type !== 'item' && stopping() && applyState(newStore(), { id: message.topic, type }, message.payload)
         && heldByStop(topic.id, message)) {
         // The motion is the agent's whole motion: a held state is kept as a free one is, only the panes miss it
-        keepFresh(message, from, opts, false);
+        keepFresh(message, from, opts, echo);
         why = { ok: false, reason: 'held', name: topic.id };
         return 'held';
       }
@@ -665,7 +682,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return { ...message, at, payload: { ...message.payload, at } };
   }
 
-  function take(raw: unknown, from: From, opts: { retained?: boolean } = {}): Taken {
+  function take(raw: unknown, from: From, opts: { retained?: boolean; source?: string } = {}): Taken {
     why = { ok: true };
     accept(raw, from, opts, true);
     return why;
@@ -933,7 +950,39 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return !!da && !!db && (da.id === db.id || da.parent === db.id || db.parent === da.id);
   }
 
-  const collisions = createCollisions({ related });
+  // ---- each node's setting for its robots (0.5.3) ----
+
+  /** The owner of robots the hub plays itself, the agent moves, or that came with no node: the hub's own setting. */
+  const HUB = '';
+  /** The setting of each ps play and ps in node deployed, by node id. */
+  const nodeModes = new Map<string, CollisionMode>();
+  /** The ps in nodes (their robots come from MQTT: a stop of one is freed by its own rules). */
+  const liveSources = new Set<string>();
+  /** Which node last moved each robot, by outside name. */
+  const owners = new Map<string, string>();
+  const RANK: Record<CollisionMode, number> = { off: 0, notify: 1, stopRobot: 2, stopAll: 3 };
+  /** A robot's setting: its owner's; one nothing has moved yet only stands there (調べない: the other's decides). */
+  function robotMode(name: string): CollisionMode {
+    const owner = owners.get(name);
+    if (owner === undefined) return 'off';
+    return owner === HUB ? collisionMode : nodeModes.get(owner) ?? 'off';
+  }
+  /** A pair under two settings takes the stronger (neither moved yet: the hub's own, as before 0.5.3). */
+  function pairMode(a: string, b: string): CollisionMode {
+    if (!owners.has(a) && !owners.has(b)) return collisionMode;
+    const x = robotMode(a);
+    const y = robotMode(b);
+    return RANK[x] >= RANK[y] ? x : y;
+  }
+  /** Whether anything checks: the hub's own setting or a node's is not 調べない. */
+  function checking(): boolean {
+    return collisionMode !== 'off' || [...nodeModes.values()].some((m) => m !== 'off');
+  }
+
+  const collisions = createCollisions({
+    related: (a, b) => related(a, b) || pairMode(a, b) === 'off',
+    stopsOn: (a, b) => RANK[pairMode(a, b)] >= RANK.stopRobot,
+  });
 
   /** Where a robot is: its latest state's position, else where it was placed. */
   function placeOf(name: string, device: Device): Place | null {
@@ -973,7 +1022,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   /** Every robot's size and place given again, and the pairs checked. */
   function syncCollisions(at: number): void {
-    if (collisionMode === 'off') return;
+    if (!checking()) return;
     const { devices, sizes } = checkedRobots();
     sized = devices;
     const freed = collisions.setSizes(sizes, scene.site, at);
@@ -1028,7 +1077,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   /** A robot's state came in: its place is checked against the others. */
   function collisionsAfterState(name: string, at: number): void {
-    if (collisionMode === 'off') return;
+    if (!checking()) return;
     const device = sized.get(name);
     if (!device) return;
     collisions.place(name, placeOf(name, device));
@@ -1041,15 +1090,24 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    */
   /** Whether played states may be held (stopRobot, stopAll). */
   function stopping(): boolean {
-    return collisionMode === 'stopRobot' || collisionMode === 'stopAll';
+    return RANK[collisionMode] >= RANK.stopRobot || [...nodeModes.values()].some((m) => RANK[m] >= RANK.stopRobot);
   }
+
+  /** Whether a robot's stop is freed by its own rules (one a ps in brings from MQTT), not by the plays. */
+  const isLive = (name: string) => liveSources.has(owners.get(name) ?? HUB);
 
   function heldByStop(name: string, message: Message): boolean {
     if (!stopping()) return false;
     if (!sized.has(name)) return false;
     const payload = message.payload as Json;
-    const { held, first } = collisions.decide(scene.site, name, { position: payload.position, yaw: payload.yaw }, message.at);
-    if (first && collisionMode === 'stopAll') pause();
+    const next = { position: payload.position, yaw: payload.yaw };
+    // A robot of MQTT that stopped goes on once its state would not hit (the real one moved away, or the other did)
+    if (isLive(name) && collisions.stopped().some((s) => s.name === name) && !collisions.wouldHit(name, next)) {
+      collisions.release(scene.site, message.at, [name]);
+      publishStatus();
+    }
+    const { held, first, with: other } = collisions.decide(scene.site, name, next, message.at);
+    if (first && other !== undefined && pairMode(name, other) === 'stopAll') pause();
     if (first) publishStatus();
     return held;
   }
@@ -1062,10 +1120,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
    * is checked at that later place while it is still shown at the old one, until its first state.
    */
   function releaseStops(starts?: FirstPlaces): boolean {
-    const had = collisions.stopped().length > 0;
-    if (had) collisions.release(scene.site, clock.now());
+    // The plays free the robots they stopped, never one a ps in holds (that one has its own rules)
+    const freed = collisions.stopped().map((s) => s.name).filter((name) => !isLive(name));
+    const had = freed.length > 0;
+    if (had) collisions.release(scene.site, clock.now(), freed);
     let told = false;
-    if (starts && collisionMode !== 'off') {
+    if (starts && checking()) {
       const places = new Map<string, Place>();
       for (const [name, start] of Object.entries(starts)) {
         const device = sized.get(name);
@@ -1156,21 +1216,59 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     }
     // Off or only telling: the stopped robots are free; off: the pairs there were are cleared too;
     // on again: they are counted from where the robots are
-    if (value === 'off' || value === 'notify') collisions.release(scene.site, clock.now());
-    if (value === 'off' && was !== 'off') collisions.reset(scene.site, clock.now());
-    if (value !== was) endPause();
-    if (was === 'off' && value !== 'off') syncCollisions(clock.now());
-    publishStatus();
+    settingsChanged(was !== value);
     return value;
+  }
+
+  /**
+   * A setting changed (the hub's own, a node's came or went): the stops no setting holds any more are
+   * freed, the pairs are cleared when nothing checks, and counted again when something does.
+   */
+  function settingsChanged(changed = true): void {
+    const now = clock.now();
+    const free = collisions.stopped().filter((s) => RANK[pairMode(s.name, s.with)] < RANK.stopRobot).map((s) => s.name);
+    if (free.length) collisions.release(scene.site, now, free);
+    if (!checking()) collisions.reset(scene.site, now);
+    if (changed) endPause();
+    syncCollisions(now);
+    publishStatus();
+  }
+
+  function useCollisionMode(source: string, mode: unknown, kind: 'play' | 'live'): { mode: CollisionMode; release(): void } {
+    const set = isCollisionMode(mode) ? mode : collisionMode;
+    nodeModes.set(source, set);
+    if (kind === 'live') liveSources.add(source); else liveSources.delete(source);
+    settingsChanged(false);
+    let released = false;
+    return {
+      mode: set,
+      release() {
+        if (released || nodeModes.get(source) !== set) return;
+        released = true;
+        releaseStopsOf(source);
+        nodeModes.delete(source);
+        liveSources.delete(source);
+        settingsChanged(false);
+      },
+    };
+  }
+
+  function releaseStopsOf(source: string): boolean {
+    const names = collisions.stopped().map((s) => s.name).filter((name) => owners.get(name) === source);
+    if (!names.length) return false;
+    collisions.release(scene.site, clock.now(), names);
+    publishStatus();
+    return true;
   }
 
   // ---- the opened record, status ----
 
   let opened: Opened | null = null;
   let openedFloor: string | null = null;
-  let agentFrames = false;
-  /** The `ps pane` node whose settings are in use (usePaneSettings), or null. */
-  let paneSettingsBy: string | null = null;
+  /** The agent's frames: switched on here (setAgentFrames), or by a ps account node deployed with its switch on. */
+  let agentFramesSet = false;
+  const agentFramesBy = new Set<string>();
+  const agentFramesOn = () => agentFramesSet || agentFramesBy.size > 0;
 
   /**
    * A floor's corners to the millimetre: a record keeps them so (floor-frame.js floorFromWorld), the
@@ -1248,7 +1346,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       login: loginHeld,
       unsent: unsentHeld,
       playing: run ? { source: run.source, t: run.player.t(), duration: run.player.duration } : null,
-      agentFrames,
+      agentFrames: agentFramesOn(),
       recorded: recordedCount(),
       opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
       defaultSite: settings.site,
@@ -1383,7 +1481,15 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     rebase,
     afterSaves,
     floorIsKnown: () => openedFloor !== null && openedFloor === cornersKey(scene.floor),
-    setAgentFrames: (on) => { agentFrames = on === true; publishStatus(); },
+    setAgentFrames: (on) => { agentFramesSet = on === true; publishStatus(); },
+    useAgentFrames(id, on) {
+      if (on) agentFramesBy.add(id); else agentFramesBy.delete(id);
+      publishStatus();
+      return () => { if (agentFramesBy.delete(id)) publishStatus(); };
+    },
+    latestStates: () => snapshot(),
+    useCollisionMode,
+    releaseStopsOf,
     sendUnsent,
     noteSent,
     collisionsNow,
@@ -1407,28 +1513,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     commandPlay(id, command) {
       const play = playsById.get(id);
       if (!play) return false;
-      play.command(command === 'toggle' ? (play.playing() ? 'stop' : 'start') : command);
+      play.command(command === 'toggle' ? (play.playing() ? (paused ? 'resume' : 'stop') : 'start') : command);
       return true;
-    },
-    usePaneSettings(id, settings) {
-      if (paneSettingsBy !== null && paneSettingsBy !== id) return { used: false, badCollision: false, release() {} };
-      paneSettingsBy = id;
-      const badCollision = !isCollisionMode(settings.collision);
-      if (!badCollision && settings.collision !== collisionMode) setCollisionMode(settings.collision);
-      agentFrames = settings.agentFrames === true;
-      publishStatus();
-      let released = false;
-      return {
-        used: true,
-        badCollision,
-        release() {
-          if (released || paneSettingsBy !== id) return;
-          released = true;
-          paneSettingsBy = null;
-          agentFrames = false;
-          publishStatus();
-        },
-      };
     },
     onHand(listener) {
       handListeners.add(listener);

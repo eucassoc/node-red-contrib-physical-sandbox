@@ -35,15 +35,17 @@ interface PsPlayDef extends NodeDef {
   openInPane?: boolean;
   /** The PS.com account (a `ps account` config node): the one sign-in of this Node-RED, shown in the settings. */
   account?: string;
+  /** What to do when a robot this node plays hits another (off, notify, stopRobot, stopAll); none (0.5.2): the hub's kept one. */
+  collision?: string;
 }
 
-type Command = { command: 'start' | 'stop' | 'rewind'; speed?: unknown; loop?: unknown };
+type Command = { command: 'start' | 'stop' | 'rewind' | 'resume'; speed?: unknown; loop?: unknown };
 
 /** The status shows the count at most this often while playing. */
 const STATUS_MS = 250;
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const COMMANDS = new Set(['start', 'stop', 'rewind']);
+const COMMANDS = new Set(['start', 'stop', 'rewind', 'resume']);
 
 function commandOf(payload: unknown): Command | null {
   if (typeof payload === 'string' && COMMANDS.has(payload)) return { command: payload as Command['command'] };
@@ -132,7 +134,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         loop,
         onMessage: ({ topic, payload }, sent) => {
           const { held } = hub.pushPlayed
-            ? hub.pushPlayed({ topic, payload: structuredClone(payload) })
+            ? hub.pushPlayed({ topic, payload: structuredClone(payload) }, { source: node.id })
             : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
           if (!held) node.send({ topic, payload: structuredClone(payload) });
           if (!player?.paused() && sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
@@ -168,6 +170,12 @@ export default function psPlayNode(RED: NodeAPI): void {
       const command = commandOf(msg.payload);
       if (!command) {
         node.warn(T('badCommand'));
+        done();
+        return;
+      }
+      // Go on after a hit paused every play (the node's button while paused): nothing else changes
+      if (command.command === 'resume') {
+        hub.resume?.();
         done();
         return;
       }
@@ -215,6 +223,9 @@ export default function psPlayNode(RED: NodeAPI): void {
         });
     });
 
+    // What to do when a robot this node plays hits another (an older hub has one setting for all)
+    const collision = hubOf()?.useCollisionMode?.(node.id, config.collision, 'play');
+
     // A stopAll hit pauses every play, this node's too, until the hub goes on (an older hub has no onPause)
     const stopHearing = hubOf()?.onPause?.((paused) => {
       if (!player) return;
@@ -237,6 +248,7 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     node.on('close', () => {
       unlist?.();
+      collision?.release();
       generation += 1;
       // A deploy or a removal ends the play: the robots it stopped are free, its pause ends
       if (player) {

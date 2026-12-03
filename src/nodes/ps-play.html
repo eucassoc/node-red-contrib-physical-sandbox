@@ -28,8 +28,8 @@
         // A node made before 0.5.1 has none: it plays without opening the record in the pane, as it did
         openInPane: { value: true },
         account: { value: '', type: 'ps account', required: false },
-        // The pane's settings (what to do on a hit, the agent's frames): a ps pane config node
-        pane: { value: '', type: 'ps pane', required: false },
+        // What to do when a robot this node moves hits another; a node from 0.5.2 has none: the hub's kept one (shown when edited)
+        collision: { value: 'notify', validate: function (v) { return v === undefined || ['off', 'notify', 'stopRobot', 'stopAll'].indexOf(v) >= 0; } },
       },
       inputs: 1,
       outputs: 1,
@@ -52,6 +52,13 @@
       paletteLabel: function () { return this._('ps-play.palette'); },
       label: function () { return this.name || (this.source === 'record' && this.ref ? this.ref : this._('ps-play.palette')); },
       oneditprepare: function () {
+        // A node from 0.5.2 has no setting of its own: it is the hub's kept one (collision.json) until saved
+        if (this.collision === undefined || this.collision === '') {
+          $.getJSON('physical-sandbox/pane/status').then(function (a) {
+            var mode = a && a.status && a.status.collision && a.status.collision.mode;
+            if (mode) $('#node-input-collision').val(mode);
+          });
+        }
         var record = this.record;
         if (record !== null && typeof record === 'object') $('#node-input-record').val(JSON.stringify(record, null, 1));
         function shown() {
@@ -161,9 +168,15 @@
     <input type="checkbox" id="node-input-openInPane" style="width:auto;vertical-align:top">
   </div>
   <div class="form-row">
-    <label for="node-input-pane"><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.pane"></span></label>
-    <input type="text" id="node-input-pane">
+    <label for="node-input-collision"><i class="fa fa-exclamation-triangle"></i> <span data-i18n="ps-play.label.collision"></span></label>
+    <select id="node-input-collision" style="width:70%">
+      <option value="off" data-i18n="ps-play.collision.off"></option>
+      <option value="notify" data-i18n="ps-play.collision.notify"></option>
+      <option value="stopRobot" data-i18n="ps-play.collision.stopRobot"></option>
+      <option value="stopAll" data-i18n="ps-play.collision.stopAll"></option>
+    </select>
   </div>
+  <div class="form-tips" style="margin-bottom:12px" data-i18n="ps-play.tip.collision"></div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-play.label.name"></span></label>
     <input type="text" id="node-input-name" data-i18n="[placeholder]ps-play.placeholder.name">

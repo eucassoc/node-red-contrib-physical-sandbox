@@ -3,16 +3,19 @@
     "label": {
       "default": "PS.com account",
       "status": "PS.com sign-in",
-      "name": "Name"
+      "name": "Name",
+      "agent": "Frames",
+      "agentFrames": "Share the pane's frames with the agent"
     },
     "placeholder": {
       "name": "Name"
     },
     "button": {
       "login": "Sign in to PS.com",
-      "logout": "Sign out"
+      "logout": "Sign out",
+      "stop": "Stop",
+      "resume": "Go on"
     },
-    "tip": "There is one PS.com sign-in for this Node-RED: every ps account node shows the same account. It is used to save records to PS.com from the pane and to play your own PS.com records in ps play.",
     "status": {
       "signedIn": "Signed in as __handle__",
       "signedOut": "Not signed in",
@@ -20,7 +23,19 @@
       "codeTail": ", choose \"Connect a VR headset\" from the icon at the top right, enter the code __code__ and press \"Allow\"",
       "expired": "The code expired. Sign in again",
       "failed": "Could not start signing in",
-      "notLoaded": "The plugin is not loaded"
+      "notLoaded": "The plugin is not loaded",
+      "playing": "Playing __source__ (__d__ s)",
+      "notPlaying": "The agent plays nothing",
+      "paused": "Paused after a hit"
+    },
+    "tip": {
+      "account": "There is one PS.com sign-in for this Node-RED: every ps account node shows the same account. It is used to save records to PS.com from the pane and to play your own PS.com records in ps play.",
+      "agent": "Only while this is on and deployed can the agent connected through ps-nodered-mcp have the pane's frames (off by default). The lines above are what the agent plays now (every 2 s); Stop and Go on act at once. A ps play node is stopped and goes on with its own button."
+    },
+    "source": {
+      "agent": "the agent's messages",
+      "record": "a record sent to the pane",
+      "mqtt": "MQTT messages"
     }
   }
 }

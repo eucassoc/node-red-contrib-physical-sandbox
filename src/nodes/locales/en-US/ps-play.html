@@ -8,6 +8,7 @@
         <li><code>start</code>: plays from the beginning; while playing, starts again from the beginning.</li>
         <li><code>stop</code>: stops where it is. The next <code>start</code> plays from the beginning.</li>
         <li><code>rewind</code>: stops and goes back to the beginning, sending nothing.</li>
+        <li><code>resume</code>: go on with the plays a hit paused (the node's button also goes on while paused).</li>
         <li><code>{"command": "start", "speed": 2, "loop": true}</code>: speed and loop given here win over the node's settings.</li>
       </ul>
     </dd>
@@ -26,5 +27,5 @@
   <p>The node's button in the editor sends it <code>start</code>, or <code>stop</code> while it plays (once deployed).</p>
   <p>To play music or a video with it, wire the same inject to the music node too: both start on the same message.</p>
   <p>This playback is apart from the pane's own, and what it plays is not kept in the pane's record; nor are its messages when they come back through <code>mqtt out</code>, a broker and <code>ps in</code> (they still move the pane). The status shows "Playing n/m" (n of m messages sent).</p>
-  <p>On the <b>On a hit</b> setting of the <b>Pane settings</b> (the <code>ps pane</code> config node) "Stop the robot that hit", the states of a robot that stopped before another one are not sent on the output either, so a robot listening through <code>mqtt out</code> stops where the pane's does. On "Stop everything", this node pauses with every play (the status shows it) and goes on when "Go on" is pressed in the <code>ps pane</code> settings. Each <code>start</code>, <code>stop</code>, <code>rewind</code>, loop round and end, and a deploy, frees the robots that were stopped. The setting and the stopped robots are one per Node-RED, shared by the pane, the agent and every <code>ps play</code> node.</p>
+  <p><b>On a hit</b> is what to do when a robot this node plays hits another (Do not check, Only tell, Stop the robot that hit, Stop everything). On "Stop the robot that hit", the states of a robot that stopped before another one are not sent on the output either, so a robot listening through <code>mqtt out</code> stops where the pane's does. On "Stop everything", this node pauses with every play (the status shows it) and goes on with its button or a <code>resume</code> message. Each <code>start</code>, <code>stop</code>, <code>rewind</code>, loop round and end, and a deploy, frees the robots that were stopped. Two robots under different settings (another <code>ps play</code> or <code>ps in</code>) take the stronger (Do not check &lt; Only tell &lt; Stop the robot that hit &lt; Stop everything). A node from 0.5.2 keeps the setting chosen in 0.5.2.</p>
 </script>

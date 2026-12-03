@@ -3,4 +3,7 @@
   <h3>Details</h3>
   <p>Press <b>Sign in to PS.com</b>: a code and an address come up. Open the address, sign in to PS.com, choose "Connect a VR headset" from the icon at the top right, enter the code and press "Allow". <b>Sign out</b> forgets the sign-in.</p>
   <p>There is one sign-in for this Node-RED, kept in <code>&lt;userDir&gt;/physical-sandbox/ps-com-token.json</code>: every <code>ps account</code> node shows the same account. It is used to save records to PS.com from the Physical Sandbox pane, to list and play your own PS.com records in <code>ps play</code>, and by an agent connected through <code>ps-nodered-mcp</code>.</p>
+  <h3>Agent</h3>
+  <p>Only while <b>Share the pane's frames with the agent</b> is on and deployed can the agent connected through <code>ps-nodered-mcp</code> have the pane's frames. Off by default; with several <code>ps account</code> nodes, one on is enough. The frames go to the agent and its AI provider, never to PS.com.</p>
+  <p>The settings show what the agent plays now (every 2 seconds) with <b>Stop</b>, and <b>Go on</b> after a hit paused the plays. Both act at once, without a deploy. A <code>ps play</code> node is stopped and goes on with its own button.</p>
 </script>

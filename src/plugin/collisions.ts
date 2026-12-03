@@ -13,7 +13,7 @@
  * A play beginning (at its start and each loop round) seeds its robots' places with where each one
  * first is in that play (`seed`), so its first states are ordinary moves from there.
  */
-import { boxOf, createPairTracker, createStopGate, MODES, overlappingPairs } from '../pscom/collision.js';
+import { boxesOverlap, boxOf, createPairTracker, createStopGate, MODES, overlappingPairs } from '../pscom/collision.js';
 
 export type CollisionMode = 'off' | 'notify' | 'stopRobot' | 'stopAll';
 export interface CollisionEvent { topic: string; payload: { at: number; event: 'hit' | 'clear'; with: string; stopped?: true } }
@@ -60,19 +60,31 @@ export interface Collisions {
    * missing one taken from where it is now). A robot already stopped is held whatever it is given;
    * a robot with no size is never held. The first hold of a robot tells the hit (`first`).
    */
-  decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean; first: boolean };
-  /** Free every stopped robot: a clear for both robots of each, unless the pair still overlaps (its clear comes when they part). */
-  release(site: string, at: number): CollisionEvent[];
+  decide(site: string, name: string, next: { position?: unknown; yaw?: unknown }, at: number): { held: boolean; first: boolean; with?: string };
+  /**
+   * Whether `name` at `next` would overlap another robot it may stop on (`stopsOn`): a stopped robot
+   * whose next place would not goes on (a robot of MQTT, which ps in holds).
+   */
+  wouldHit(name: string, next: { position?: unknown; yaw?: unknown }): boolean;
+  /**
+   * Free the stopped robots (only `names` when given): a clear for both robots of each, unless the
+   * pair still overlaps (its clear comes when they part).
+   */
+  release(site: string, at: number, names?: string[]): CollisionEvent[];
   /** The stopped robots and what each would have hit, in the order they stopped. */
   stopped(): { name: string; with: string }[];
   onEvent(listener: (event: CollisionEvent) => void): () => void;
 }
 
-export function createCollisions({ related }: { related: (a: string, b: string) => boolean }): Collisions {
+/**
+ * `related`: a pair never hits (one device, one riding the other, or neither robot's setting checks).
+ * `stopsOn`: a pair whose setting stops (stopRobot, stopAll); the others only tell.
+ */
+export function createCollisions({ related, stopsOn = () => true }: { related: (a: string, b: string) => boolean; stopsOn?: (a: string, b: string) => boolean }): Collisions {
   let sizes = new Map<string, Size>();
   const places = new Map<string, Place>();
   const tracker = createPairTracker();
-  const gate = stopGateOf({ related });
+  const gate = stopGateOf({ related: (a, b) => related(a, b) || !stopsOn(a, b) });
   const listeners = new Set<(event: CollisionEvent) => void>();
 
   function boxes(): Map<string, Box> {
@@ -113,6 +125,17 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
 
   const isPosition = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
+  /** Where `name` would be at `next` (position and yaw, each missing one taken from where it is now), or null. */
+  function boxAt(name: string, next: { position?: unknown; yaw?: unknown }): Box | null {
+    const size = sizes.get(name);
+    if (!size) return null;
+    const current = places.get(name);
+    const position = isPosition(next.position) ? next.position : current?.position;
+    if (!position) return null;
+    const yaw = typeof next.yaw === 'number' && Number.isFinite(next.yaw) ? next.yaw : current?.yaw ?? 0;
+    return boxOf(size, { position, yaw });
+  }
+
   return {
     setSizes(next, site, at) {
       sizes = new Map(next);
@@ -139,12 +162,10 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
     decide(site, name, next, at) {
       const size = sizes.get(name);
       if (!size) return { held: false, first: false };
-      if (gate.isStopped(name)) return { held: true, first: false };
-      const current = places.get(name);
-      const position = isPosition(next.position) ? next.position : current?.position;
-      if (!position) return { held: false, first: false };
-      const yaw = typeof next.yaw === 'number' && Number.isFinite(next.yaw) ? next.yaw : current?.yaw ?? 0;
-      const decision = gate.mayMove(name, boxOf(size, { position, yaw }), boxes());
+      if (gate.isStopped(name)) return { held: true, first: false, with: gate.stopped().get(name) };
+      const box = boxAt(name, next);
+      if (!box) return { held: false, first: false };
+      const decision = gate.mayMove(name, box, boxes());
       if (decision.ok) return { held: false, first: false };
       if (decision.first) {
         emit([
@@ -152,10 +173,19 @@ export function createCollisions({ related }: { related: (a: string, b: string) 
           { topic: `ps/${site}/${decision.with}/event`, payload: { at, event: 'hit', with: name } },
         ]);
       }
-      return { held: true, first: decision.first };
+      return { held: true, first: decision.first, with: decision.with };
+    },
+    wouldHit(name, next) {
+      const box = boxAt(name, next);
+      if (!box) return false;
+      for (const [other, otherBox] of boxes()) {
+        if (other === name || related(name, other) || !stopsOn(name, other)) continue;
+        if (boxesOverlap(box, otherBox)) return true;
+      }
+      return false;
     },
     // A pair the overlap check holds too is cleared once, by that check, when the two part
-    release: (site, at) => free(site, at),
+    release: (site, at, names) => free(site, at, names),
     stopped: () => [...gate.stopped()].map(([name, by]) => ({ name, with: by })),
     onEvent(listener) {
       listeners.add(listener);

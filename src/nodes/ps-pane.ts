@@ -1,36 +1,16 @@
 /**
- * The "ps pane" config node: the Physical Sandbox pane's settings, chosen in the settings of
- * `ps in` and `ps play` (0.5.2: they were in the pane's bar, 「再生 ▾」 and 「PS.com ▾」).
- *
- * - `collision`: what the hub does on a hit (off, notify, stopRobot, stopAll), set when the node is
- *   deployed. The hub keeps it (`collision.json`) after the node goes; the agent may change it until
- *   the next deploy.
- * - `agentFrames`: the agent (`ps-nodered-mcp`) may have the stage's frames. Off when the node goes.
- *
- * The pane is one per Node-RED: the first `ps pane` node deployed sets it; another one deployed with
- * it changes nothing and warns. Its settings dialog also shows what the pane is now (the site, what
- * plays, a pause after a hit) with 「現地をもとに戻す」, 「停止」 and 「続ける」.
+ * The "ps pane" config node of 0.5.2, kept so that a flow that still has one loads (0.5.3). It does
+ * nothing: the pane has no settings node any more (there is one pane, and a settings node looked as
+ * if there could be several). What to do on a hit is in each ps play and ps in node, and the agent's
+ * frames are the ps account node's switch. A deployed one says so once.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
-import type { Hub } from '../plugin/hub.js';
-
-interface PsPaneDef extends NodeDef {
-  collision?: string;
-  agentFrames?: boolean;
-}
 
 export default function psPaneNode(RED: NodeAPI): void {
-  const hubOf = (): Hub | undefined => (RED as any).plugins?.get?.('physical-sandbox')?.hub;
-
-  function PsPane(this: Node, config: PsPaneDef): void {
+  function PsPane(this: Node, config: NodeDef): void {
     RED.nodes.createNode(this, config);
-    const node = this;
-    const hub = hubOf();
-    // An older plugin has no usePaneSettings: nothing is set
-    const use = hub?.usePaneSettings?.(node.id, { collision: config.collision, agentFrames: config.agentFrames === true });
-    if (use && !use.used) node.warn((RED as any)._('ps-pane.warn.another'));
-    if (use?.used && use.badCollision) node.warn((RED as any)._('ps-pane.warn.badCollision', { mode: String(config.collision) }));
-    node.on('close', () => { use?.release(); });
+    const loaded = Boolean((RED as any).plugins?.get?.('physical-sandbox')?.hub);
+    this.warn((RED as any)._(loaded ? 'ps-pane.moved' : 'ps-pane.status.notLoaded'));
   }
   RED.nodes.registerType('ps pane', PsPane);
 }

@@ -28,7 +28,11 @@ import type { Node, NodeAPI, NodeDef } from 'node-red';
 import { validMessage, type Hub, type Taken } from '../plugin/hub.js';
 import { isTopicName, parseTopic } from '../pscom/state.js';
 
-interface PsInDef extends NodeDef { site?: string }
+interface PsInDef extends NodeDef {
+  site?: string;
+  /** What to do when a robot this node brings in hits another (off, notify, stopRobot, stopAll); none (0.5.2): the hub's kept one. */
+  collision?: string;
+}
 
 /** The payload as an object (as it is, or read from JSON text or a Buffer), or null. */
 function payloadObject(payload: unknown): Record<string, unknown> | null {
@@ -88,9 +92,18 @@ export default function psInNode(RED: NodeAPI): void {
       if (site && parseTopic(message.topic)?.site !== site) return;
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'pane' }, null]);
     });
-    node.on('close', () => { stopHearing?.(); stopHand?.(); });
+    // What to do when a robot this node brings in hits another: 止める holds it where it hit (its
+    // later states are kept, not shown) until one would not hit, a `release` message, or a deploy
+    const collision = badSite ? undefined : hubOf()?.useCollisionMode?.(node.id, config.collision, 'live');
+    node.on('close', () => { stopHearing?.(); stopHand?.(); collision?.release(); });
 
     node.on('input', (given: any, send: (m: any) => void, done: (err?: Error) => void) => {
+      // `release`: the robots this node's stops hold go on (the flow stopped the real ones and lets them go)
+      if (given?.topic === 'release') {
+        hubOf()?.releaseStopsOf?.(node.id);
+        done();
+        return;
+      }
       // A payload without `at` is given the time it came, on a copy (the hub's clock, else this one's)
       const msg = withTime(given, hubOf()?.clock?.now?.() ?? Date.now());
       if (badSite) {
@@ -111,7 +124,7 @@ export default function psInNode(RED: NodeAPI): void {
       const hub = hubOf();
       if (hub) {
         const given = { topic: msg.topic, payload: msg.payload };
-        const opts = { retained: msg.retain === true };
+        const opts = { retained: msg.retain === true, source: node.id };
         // Why the pane did or did not show it, on the status (an older hub only says true or false)
         if (typeof hub.take === 'function') showTaken(hub.take(given, 'mqtt', opts));
         else hub.push(given, 'mqtt', opts);

@@ -1,47 +1,15 @@
 {
   "ps-pane": {
     "label": {
-      "default": "Pane settings",
-      "collision": "On a hit",
-      "agent": "Frames",
-      "agentFrames": "Share the stage's frames with the agent",
-      "name": "Name",
-      "now": "The pane now"
+      "default": "Pane settings (0.5.2)",
+      "name": "Name"
     },
     "placeholder": {
       "name": "Name"
     },
-    "option": {
-      "off": "Do not check",
-      "notify": "Only tell",
-      "stopRobot": "Stop the robot that hit",
-      "stopAll": "Stop everything"
-    },
-    "button": {
-      "siteReset": "Back to the plugin's site",
-      "stop": "Stop",
-      "resume": "Go on"
-    },
-    "source": {
-      "agent": "the agent's messages",
-      "record": "a record sent to the pane",
-      "mqtt": "MQTT messages"
-    },
+    "moved": "This node is no longer used: On a hit moved to the settings of ps play and ps in, and sharing the frames with the agent to ps account. It can be deleted",
     "status": {
-      "site": "Site: __site__",
-      "siteOther": "Site: __site__ (a record's site; the plugin's is __plugin__)",
-      "playing": "Playing __source__ (__d__ s)",
-      "notPlaying": "The agent plays nothing (a ps play node is stopped with its own button)",
-      "paused": "Paused after a hit",
       "notLoaded": "The plugin is not loaded"
-    },
-    "tip": {
-      "deploy": "On a hit and the agent's frames take effect in the pane when deployed. There is one pane per Node-RED: with two ps pane nodes deployed, the one that started first is used.",
-      "now": "This is the pane as it is now (every 2 s). The buttons act at once."
-    },
-    "warn": {
-      "another": "Another ps pane node's settings are in use; this one's do not apply to the pane",
-      "badCollision": "__mode__ is not one of off, notify, stopRobot and stopAll; the pane's setting is left as it was"
     }
   }
 }

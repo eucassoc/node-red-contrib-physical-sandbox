@@ -100,9 +100,9 @@ test('ps in takes a payload object, JSON text or a Buffer as mqtt in gives it, i
   node.receive({ topic: 'ps/local/arm/event', payload: Buffer.from(JSON.stringify({ at: 7, name: 'grip' })), qos: 0, retain: false });
   await settle();
   assert.deepEqual(hub.pushed.map((p) => [p.message.topic, p.from, p.opts]), [
-    ['ps/local/arm/state', 'mqtt', { retained: false }],
-    ['ps/local/arm/state', 'mqtt', { retained: false }],
-    ['ps/local/arm/event', 'mqtt', { retained: false }],
+    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'in' }],
+    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'in' }],
+    ['ps/local/arm/event', 'mqtt', { retained: false, source: 'in' }],
   ]);
   assert.deepEqual(hub.pushed[0].message.payload, payload);
   assert.equal(hub.pushed[1].message.payload, JSON.stringify({ ...payload, at: 6 }), 'the hub reads the text itself');
@@ -143,7 +143,7 @@ test('ps in passes a retained message to the hub as retained', async () => {
   await helper.load(withHub(hub), inFlow());
   helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } }, retain: true });
   await settle();
-  assert.deepEqual(hub.pushed.map((p) => p.opts), [{ retained: true }]);
+  assert.deepEqual(hub.pushed.map((p) => p.opts), [{ retained: true, source: 'in' }]);
 });
 
 test('ps in drops what is not a message without throwing, and says so once with a yellow status', async () => {

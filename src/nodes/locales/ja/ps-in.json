@@ -5,7 +5,7 @@
       "site": "現地",
       "name": "名前",
       "account": "PS.com アカウント",
-      "pane": "ペインの設定"
+      "collision": "衝突時"
     },
     "placeholder": {
       "site": "すべて",
@@ -24,6 +24,15 @@
     "outputs": {
       "messages": "受け取ったメッセージ",
       "events": "衝突したとき・離れたとき"
+    },
+    "collision": {
+      "off": "調べない",
+      "notify": "知らせるだけ",
+      "stopRobot": "当たったロボットを止める",
+      "stopAll": "全体を止める"
+    },
+    "tip": {
+      "collision": "このノードが MQTT から流し込むロボットが当たったときにすること。「止める」は、ペインの中でそのロボットを当たった所で止め、2 つ目の出力の hit に stopped: true を付けます。2 台が違う設定なら、強い方を使います"
     }
   }
 }

@@ -5,7 +5,7 @@
       "site": "Site",
       "name": "Name",
       "account": "PS.com account",
-      "pane": "Pane settings"
+      "collision": "On a hit"
     },
     "placeholder": {
       "site": "Every site",
@@ -24,6 +24,15 @@
     "outputs": {
       "messages": "Messages as they came",
       "events": "Hits and clears"
+    },
+    "collision": {
+      "off": "Do not check",
+      "notify": "Only tell",
+      "stopRobot": "Stop the robot that hit",
+      "stopAll": "Stop everything"
+    },
+    "tip": {
+      "collision": "What to do when a robot this node brings in from MQTT hits another. A stop holds it in the pane where it hit and puts stopped: true on the hit of the second output. Two robots under different settings take the stronger"
     }
   }
 }

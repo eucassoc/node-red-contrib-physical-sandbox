@@ -34,15 +34,18 @@ test('the words of a hit are the fixed ones', () => {
   assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
   assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
   assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
-  // the setting and 「続ける」 are the ps pane node's (0.5.2), in the same words
-  const [jaPane, enPane] = (['ja', 'en-US'] as const).map((lang) => readCatalog('ps-pane', lang)['ps-pane']);
-  const pane = (pick: (c: any) => string) => [pick(jaPane), pick(enPane)];
-  assert.deepEqual(pane((c) => c.label.collision), ['衝突時', 'On a hit']);
-  assert.deepEqual(pane((c) => c.option.off), ['調べない', 'Do not check']);
-  assert.deepEqual(pane((c) => c.option.notify), ['知らせるだけ', 'Only tell']);
-  assert.deepEqual(pane((c) => c.option.stopRobot), ['当たったロボットを止める', 'Stop the robot that hit']);
-  assert.deepEqual(pane((c) => c.option.stopAll), ['全体を止める', 'Stop everything']);
-  assert.deepEqual(pane((c) => c.button.resume), ['続ける', 'Go on']);
+  // the setting is each ps play's and ps in's (0.5.3), and 「続ける」 the ps account's, in the same words
+  for (const node of ['ps-play', 'ps-in'] as const) {
+    const [jaNode, enNode] = (['ja', 'en-US'] as const).map((lang) => readCatalog(node, lang)[node]);
+    const both2 = (pick: (c: any) => string) => [pick(jaNode), pick(enNode)];
+    assert.deepEqual(both2((c) => c.label.collision), ['衝突時', 'On a hit'], node);
+    assert.deepEqual(both2((c) => c.collision.off), ['調べない', 'Do not check'], node);
+    assert.deepEqual(both2((c) => c.collision.notify), ['知らせるだけ', 'Only tell'], node);
+    assert.deepEqual(both2((c) => c.collision.stopRobot), ['当たったロボットを止める', 'Stop the robot that hit'], node);
+    assert.deepEqual(both2((c) => c.collision.stopAll), ['全体を止める', 'Stop everything'], node);
+  }
+  const [jaAccount, enAccount] = (['ja', 'en-US'] as const).map((lang) => readCatalog('ps-account', lang)['ps-account']);
+  assert.deepEqual([jaAccount.button.resume, enAccount.button.resume], ['続ける', 'Go on']);
 });
 
 test('every word is used by the pane: none is left behind by a part that moved to the nodes', () => {

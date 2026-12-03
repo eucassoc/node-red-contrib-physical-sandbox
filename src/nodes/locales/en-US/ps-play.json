@@ -11,7 +11,7 @@
       "pick": "Choose",
       "file": "From a file",
       "openInPane": "Open in the pane",
-      "pane": "Pane settings"
+      "collision": "On a hit"
     },
     "option": {
       "inline": "In this node",
@@ -53,6 +53,15 @@
     "notify": {
       "deployFirst": "Deploy first",
       "failed": "Could not start or stop it (the plugin is not loaded or the node is not deployed)"
+    },
+    "collision": {
+      "off": "Do not check",
+      "notify": "Only tell",
+      "stopRobot": "Stop the robot that hit",
+      "stopAll": "Stop everything"
+    },
+    "tip": {
+      "collision": "What to do when a robot this node plays hits another. Two robots under different settings take the stronger (Do not check < Only tell < Stop the robot that hit < Stop everything)"
     }
   }
 }

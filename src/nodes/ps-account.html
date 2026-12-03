@@ -16,6 +16,8 @@
       category: 'config',
       defaults: {
         name: { value: '' },
+        // The agent (ps-nodered-mcp) may have the pane's frames while this is deployed on (0.5.3)
+        agentFrames: { value: false },
       },
       label: function () { return this.name || this._('ps-account.label.default'); },
       oneditprepare: function () {
@@ -61,7 +63,31 @@
         logoutButton.on('click', function () {
           call('POST', 'login/logout', {}).then(function (answer) { show(answer.login); }, failed);
         });
-        this._psAccountStop = function () { stopped = true; };
+        // What the agent plays (the hub's own play), with 停止 and 続ける after a hit paused the plays
+        var playingLine = $('#ps-account-playing');
+        var stopButton = $('#ps-account-stop');
+        var pausedLine = $('#ps-account-paused');
+        var resumeButton = $('#ps-account-resume');
+        var SOURCES = { agent: 'ps-account.source.agent', record: 'ps-account.source.record', mqtt: 'ps-account.source.mqtt' };
+        function showPlay(answer) {
+          var status = (answer && answer.status) || {};
+          var playing = status.playing;
+          var source = playing ? (SOURCES[playing.source] ? node._(SOURCES[playing.source]) : playing.source) : '';
+          playingLine.text(playing ? node._('ps-account.status.playing', { source: source, d: Math.round(playing.duration * 10) / 10 }) : node._('ps-account.status.notPlaying'));
+          stopButton.toggle(Boolean(playing));
+          var paused = Boolean(status.collision && status.collision.paused);
+          pausedLine.text(paused ? node._('ps-account.status.paused') : '');
+          resumeButton.toggle(paused);
+        }
+        function lookPlay() {
+          if (stopped) return;
+          call('GET', 'pane/status').then(showPlay, function () { playingLine.text(node._('ps-account.status.notLoaded')); });
+        }
+        stopButton.on('click', function () { call('POST', 'stream/stop', {}).then(lookPlay, failed); });
+        resumeButton.on('click', function () { call('POST', 'stream/resume', {}).then(lookPlay, failed); });
+        lookPlay();
+        var timer = setInterval(lookPlay, 2000);
+        this._psAccountStop = function () { stopped = true; clearInterval(timer); };
         call('GET', 'login/status').then(show, failed);
       },
       oneditsave: function () { if (this._psAccountStop) this._psAccountStop(); },
@@ -83,9 +109,27 @@
   <div class="form-row">
     <p id="ps-account-code" style="margin-left:105px"></p>
   </div>
+  <hr>
+  <div class="form-row">
+    <label for="node-config-input-agentFrames"><i class="fa fa-video-camera"></i> <span data-i18n="ps-account.label.agent"></span></label>
+    <input type="checkbox" id="node-config-input-agentFrames" style="width:auto; margin:0 6px 0 0">
+    <span data-i18n="ps-account.label.agentFrames"></span>
+  </div>
+  <div class="form-row">
+    <label></label>
+    <span id="ps-account-playing"></span>
+    <button type="button" id="ps-account-stop" class="red-ui-button red-ui-button-small" data-i18n="ps-account.button.stop" style="display:none"></button>
+  </div>
+  <div class="form-row">
+    <label></label>
+    <span id="ps-account-paused"></span>
+    <button type="button" id="ps-account-resume" class="red-ui-button red-ui-button-small" data-i18n="ps-account.button.resume" style="display:none"></button>
+  </div>
+  <div class="form-tips" data-i18n="ps-account.tip.agent"></div>
+  <hr>
   <div class="form-row">
     <label for="node-config-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-account.label.name"></span></label>
     <input type="text" id="node-config-input-name" data-i18n="[placeholder]ps-account.placeholder.name">
   </div>
-  <div class="form-tips" data-i18n="ps-account.tip"></div>
+  <div class="form-tips" data-i18n="ps-account.tip.account"></div>
 </script>
