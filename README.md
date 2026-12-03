@@ -99,7 +99,8 @@ message moves the robots but is not recorded. The message goes on to the node's 
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
 least one of `joints` and `position` (metres, ROS axes); `{ "joints": { "shoulder": 0.5 } }` alone is enough, as
-`ps in` gives it the time it came. Give `at` yourself when the device sends its own time or a record is sent again, or for an item
+`ps in` gives it the time it came. Give `at` yourself when the device stamps the time it measured on its own clock:
+the state is then kept at that time even when messages arrive late or out of order, and an older one never takes the robot back to an earlier pose, or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
 
 The first output also sends what the hand does in the pane (a robot driven to a floor click, put somewhere or
