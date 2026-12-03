@@ -326,6 +326,9 @@ export function normalizeScene(raw: unknown, site: string): Scene {
   const bg = s.background;
   const floor = s.floor;
   const streamNames = nameTable(s.streamNames);
+  const fromRecord = Array.isArray(s.fromRecord)
+    ? (['background', 'floor'] as const).filter((k) => (s.fromRecord as unknown[]).includes(k))
+    : [];
   return {
     site: isTopicName(s.site) ? s.site : site,
     siteFrameId: typeof s.siteFrameId === 'string' && s.siteFrameId ? s.siteFrameId : null,
@@ -340,6 +343,7 @@ export function normalizeScene(raw: unknown, site: string): Scene {
     devices: Array.isArray(s.devices) ? s.devices.filter((d: unknown) => isObject(d) && isTopicName(d.id)) as Device[] : [],
     names: nameTable(s.names),
     ...(Object.keys(streamNames).length ? { streamNames } : {}),
+    ...(fromRecord.length ? { fromRecord } : {}),
   };
 }
 
@@ -1181,19 +1185,26 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     releaseStops();
     const { scene: from } = recordToMessages(record);
     const sameFloor = from.floor !== null && cornersKey(from.floor) === cornersKey(scene.floor);
+    // What the last record brought is not the pane's: a record without its own leaves it (0.5.3: the
+    // arm after Tokyo was shown on Tokyo's town)
+    const brought = new Set(scene.fromRecord ?? []);
+    const keptBackground = brought.has('background') ? null : scene.background;
+    const keptFloor = brought.has('floor') ? null : scene.floor;
+    const fromRecord = [...(from.background ? ['background' as const] : []), ...(from.floor ? ['floor' as const] : [])];
     const next: Scene = {
       site: from.site,
-      // A record with no floor stands on the floor the pane has; one with its own brings it, and a
-      // camera fitted to another floor no longer fits
-      siteFrameId: from.siteFrameId ?? (from.floor ? null : scene.siteFrameId),
+      // A record with no floor stands on the floor the person decided; one with its own brings it,
+      // and a camera fitted to another floor no longer fits
+      siteFrameId: from.siteFrameId ?? (from.floor || keptFloor !== scene.floor ? null : scene.siteFrameId),
       // A record that says where it is brings its public background (and the orbit camera); any
-      // other keeps the background the pane has
-      background: from.background ?? scene.background,
-      camera: from.background || (from.floor && !sameFloor) ? null : scene.camera,
-      floor: from.floor ?? scene.floor,
+      // other keeps the background the person chose
+      background: from.background ?? keptBackground,
+      camera: from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor ? null : scene.camera,
+      floor: from.floor ?? keptFloor,
       devices: from.devices,
       names: from.names,
       ...(from.streamNames ? { streamNames: from.streamNames } : {}),
+      ...(fromRecord.length ? { fromRecord } : {}),
     };
     opened = source;
     openedFloor = cornersKey(from.floor);
@@ -1333,6 +1344,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     setScene: (patch) => {
       const next: Json = { ...scene, ...patch };
       if ('streamNames' in patch && patch.streamNames === undefined) delete next.streamNames;
+      // A background or a floor set here is the person's (or the agent's), no longer the record's
+      if (!('fromRecord' in patch) && scene.fromRecord) {
+        next.fromRecord = scene.fromRecord.filter((k) => !(k in patch));
+      }
       return replaceScene(next);
     },
     setSite: (site) => {

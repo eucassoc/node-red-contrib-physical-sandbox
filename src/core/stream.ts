@@ -81,6 +81,12 @@ export interface Scene {
    * `recordToMessages` gives a device with a trace but no outside name. `names` wins over these.
    */
   streamNames?: Record<string, string>;
+  /**
+   * What of the background and the floor the record opened last brought (not the person's): a
+   * record opened after it without its own leaves them, instead of standing in the last record's
+   * place (0.5.3). Never written into a record.
+   */
+  fromRecord?: ('background' | 'floor')[];
 }
 
 /** PS.com record.js: at most thirty samples a second per device, and at most this many in all. */

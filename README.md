@@ -137,7 +137,9 @@ The record is either this node's own (JSON pasted in, or "From a file" to read a
 or a PS.com record (`handle/name` or `handle/name:version`, typed or chosen from the list of your own records,
 signed in, and PS.com's public ones). Its settings also hold the speed, looping, the PS.com account (below) and
 "Open in the pane" (on for a new node): before each play the record is opened in the pane, its site and robots,
-as the pane's own play used to; off, the states play on the pane's site as it is. The node's button in the editor
+as the pane's own play used to; a record with a place (a public background) or a floor brings
+them too, and one without leaves out the background and floor an earlier record brought, keeping the ones you
+chose (two `ps play` nodes played in turn each show their own record); off, the states play on the pane's site as it is. The node's button in the editor
 (once deployed) sends it `start`, or `stop` while it plays.
 Send it `start`, `stop` or `rewind` as the payload, or `{"command": "start", "speed": 2, "loop": true}`.
 Wire its output to `mqtt out` to publish; retain is `mqtt out`'s setting.
