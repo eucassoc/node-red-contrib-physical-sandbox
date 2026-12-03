@@ -1,0 +1,26 @@
+{
+  "ps-account": {
+    "label": {
+      "default": "PS.com account",
+      "status": "PS.com sign-in",
+      "name": "Name"
+    },
+    "placeholder": {
+      "name": "Name"
+    },
+    "button": {
+      "login": "Sign in to PS.com",
+      "logout": "Sign out"
+    },
+    "tip": "There is one PS.com sign-in for this Node-RED: every ps account node shows the same account. It is used to save records to PS.com from the pane and to play your own PS.com records in ps play.",
+    "status": {
+      "signedIn": "Signed in as __handle__",
+      "signedOut": "Not signed in",
+      "codeLead": "Sign in at ",
+      "codeTail": ", choose \"Connect a VR headset\" from the icon at the top right, enter the code __code__ and press \"Allow\"",
+      "expired": "The code expired. Sign in again",
+      "failed": "Could not start signing in",
+      "notLoaded": "The plugin is not loaded"
+    }
+  }
+}

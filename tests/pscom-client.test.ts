@@ -274,3 +274,26 @@ test('opening a public record signed out is not mine; an item that is not a reco
     assert.deepEqual([err instanceof Refused, err.code], [true, 'not-a-record']);
   } finally { await fake.stop(); }
 });
+
+test('signing out forgets the token: signed out at once, and no token goes with a request', async () => {
+  const { fake, client, tokenFile } = await setup();
+  try {
+    assert.equal(client.status().signedIn, true);
+    client.logout();
+    assert.deepEqual(client.status(), { signedIn: false, handle: null });
+    assert.equal(client.bearer(), undefined);
+    assert.throws(() => statSync(tokenFile));
+    client.logout(); // signed out already: nothing happens
+  } finally { await fake.stop(); }
+});
+
+test('the public records of PS.com are listed signed in or out, newest first, as {ref, title, version}', async () => {
+  const { fake, client } = await setup({ signedIn: false });
+  try {
+    fake.seed('physical-sandbox', 'so101-pickplace', '1', record(), { visibility: 'public', title: 'SO-101 pick and place' });
+    fake.seed('ada', 'secret', '1', record(), { visibility: 'private' });
+    fake.seed('ada', 'arm', '1', {}, { visibility: 'public', kind: 'machine' });
+    assert.deepEqual(await client.publicRecords(), [{ ref: 'physical-sandbox/so101-pickplace', title: 'SO-101 pick and place', version: '1' }]);
+    assert.ok(fake.calls.every((c) => c.auth === undefined), 'no token is sent for public records');
+  } finally { await fake.stop(); }
+});

@@ -505,7 +505,7 @@ test('ps play reads a record source through the plugin\'s client, once; a privat
     for (let i = 0; i < 50 && !secretSeen.some((s) => s.fill === 'red'); i += 1) await new Promise((done) => setTimeout(done, 10));
     const red = secretSeen.find((s) => s.fill === 'red');
     assert.match(red?.text ?? '', /記録が見つかりませんでした（ada\/secret:1）/);
-    assert.match(red.text, /PS\.com にログイン/);
+    assert.match(red.text, /PS\.com アカウントの設定でログイン/);
     assert.equal(errors.length, 1, 'the error goes to catch nodes too');
     assert.equal(out.length, 2);
   } finally { await fake.stop(); }
@@ -616,7 +616,7 @@ test('ps play words a PS.com refusal from the plugin\'s own copy of the error cl
   const cases: [Error, string][] = [
     [foreign('Refused', { code: 'not-found', status: 404 }), '記録が見つかりませんでした（ada/walk）'],
     [foreign('Offline'), 'PS.com に接続できませんでした'],
-    [foreign('SignIn'), 'PS.com にログインしてください'],
+    [foreign('SignIn'), 'PS.com にログインしてください（このノードの PS.com アカウントの設定）'],
   ];
   for (const [error, text] of cases) {
     const hub = stubHub({ client: { openRecord: async () => { throw error; }, status: () => ({ signedIn: true, handle: 'ada' }) } });
@@ -953,4 +953,51 @@ test('two plays at once: a ps play node\'s start does not un-check the robots th
     hub.close();
     await helper.unload();
   }
+});
+
+// 2026-12-03: the pane's 再生 is the ps play nodes': each is listed for the pane, which starts and stops it
+async function plainHub(clock: ReturnType<typeof fakeClock>) {
+  const userDir = mkdtempSync(join(tmpdir(), 'ps-nodes-'));
+  return createHub(fakeRed({ userDir }).RED, { userDir, settings: readSettings({}, { userDir, env: {} }), clock, fetchImpl: async () => { throw new Error('no network in this test'); } });
+}
+
+test('a ps play node is listed for the pane by its name, started and stopped from it, and goes when it is closed', async () => {
+  const clock = fakeClock(START);
+  const hub = await plainHub(clock);
+  await helper.load(withHub(hub), playFlow({ name: 'pick and place' }));
+  const out = collect('out');
+  assert.deepEqual(hub.plays(), [{ id: 'play', label: 'pick and place', playing: false }]);
+  assert.equal(hub.commandPlay('play', 'start'), true);
+  await settle();
+  assert.equal(hub.plays()[0].playing, true);
+  assert.ok(out.length > 0, 'it plays as a start command does');
+  hub.commandPlay('play', 'stop');
+  await settle();
+  assert.equal(hub.plays()[0].playing, false);
+  await helper.unload();
+  assert.deepEqual(hub.plays(), []);
+  hub.close();
+});
+
+test('a ps play node with "open in the pane" opens its record there before it plays: the record\'s site and robots', async () => {
+  const clock = fakeClock(START);
+  const hub = await plainHub(clock);
+  await helper.load(withHub(hub), playFlow({ openInPane: true }));
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  assert.equal(hub.scene().site, 'rec-site');
+  assert.deepEqual(hub.scene().devices.map((d) => d.id), ['arm', 'box']);
+  assert.ok(hub.openedRecord());
+  hub.close();
+});
+
+test('a ps play node without "open in the pane" leaves the pane as it is', async () => {
+  const clock = fakeClock(START);
+  const hub = await plainHub(clock);
+  await helper.load(withHub(hub), playFlow());
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  assert.equal(hub.scene().site, 'local');
+  assert.deepEqual(hub.scene().devices, []);
+  hub.close();
 });

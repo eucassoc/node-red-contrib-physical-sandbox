@@ -32,7 +32,8 @@
     },
     "nodes": {
       "ps-in": "dist/nodes/ps-in.js",
-      "ps-play": "dist/nodes/ps-play.js"
+      "ps-play": "dist/nodes/ps-play.js",
+      "ps-account": "dist/nodes/ps-account.js"
     }
   },
   "scripts": {

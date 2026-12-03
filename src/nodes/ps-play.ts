@@ -31,6 +31,10 @@ interface PsPlayDef extends NodeDef {
   ref?: string;
   loop?: boolean;
   speed?: number | string;
+  /** Open the record in the pane (its site and robots) before each play, as the pane's own play did. */
+  openInPane?: boolean;
+  /** The PS.com account (a `ps account` config node): the one sign-in of this Node-RED, shown in the settings. */
+  account?: string;
 }
 
 type Command = { command: 'start' | 'stop' | 'rewind'; speed?: unknown; loop?: unknown };
@@ -63,8 +67,11 @@ export default function psPlayNode(RED: NodeAPI): void {
     const source = config.source === 'record' ? 'record' : 'inline';
     const ref = typeof config.ref === 'string' ? config.ref.trim() : '';
 
-    /** The PS.com record, once read (a `record` source). */
+    /** The PS.com record, once read (a `record` source), and what PS.com said of it. */
     let fetched: Json | null = null;
+    let fetchedFrom: { ref: string; version: string; latest: string; own: boolean } | null = null;
+    /** Whether a play of this node is under way (for the pane's 再生 menu). */
+    let playing = false;
     /** The playback of the last start. */
     let player: Player | null = null;
     /** Every command makes the ones before it stale (a record still being read is then not played). */
@@ -87,6 +94,7 @@ export default function psPlayNode(RED: NodeAPI): void {
     async function fetchRecord(hub: Hub): Promise<Json> {
       try {
         const got = await hub.client.openRecord(ref);
+        fetchedFrom = { ref: ref.replace(/:[^:]*$/, ''), version: got.version, latest: got.latest, own: got.own };
         return got.record;
       } catch (e) {
         hub.refreshStatus?.(); // a token PS.com refused is forgotten
@@ -108,6 +116,10 @@ export default function psPlayNode(RED: NodeAPI): void {
     /** Play `record` from the beginning, by the hub's clock. */
     function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
       const clock = hub.clock ?? realClock;
+      // Opened in the pane first: its site and robots are the record's, as the pane's own play opened it
+      if (config.openInPane === true && typeof hub.open === 'function') {
+        hub.open(record, fetchedFrom && source === 'record' ? { ...fetchedFrom, record } : { file: config.name || (RED as any)._('ps-play.palette'), record });
+      }
       const { messages } = recordToMessages(record, { site: hub.scene().site });
       // Where each robot this play moves first is: the hub's checks take it there at each beginning
       const starts = firstPlaces(messages);
@@ -132,6 +144,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         // (an older hub has no playStarted or playEnded)
         onRound: () => hub.playStarted?.(starts),
         onEnd: () => {
+          playing = false;
           hub.playEnded?.();
           show('green', 'ring', count('ended', messages.length));
         },
@@ -141,6 +154,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         return;
       }
       lastShown = -Infinity;
+      playing = true;
       player.start();
     }
 
@@ -160,6 +174,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       generation += 1;
       const played = player !== null;
       player?.stop();
+      playing = false;
       if (command.command !== 'start') hub.playEnded?.();
       if (command.command === 'stop') {
         if (player?.count) show('grey', 'ring', count('stopped', player.sent()));
@@ -213,7 +228,15 @@ export default function psPlayNode(RED: NodeAPI): void {
       }
     });
 
+    // Listed for the pane's 再生 menu, which starts and stops it as a start or stop message does
+    const unlist = hubOf()?.registerPlay?.(node.id, {
+      label: () => config.name || (source === 'record' && ref ? ref : (RED as any)._('ps-play.palette')),
+      playing: () => playing,
+      command: (command) => { node.receive({ payload: command }); },
+    });
+
     node.on('close', () => {
+      unlist?.();
       generation += 1;
       // A deploy or a removal ends the play: the robots it stopped are free, its pause ends
       if (player) {

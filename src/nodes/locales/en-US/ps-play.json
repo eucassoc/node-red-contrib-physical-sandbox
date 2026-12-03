@@ -6,11 +6,18 @@
       "ref": "PS.com record",
       "speed": "Speed",
       "loop": "Loop",
-      "name": "Name"
+      "name": "Name",
+      "account": "PS.com account",
+      "pick": "Choose",
+      "file": "From a file",
+      "openInPane": "Open in the pane"
     },
     "option": {
       "inline": "In this node",
-      "record": "On PS.com"
+      "record": "On PS.com",
+      "pick": "Choose a PS.com record…",
+      "mine": "My records",
+      "public": "Public records"
     },
     "placeholder": {
       "ref": "handle/name[:version]",
@@ -25,9 +32,9 @@
       "badRef": "Give the record as handle/name or handle/name:version",
       "fetching": "Reading the record",
       "offline": "PS.com could not be reached",
-      "signIn": "Sign in to PS.com",
+      "signIn": "Sign in to PS.com (this node's PS.com account settings)",
       "notFound": "The record was not found (__ref__)",
-      "notFoundSignedOut": "The record was not found (__ref__). For a private record, sign in to PS.com in the Physical Sandbox pane first, then play it",
+      "notFoundSignedOut": "The record was not found (__ref__). For a private record, sign in in this node's PS.com account settings first, then play it",
       "notARecord": "__ref__ is not a record",
       "refused": "The record could not be fetched from PS.com",
       "empty": "The record has no motion to play",
@@ -36,6 +43,11 @@
       "stopped": "Stopped __n__/__m__",
       "rewound": "At the start __n__/__m__",
       "paused": "Paused (a hit)"
+    },
+    "hint": {
+      "signedOut": "To list your own records, sign in in the PS.com account settings",
+      "offline": "PS.com cannot be reached: the list could not be fetched",
+      "badFile": "The record file (JSON) could not be read"
     }
   }
 }

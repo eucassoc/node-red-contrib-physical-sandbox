@@ -367,6 +367,16 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     }
   }));
 
+  // PS.com's public records, for choosing one in a ps play node's settings
+  app.get(`${P}/records/public`, read, handle(async (req, res) => {
+    try {
+      res.json({ rows: await hub.client.publicRecords() });
+    } catch (e) {
+      if (e instanceof Offline) { res.json({ rows: [], offline: true }); return; }
+      throw e;
+    }
+  }));
+
   // ---- the stream ----
 
   app.post(`${P}/stream/play`, write, jsonBody, handle(async (req, res) => { res.json(await actions.play(req.body)); }));
@@ -444,6 +454,24 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     if (status !== 'pending') hub.refreshStatus();
     if (status === 'approved' && !before) void hub.sendUnsent().catch(() => undefined);
     res.json({ status, login: hub.client.status() });
+  }));
+
+  app.get(`${P}/login/status`, read, handle((req, res) => { res.json(hub.client.status()); }));
+
+  app.post(`${P}/login/logout`, write, jsonBody, handle((req, res) => {
+    hub.client.logout();
+    hub.refreshStatus();
+    res.json({ login: hub.client.status() });
+  }));
+
+  // ---- the ps play nodes, for the pane's 再生 menu ----
+
+  app.get(`${P}/plays`, read, handle((req, res) => { res.json({ plays: hub.plays() }); }));
+  app.post(`${P}/plays/command`, write, jsonBody, handle((req, res) => {
+    const { id, command } = req.body ?? {};
+    if (command !== 'start' && command !== 'stop') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
+    if (typeof id !== 'string' || !hub.commandPlay(id, command)) throw new Answer(404, WORDS.noPlay, 'no-play');
+    res.json({ plays: hub.plays() });
   }));
 
   app.post(`${P}/pane/agent-frames`, write, jsonBody, handle((req, res) => {

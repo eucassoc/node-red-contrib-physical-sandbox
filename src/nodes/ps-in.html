@@ -14,6 +14,7 @@
       defaults: {
         name: { value: '' },
         site: { value: '', validate: isSite },
+        account: { value: '', type: 'ps account', required: false },
       },
       inputs: 1,
       outputs: 2,
@@ -29,6 +30,10 @@
   <div class="form-row">
     <label for="node-input-site"><i class="fa fa-map-marker"></i> <span data-i18n="ps-in.label.site"></span></label>
     <input type="text" id="node-input-site" data-i18n="[placeholder]ps-in.placeholder.site">
+  </div>
+  <div class="form-row">
+    <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="ps-in.label.account"></span></label>
+    <input type="text" id="node-input-account">
   </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-in.label.name"></span></label>

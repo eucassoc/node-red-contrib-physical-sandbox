@@ -6,11 +6,18 @@
       "ref": "PS.com の記録",
       "speed": "速さ",
       "loop": "繰り返し",
-      "name": "名前"
+      "name": "名前",
+      "account": "PS.com アカウント",
+      "pick": "一覧から選ぶ",
+      "file": "ファイルから",
+      "openInPane": "ペインに開く"
     },
     "option": {
       "inline": "このノードの記録",
-      "record": "PS.com の記録"
+      "record": "PS.com の記録",
+      "pick": "PS.com の記録を選ぶ…",
+      "mine": "自分の記録",
+      "public": "公開されている記録"
     },
     "placeholder": {
       "ref": "handle/name[:バージョン]",
@@ -25,9 +32,9 @@
       "badRef": "記録の名前は handle/name か handle/name:バージョン で指定してください",
       "fetching": "記録を取得中",
       "offline": "PS.com に接続できませんでした",
-      "signIn": "PS.com にログインしてください",
+      "signIn": "PS.com にログインしてください（このノードの PS.com アカウントの設定）",
       "notFound": "記録が見つかりませんでした（__ref__）",
-      "notFoundSignedOut": "記録が見つかりませんでした（__ref__）。非公開の記録は、Physical Sandbox の画面で PS.com にログインしてから再生してください",
+      "notFoundSignedOut": "記録が見つかりませんでした（__ref__）。非公開の記録は、このノードの PS.com アカウントの設定でログインしてから再生してください",
       "notARecord": "__ref__ は記録ではありません",
       "refused": "PS.com から記録を取得できませんでした",
       "empty": "記録に再生できる動きがありません",
@@ -36,6 +43,11 @@
       "stopped": "停止 __n__/__m__",
       "rewound": "先頭 __n__/__m__",
       "paused": "一時停止（当たり）"
+    },
+    "hint": {
+      "signedOut": "自分の記録を一覧に出すには、PS.com アカウントの設定でログインしてください",
+      "offline": "PS.com に接続できないため、記録の一覧を取得できませんでした",
+      "badFile": "記録のファイル（JSON）を読み込めませんでした"
     }
   }
 }

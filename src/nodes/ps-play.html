@@ -25,6 +25,9 @@
         },
         loop: { value: false },
         speed: { value: 1, validate: function (v) { var n = Number(v); return isFinite(n) && n >= 0.1 && n <= 10; } },
+        // A node made before 0.5.1 has none: it plays without opening the record in the pane, as it did
+        openInPane: { value: true },
+        account: { value: '', type: 'ps account', required: false },
       },
       inputs: 1,
       outputs: 1,
@@ -41,6 +44,58 @@
         }
         $('#node-input-source').on('change', shown);
         shown();
+
+        // PS.com's records to choose from: one's own (signed in), then the public ones
+        var node = this;
+        var pick = $('#ps-play-pick');
+        var pickNote = $('#ps-play-pick-note');
+        function fill(mine, open) {
+          pick.empty().append($('<option value=""></option>').text(node._('ps-play.option.pick')));
+          [[mine, 'ps-play.option.mine'], [open, 'ps-play.option.public']].forEach(function (group) {
+            var rows = (group[0] && group[0].rows) || [];
+            if (!rows.length) return;
+            var g = $('<optgroup></optgroup>').attr('label', node._(group[1]));
+            rows.forEach(function (row) {
+              g.append($('<option></option>').val(row.ref).text((row.title || row.ref) + ' (' + row.ref + ':' + row.version + ')'));
+            });
+            pick.append(g);
+          });
+          var signedOut = mine && mine.signedIn === false;
+          var offline = (mine && mine.offline) || (open && open.offline);
+          pickNote.text(offline ? node._('ps-play.hint.offline') : signedOut ? node._('ps-play.hint.signedOut') : '');
+        }
+        $.when(
+          $.getJSON('physical-sandbox/records/mine').then(function (a) { return a; }, function () { return { offline: true }; }),
+          $.getJSON('physical-sandbox/records/public').then(function (a) { return a; }, function () { return { offline: true }; })
+        ).then(fill);
+        pick.on('change', function () {
+          var ref = pick.val();
+          if (!ref) return;
+          $('#node-input-ref').val(ref).trigger('change');
+          if (!node.name) $('#node-input-name').val(ref.split('/').pop());
+        });
+
+        // A record file of this computer: read here and put in as this node's record
+        var file = $('#ps-play-file');
+        file.on('change', function () {
+          var chosen = file[0].files && file[0].files[0];
+          file.val('');
+          if (!chosen) return;
+          var reader = new FileReader();
+          reader.onload = function () {
+            try {
+              var parsed = JSON.parse(String(reader.result));
+              if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a record');
+              $('#node-input-record').val(JSON.stringify(parsed, null, 1));
+              $('#node-input-source').val('inline').trigger('change');
+              if (!node.name) $('#node-input-name').val(chosen.name.replace(/\.json$/i, '').replace(/\.record$/i, ''));
+              $('#ps-play-file-note').text('');
+            } catch (e) {
+              $('#ps-play-file-note').text(node._('ps-play.hint.badFile'));
+            }
+          };
+          reader.readAsText(chosen);
+        });
       },
     });
   })();
@@ -55,8 +110,22 @@
     </select>
   </div>
   <div class="form-row ps-play-inline">
+    <label for="ps-play-file"><i class="fa fa-folder-open"></i> <span data-i18n="ps-play.label.file"></span></label>
+    <input type="file" id="ps-play-file" accept=".json,application/json" style="width:auto">
+    <span id="ps-play-file-note"></span>
+  </div>
+  <div class="form-row ps-play-inline">
     <label for="node-input-record"><i class="fa fa-file-code-o"></i> JSON</label>
     <textarea id="node-input-record" rows="8" style="width:70%;font-family:monospace;font-size:12px" placeholder="{ &quot;schemaVersion&quot;: 3, ... }"></textarea>
+  </div>
+  <div class="form-row ps-play-record">
+    <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="ps-play.label.account"></span></label>
+    <input type="text" id="node-input-account">
+  </div>
+  <div class="form-row ps-play-record">
+    <label for="ps-play-pick"><i class="fa fa-list"></i> <span data-i18n="ps-play.label.pick"></span></label>
+    <select id="ps-play-pick" style="width:70%"></select>
+    <div id="ps-play-pick-note" class="form-tips" style="margin:6px 0 0 105px"></div>
   </div>
   <div class="form-row ps-play-record">
     <label for="node-input-ref"><i class="fa fa-cloud"></i> <span data-i18n="ps-play.label.ref"></span></label>
@@ -69,6 +138,10 @@
   <div class="form-row">
     <label for="node-input-loop"><i class="fa fa-repeat"></i> <span data-i18n="ps-play.label.loop"></span></label>
     <input type="checkbox" id="node-input-loop" style="width:auto;vertical-align:top">
+  </div>
+  <div class="form-row">
+    <label for="node-input-openInPane"><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.openInPane"></span></label>
+    <input type="checkbox" id="node-input-openInPane" style="width:auto;vertical-align:top">
   </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-play.label.name"></span></label>

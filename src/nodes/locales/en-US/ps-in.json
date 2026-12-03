@@ -3,7 +3,8 @@
     "palette": "ps in",
     "label": {
       "site": "Site",
-      "name": "Name"
+      "name": "Name",
+      "account": "PS.com account"
     },
     "placeholder": {
       "site": "Every site",

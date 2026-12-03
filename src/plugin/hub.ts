@@ -263,6 +263,12 @@ export interface Hub {
   handMoved(deviceId: string): void;
   /** Hear every message from the hand (states and `arrived`), as `ps in` sends them on; returns the function that stops hearing. */
   onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
+  /** A `ps play` node of the deployed flows, for the pane's 再生 menu (start and stop it); returns the function that takes it away. */
+  registerPlay(id: string, play: PlayEntry): () => void;
+  /** The `ps play` nodes, in the order they were deployed. */
+  plays(): { id: string; label: string; playing: boolean }[];
+  /** Start or stop a `ps play` node; false when there is no such node. */
+  commandPlay(id: string, command: 'start' | 'stop'): boolean;
   close(): void;
 }
 
@@ -270,6 +276,9 @@ export interface Hub {
 export type Taken =
   | { ok: true; warning?: { reason: 'no-device' | 'overridden'; name: string } }
   | { ok: false; reason: 'invalid' | 'other-site' | 'older' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
+
+/** A `ps play` node as the pane's 再生 menu sees it. */
+export interface PlayEntry { label(): string; playing(): boolean; command(command: 'start' | 'stop'): void }
 
 export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
@@ -451,6 +460,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   // ---- robots sent by hand ----
 
+  /** The `ps play` nodes deployed (hub.registerPlay). */
+  const playsById = new Map<string, PlayEntry>();
   const handListeners = new Set<(message: { topic: string; payload: Json }) => void>();
   /** A `ps play` node is playing (between playStarted and playEnded): nothing is driven by hand. */
   let nodePlaying = false;
@@ -1336,6 +1347,17 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     goto,
     handMoved,
+    registerPlay(id, play) {
+      playsById.set(id, play);
+      return () => { if (playsById.get(id) === play) playsById.delete(id); };
+    },
+    plays: () => [...playsById].map(([id, p]) => ({ id, label: p.label(), playing: p.playing() })),
+    commandPlay(id, command) {
+      const play = playsById.get(id);
+      if (!play) return false;
+      play.command(command);
+      return true;
+    },
     onHand(listener) {
       handListeners.add(listener);
       return () => { handListeners.delete(listener); };

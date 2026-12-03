@@ -197,6 +197,11 @@ export class PsComClient {
     return 'pending';
   }
 
+  /** Sign out: the kept token is forgotten (nothing is asked of PS.com). */
+  logout(): void {
+    this.forget();
+  }
+
   /** `{signedIn, handle}` from the token file alone (no request). */
   status(): LoginStatus {
     const kept = this.kept();
@@ -319,13 +324,16 @@ export class PsComClient {
     const token = this.kept()?.token;
     if (typeof token !== 'string') throw new SignIn();
     const body = await this.call('GET', '/api/catalog/search?owner=me&kind=record&limit=500', { token });
-    const items = Array.isArray(body?.items) ? body.items : [];
-    return items
-      .filter((i: Json) => isObject(i) && typeof i.handle === 'string' && typeof i.name === 'string' && i.latest_version != null)
-      .map((i: Json) => {
-        const title = isObject(i.display) ? i.display.ja || i.display.en : null;
-        return { ref: `${i.handle}/${i.name}`, title: typeof title === 'string' && title ? title : null, version: String(i.latest_version) };
-      });
+    return recordRows(body);
+  }
+
+  /**
+   * PS.com's public records, newest first as its search gives them (`kind=record`, at most 500),
+   * asked without a token: `{ref: 'handle/name', title, version}`.
+   */
+  async publicRecords(): Promise<{ ref: string; title: string | null; version: string }[]> {
+    const body = await this.call('GET', '/api/catalog/search?kind=record&limit=500');
+    return recordRows(body);
   }
 
   // ---- HTTP ----
@@ -368,6 +376,17 @@ export class PsComClient {
 }
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The rows of a catalog search answer: `{ref, title, version}` of each item that has a version. */
+function recordRows(body: any): { ref: string; title: string | null; version: string }[] {
+  const items = Array.isArray(body?.items) ? body.items : [];
+  return items
+    .filter((i: Json) => isObject(i) && typeof i.handle === 'string' && typeof i.name === 'string' && i.latest_version != null)
+    .map((i: Json) => {
+      const title = isObject(i.display) ? i.display.ja || i.display.en : null;
+      return { ref: `${i.handle}/${i.name}`, title: typeof title === 'string' && title ? title : null, version: String(i.latest_version) };
+    });
+}
 
 /** Whether `ref` is a record `openRecord` can read: `handle/name[:version]` with a catalog name. */
 export function isRecordRef(ref: unknown): boolean {

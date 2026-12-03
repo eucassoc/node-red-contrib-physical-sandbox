@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from './built-package.js';
 
-export function readCatalog(node: 'ps-in' | 'ps-play', lang: 'en-US' | 'ja'): Record<string, any> {
+export function readCatalog(node: 'ps-in' | 'ps-play' | 'ps-account', lang: 'en-US' | 'ja'): Record<string, any> {
   return JSON.parse(readFileSync(join(repoRoot, 'src', 'nodes', 'locales', lang, `${node}.json`), 'utf8'));
 }
 

@@ -96,6 +96,11 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
       ['POST', '/physical-sandbox/scene/goto', 'flows.write'],
+      ['POST', '/physical-sandbox/login/logout', 'flows.write'],
+      ['GET', '/physical-sandbox/login/status', 'flows.read'],
+      ['GET', '/physical-sandbox/records/public', 'flows.read'],
+      ['GET', '/physical-sandbox/plays', 'flows.read'],
+      ['POST', '/physical-sandbox/plays/command', 'flows.write'],
       ['POST', '/physical-sandbox/scene/collision', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
@@ -1271,5 +1276,47 @@ test('POST scene/collision sets the mode, and refuses a bad one with 400', async
       assert.deepEqual(bad.json.message, PLAIN.badCollisionMode);
     }
     assert.equal(s.hub.collisionMode(), 'stopAll', 'a bad one changes nothing');
+  } finally { await s.close(); }
+});
+
+test('the sign-in for the nodes\' settings: its status, and signing out forgets the token', async () => {
+  const s = await setup();
+  try {
+    const tokenFile = join(s.userDir, 'physical-sandbox', 'ps-com-token.json');
+    mkdirSync(join(s.userDir, 'physical-sandbox'), { recursive: true });
+    writeFileSync(tokenFile, JSON.stringify({ base: s.hub.settings.catalogBase, token: 'fake', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), handle: 'ada' }));
+    let r = await s.call('GET', '/physical-sandbox/login/status');
+    assert.deepEqual(r.json, { signedIn: true, handle: 'ada' });
+    r = await s.call('POST', '/physical-sandbox/login/logout', {});
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.login, { signedIn: false, handle: null });
+    assert.equal(existsSync(tokenFile), false);
+    assert.deepEqual(s.hub.status().login, { signedIn: false, handle: null });
+  } finally { await s.close(); }
+});
+
+test('PS.com\'s public records for the ps play settings: out of reach says offline', async () => {
+  const s = await setup();
+  try {
+    const r = await s.call('GET', '/physical-sandbox/records/public');
+    assert.deepEqual(r.json, { rows: [], offline: true });
+  } finally { await s.close(); }
+});
+
+test('the ps play nodes are listed for the pane and started or stopped from it', async () => {
+  const s = await setup();
+  try {
+    const commands: string[] = [];
+    const off = s.hub.registerPlay('p1', { label: () => 'pickplace', playing: () => commands.at(-1) === 'start', command: (c) => { commands.push(c); } });
+    let r = await s.call('GET', '/physical-sandbox/plays');
+    assert.deepEqual(r.json, { plays: [{ id: 'p1', label: 'pickplace', playing: false }] });
+    r = await s.call('POST', '/physical-sandbox/plays/command', { id: 'p1', command: 'start' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(commands, ['start']);
+    assert.deepEqual((await s.call('GET', '/physical-sandbox/plays')).json.plays[0].playing, true);
+    assert.equal((await s.call('POST', '/physical-sandbox/plays/command', { id: 'p1', command: 'dance' })).status, 400);
+    assert.equal((await s.call('POST', '/physical-sandbox/plays/command', { id: 'nobody', command: 'stop' })).status, 404);
+    off();
+    assert.deepEqual((await s.call('GET', '/physical-sandbox/plays')).json, { plays: [] });
   } finally { await s.close(); }
 });

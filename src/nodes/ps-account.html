@@ -1,0 +1,91 @@
+<script type="text/javascript">
+  (function () {
+    // The sign-in lives on the plugin's routes (src/plugin/routes.ts): relative addresses, so the
+    // editor's own ajax setup adds the admin root and its token. One sign-in per Node-RED.
+    var BASE = 'physical-sandbox/';
+    function call(method, path, body) {
+      return $.ajax({
+        url: BASE + path,
+        method: method,
+        contentType: 'application/json',
+        data: body === undefined ? undefined : JSON.stringify(body),
+        dataType: 'json',
+      });
+    }
+    RED.nodes.registerType('ps account', {
+      category: 'config',
+      defaults: {
+        name: { value: '' },
+      },
+      label: function () { return this.name || this._('ps-account.label.default'); },
+      oneditprepare: function () {
+        var node = this;
+        var stopped = false;
+        var statusLine = $('#ps-account-status');
+        var codeLine = $('#ps-account-code');
+        var loginButton = $('#ps-account-login');
+        var logoutButton = $('#ps-account-logout');
+        function show(login) {
+          var signedIn = Boolean(login && login.signedIn);
+          statusLine.text(signedIn ? node._('ps-account.status.signedIn', { handle: login.handle || '' }) : node._('ps-account.status.signedOut'));
+          statusLine.attr('data-signed-in', signedIn ? '1' : '0');
+          loginButton.toggle(!signedIn);
+          logoutButton.toggle(signedIn);
+          if (signedIn) codeLine.empty();
+        }
+        function failed() { statusLine.text(node._('ps-account.status.notLoaded')); }
+        function poll() {
+          if (stopped) return;
+          setTimeout(function () {
+            if (stopped) return;
+            call('GET', 'login/poll').then(function (answer) {
+              if (answer.status === 'approved') { show(answer.login); return; }
+              if (answer.status === 'expired') { codeLine.text(node._('ps-account.status.expired')); return; }
+              poll();
+            }, failed);
+          }, 3000);
+        }
+        loginButton.on('click', function () {
+          call('POST', 'login/start', {}).then(function (started) {
+            codeLine.empty().append(
+              document.createTextNode(node._('ps-account.status.codeLead')),
+              $('<a target="_blank" rel="noopener noreferrer"></a>').attr('href', started.url).text(started.url),
+              document.createTextNode(node._('ps-account.status.codeTail', { code: started.userCode }))
+            );
+            codeLine.attr('data-code', started.userCode);
+            poll();
+          }, function (xhr) {
+            codeLine.text((xhr && xhr.responseJSON && xhr.responseJSON.error) || node._('ps-account.status.failed'));
+          });
+        });
+        logoutButton.on('click', function () {
+          call('POST', 'login/logout', {}).then(function (answer) { show(answer.login); }, failed);
+        });
+        this._psAccountStop = function () { stopped = true; };
+        call('GET', 'login/status').then(show, failed);
+      },
+      oneditsave: function () { if (this._psAccountStop) this._psAccountStop(); },
+      oneditcancel: function () { if (this._psAccountStop) this._psAccountStop(); },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="ps account">
+  <div class="form-row">
+    <label><i class="fa fa-user"></i> <span data-i18n="ps-account.label.status"></span></label>
+    <span id="ps-account-status"></span>
+  </div>
+  <div class="form-row">
+    <label></label>
+    <button type="button" id="ps-account-login" class="red-ui-button" data-i18n="ps-account.button.login" style="display:none"></button>
+    <button type="button" id="ps-account-logout" class="red-ui-button" data-i18n="ps-account.button.logout" style="display:none"></button>
+  </div>
+  <div class="form-row">
+    <p id="ps-account-code" style="margin-left:105px"></p>
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-account.label.name"></span></label>
+    <input type="text" id="node-config-input-name" data-i18n="[placeholder]ps-account.placeholder.name">
+  </div>
+  <div class="form-tips" data-i18n="ps-account.tip"></div>
+</script>

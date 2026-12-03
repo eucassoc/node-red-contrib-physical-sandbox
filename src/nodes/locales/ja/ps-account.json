@@ -1,0 +1,26 @@
+{
+  "ps-account": {
+    "label": {
+      "default": "PS.com アカウント",
+      "status": "PS.com のログイン",
+      "name": "名前"
+    },
+    "placeholder": {
+      "name": "名前"
+    },
+    "button": {
+      "login": "PS.com にログイン",
+      "logout": "ログアウト"
+    },
+    "tip": "PS.com のログインは、この Node-RED に 1 つです。どの ps account ノードも同じアカウントを表示します。ペインから記録を PS.com に保存するときと、ps play で自分の PS.com の記録を再生するときに使います。",
+    "status": {
+      "signedIn": "__handle__ でログインしています",
+      "signedOut": "ログインしていません",
+      "codeLead": "PS.com のページ（",
+      "codeTail": "）にログインし、右上のアイコンの「VR ゴーグルをつなぐ」を選び、コード __code__ を入力して「許可する」を押してください",
+      "expired": "コードの期限が切れました。もう一度ログインしてください",
+      "failed": "ログインを始められませんでした",
+      "notLoaded": "プラグインが読み込まれていません"
+    }
+  }
+}
