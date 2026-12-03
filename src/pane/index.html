@@ -97,11 +97,10 @@
     .ps-error, .ps-list li.ps-error { color: var(--ps-error); }
     [hidden] { display: none !important; }
     #ps-side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-    /* From 300px wide: the picture on the left, the controls on the right (340px, or 45% of a narrow pane) */
-    @media (min-width: 300px) {
+    @media (min-width: 820px) {
       body { flex-direction: row; }
-      #ps-stage { flex: 1; min-width: 0; height: auto; border-bottom: 0; border-right: 1px solid var(--ps-line); }
-      #ps-side { width: min(340px, 45%); flex: none; display: flex; flex-direction: column; }
+      #ps-stage { flex: 1; height: auto; border-bottom: 0; border-right: 1px solid var(--ps-line); }
+      #ps-side { width: 340px; flex: none; display: flex; flex-direction: column; }
     }
   </style>
 </head>
