@@ -200,7 +200,7 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
   (`japanese-addresses-v2.geoloniamaps.com`, CC BY 4.0, made from the Digital Agency's Address Base Registry; land lot
   places also come from the registry office maps of the Ministry of Justice). Geolonia sees the prefecture, the
   municipality and which town (the files and byte ranges asked for), never the numbers. Geolonia offers this data
-  free for now and may stop or change it. When it finds no block, house or land lot, the address as typed also goes
+  free for now and may stop or change it; hosting the data ourselves is planned for later. When it finds no block, house or land lot, the address as typed also goes
   to GSI's address search.
 - A background by address or latitude and longitude is fetched by this browser straight from GSI and PLATEAU (never
   through Node-RED or PS.com): they see which place is looked at. GSI says its
