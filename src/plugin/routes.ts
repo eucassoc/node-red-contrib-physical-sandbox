@@ -22,7 +22,7 @@ import { parseAnchor, parseLatLon } from '../pscom/geo-frame.js';
 import {
   contentTypeOf, fetchCatalogBundleFile, listMachines, resolveBundle, resolveListed, serveBundleFile,
 } from '../core/machines.js';
-import { Offline, SignIn } from '../core/pscom-client.js';
+import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
 import { Busy, type Hub } from './hub.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
@@ -347,27 +347,48 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' } });
   }));
 
-  // ---- the person's records on PS.com ----
+  // ---- choosing a record in ps play's settings by searching PS.com (0.5.4) ----
 
-  app.get(`${P}/records/mine`, read, handle(async (req, res) => {
-    if (!hub.client.status().signedIn) { res.json({ rows: [], signedIn: false }); return; }
+  // PS.com's records for the words typed (its search: newest first), `limit` at a time (20; more with もっと見る).
+  // What is typed goes to PS.com as the search's q only. `mine=1`: one's own (signed in).
+  app.get(`${P}/records/search`, read, handle(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
+    const mine = req.query.mine === '1';
+    const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ''), 10) || 20, 1), 200);
+    const catalogUrl = `${hub.settings.catalogBase}/catalog/records${q.trim() ? `?${new URLSearchParams({ q: q.trim() })}` : ''}`;
+    const signedIn = hub.client.status().signedIn;
+    if (mine && !signedIn) { res.json({ rows: [], signedIn: false, more: false, catalogUrl }); return; }
     try {
-      res.json({ rows: await hub.client.myRecords(), signedIn: true });
+      const rows = await hub.client.searchRecords({ q, mine, limit });
+      res.json({ rows, signedIn, more: rows.length >= limit, catalogUrl });
     } catch (e) {
-      if (e instanceof Offline) { res.json({ rows: [], offline: true }); return; }
-      if (e instanceof SignIn) { hub.refreshStatus(); res.json({ rows: [], signedIn: false }); return; } // the token was refused
+      if (e instanceof Offline) { res.json({ rows: [], offline: true, more: false, catalogUrl }); return; }
+      if (e instanceof SignIn) { hub.refreshStatus(); res.json({ rows: [], signedIn: false, more: false, catalogUrl }); return; } // the token was refused
       throw e;
     }
   }));
 
-  // PS.com's public records, for choosing one in a ps play node's settings
-  app.get(`${P}/records/public`, read, handle(async (req, res) => {
+  // The records chosen lately in this Node-RED's ps play settings (newest first, ten at most), kept on this computer
+  const recentFile = join(hub.dirs.root, 'recent-records.json');
+  const RECENT_MAX = 10;
+  const readRecent = (): { ref: string; title: string | null }[] => {
     try {
-      res.json({ rows: await hub.client.publicRecords() });
-    } catch (e) {
-      if (e instanceof Offline) { res.json({ rows: [], offline: true }); return; }
-      throw e;
+      const rows = JSON.parse(readFileSync(recentFile, 'utf8'));
+      return Array.isArray(rows) ? rows.filter((r) => r && typeof r.ref === 'string').slice(0, RECENT_MAX) : [];
+    } catch { return []; }
+  };
+  app.get(`${P}/records/recent`, read, handle((req, res) => { res.json({ rows: readRecent() }); }));
+  app.post(`${P}/records/recent`, write, jsonBody, handle((req, res) => {
+    const { ref, title } = req.body ?? {};
+    if (typeof ref !== 'string' || !isRecordRef(ref) || (title !== undefined && title !== null && typeof title !== 'string')) {
+      throw new Answer(400, WORDS.badRecent, 'bad-ref');
     }
+    const rows = [{ ref, title: typeof title === 'string' && title ? title.slice(0, 200) : null }, ...readRecent().filter((r) => r.ref !== ref)].slice(0, RECENT_MAX);
+    mkdirSync(hub.dirs.root, { recursive: true });
+    const tmp = `${recentFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(rows) + '\n');
+    renameSync(tmp, recentFile);
+    res.json({ rows });
   }));
 
   // ---- the stream ----

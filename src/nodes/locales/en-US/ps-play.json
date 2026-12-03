@@ -8,17 +8,14 @@
       "loop": "Loop",
       "name": "Name",
       "account": "PS.com account",
-      "pick": "Choose",
       "file": "From a file",
       "openInPane": "Open in the pane",
-      "collision": "On a hit"
+      "collision": "On a hit",
+      "search": "Find a record"
     },
     "option": {
       "inline": "In this node",
-      "record": "On PS.com",
-      "pick": "Choose a PS.com record…",
-      "mine": "My records",
-      "public": "Public records"
+      "record": "On PS.com"
     },
     "placeholder": {
       "ref": "handle/name[:version]",
@@ -46,8 +43,6 @@
       "paused": "Paused (a hit)"
     },
     "hint": {
-      "signedOut": "To list your own records, sign in in the PS.com account settings",
-      "offline": "PS.com cannot be reached: the list could not be fetched",
       "badFile": "The record file (JSON) could not be read"
     },
     "notify": {
@@ -61,7 +56,25 @@
       "stopAll": "Stop everything"
     },
     "tip": {
-      "collision": "What to do when a robot this node plays hits another. Two robots under different settings take the stronger (Do not check < Only tell < Stop the robot that hit < Stop everything)"
+      "collision": "What to do when a robot this node plays hits another. Two robots under different settings take the stronger (Do not check < Only tell < Stop the robot that hit < Stop everything)",
+      "search": "What you type is sent to PS.com only, to search the records. If it is not found, look for it on the catalog page and paste its handle/name below."
+    },
+    "search": {
+      "placeholder": "Search by name, maker or tag",
+      "loading": "Loading",
+      "count": "__n__ items",
+      "empty": "No record matches. Try other words.",
+      "offline": "PS.com cannot be reached. Try again in a moment.",
+      "mine": "Your records",
+      "recent": "Chosen lately",
+      "signedOut": "Sign in with the PS.com account settings to list your own records",
+      "none": "You have no records",
+      "more": "Show more",
+      "catalog": "Search the PS.com catalog"
+    },
+    "card": {
+      "version": "Latest __v__",
+      "updated": "Updated __d__"
     }
   }
 }

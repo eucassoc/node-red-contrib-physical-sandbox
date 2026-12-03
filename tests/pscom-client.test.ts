@@ -287,13 +287,38 @@ test('signing out forgets the token: signed out at once, and no token goes with 
   } finally { await fake.stop(); }
 });
 
-test('the public records of PS.com are listed signed in or out, newest first, as {ref, title, version}', async () => {
+// 0.5.4: the records are searched, not all listed (the owner: a list of every public record breaks once there are many)
+test('searchRecords asks PS.com\'s search for records: the words, the limit, owner=me for one\'s own; signed in it sends the token', async () => {
+  const { fake, client } = await setup({ signedIn: true });
+  try {
+    fake.seed('physical-sandbox', 'tokyo-station-crossing', '2', record(), { visibility: 'public', title: '東京駅', tags: ['tokyo'], updatedAt: '2026-11-30T12:01:22.931Z' });
+    fake.seed('physical-sandbox', 'so101-pickplace', '1', record(), { visibility: 'public', title: 'SO-101 pick and place', updatedAt: '2026-11-20T00:00:00.000Z' });
+    fake.seed(fake.handle, 'my-walk', '3', record(), { visibility: 'private', title: '歩く', updatedAt: '2026-12-01T00:00:00.000Z' });
+    fake.seed('ada', 'arm', '1', {}, { visibility: 'public', kind: 'machine', title: 'tokyo arm' });
+    const found = await client.searchRecords({ q: 'tokyo', limit: 20 });
+    assert.deepEqual(found, [{
+      ref: 'physical-sandbox/tokyo-station-crossing', handle: 'physical-sandbox', name: 'tokyo-station-crossing',
+      display: { ja: '東京駅', en: null }, tags: ['tokyo'], version: '2', updated: '2026-11-30', own: false,
+    }]);
+    const call = fake.calls.at(-1)!;
+    const url = new URL(call.path, 'http://x');
+    assert.equal(url.pathname, '/api/catalog/search');
+    assert.deepEqual([url.searchParams.get('kind'), url.searchParams.get('q'), url.searchParams.get('limit'), url.searchParams.get('owner')], ['record', 'tokyo', '20', null]);
+    assert.ok(call.auth, 'signed in: one\'s own private records are searched too');
+    // no words: everything visible, newest first; one's own private one included
+    assert.deepEqual((await client.searchRecords({ limit: 2 })).map((r) => [r.ref, r.own]), [[`${fake.handle}/my-walk`, true], ['physical-sandbox/tokyo-station-crossing', false]]);
+    // one's own only
+    assert.deepEqual((await client.searchRecords({ mine: true })).map((r) => r.ref), [`${fake.handle}/my-walk`]);
+    assert.equal(new URL(fake.calls.at(-1)!.path, 'http://x').searchParams.get('owner'), 'me');
+  } finally { await fake.stop(); }
+});
+
+test('searchRecords signed out asks without a token (public only), and one\'s own asks for a sign-in', async () => {
   const { fake, client } = await setup({ signedIn: false });
   try {
-    fake.seed('physical-sandbox', 'so101-pickplace', '1', record(), { visibility: 'public', title: 'SO-101 pick and place' });
-    fake.seed('ada', 'secret', '1', record(), { visibility: 'private' });
-    fake.seed('ada', 'arm', '1', {}, { visibility: 'public', kind: 'machine' });
-    assert.deepEqual(await client.publicRecords(), [{ ref: 'physical-sandbox/so101-pickplace', title: 'SO-101 pick and place', version: '1' }]);
-    assert.ok(fake.calls.every((c) => c.auth === undefined), 'no token is sent for public records');
+    fake.seed('physical-sandbox', 'so101-pickplace', '1', record(), { visibility: 'public', title: 'SO-101' });
+    assert.deepEqual((await client.searchRecords({ q: 'so101' })).map((r) => r.ref), ['physical-sandbox/so101-pickplace']);
+    assert.equal(fake.calls.at(-1)!.auth, undefined);
+    await assert.rejects(client.searchRecords({ mine: true }), (e: Error) => e.name === 'SignIn');
   } finally { await fake.stop(); }
 });

@@ -38,6 +38,7 @@ export const PLAIN = {
   badPlace: { ja: 'ロボットと置く位置（x, y）を指定してください', en: 'Give a robot and where to place it (x, y)' },
   idTaken: { ja: 'その名前はもう使われています。別の名前を指定してください', en: 'That name is already in use. Give another name' },
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
+  badRecent: { ja: '記録は handle/name で指定してください', en: 'Give the record as handle/name' },
   badPlayCommand: { ja: '操作は start・stop・toggle のどれかを指定してください', en: 'Give start, stop or toggle' },
   noPlay: { ja: 'その ps play ノードはありません。フローをデプロイしてください', en: 'There is no such ps play node. Deploy the flow' },
   badGoto: { ja: 'ロボットと行き先（x, y）を指定してください', en: 'Give a robot and where it goes (x, y)' },

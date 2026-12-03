@@ -83,7 +83,9 @@ test('reads ask for flows.read and everything that changes something for flows.w
   const s = await setup();
   try {
     const routes: [string, string, string][] = [
-      ['GET', '/physical-sandbox/records/mine', 'flows.read'],
+      ['GET', '/physical-sandbox/records/search', 'flows.read'],
+      ['GET', '/physical-sandbox/records/recent', 'flows.read'],
+      ['POST', '/physical-sandbox/records/recent', 'flows.write'],
       ['GET', '/physical-sandbox/scene', 'flows.read'],
       ['GET', '/physical-sandbox/scene/background', 'flows.read'],
       ['GET', '/physical-sandbox/machines', 'flows.read'],
@@ -98,7 +100,6 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/goto', 'flows.write'],
       ['POST', '/physical-sandbox/login/logout', 'flows.write'],
       ['GET', '/physical-sandbox/login/status', 'flows.read'],
-      ['GET', '/physical-sandbox/records/public', 'flows.read'],
       ['GET', '/physical-sandbox/plays', 'flows.read'],
       ['POST', '/physical-sandbox/plays/command', 'flows.write'],
       ['GET', '/physical-sandbox/pane/status', 'flows.read'],
@@ -951,37 +952,6 @@ test('sending kept copies waits for a save under way, and a save waits for nothi
   } finally { await s.close(); await fake.stop(); }
 });
 
-test('records/mine lists the signed-in person\'s records from PS.com; signed out or offline it says so with no rows', async () => {
-  const fake = await new FakePsCom().start();
-  fake.seed('ada', 'walk', '1', walkRecord, { title: '歩く' });
-  fake.seed('ada', 'walk', '2', walkRecord, { title: '歩く' });
-  fake.seed('ada', 'turn', '1', walkRecord);
-  fake.seed('ada', 'arm', '1', {}, { kind: 'machine' });
-  fake.seed('bob', 'other', '1', walkRecord, { visibility: 'public' });
-  const s = await setup({ catalogBase: fake.base });
-  try {
-    let r = await s.call('GET', '/physical-sandbox/records/mine');
-    assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { rows: [], signedIn: false });
-    assert.equal(fake.calls.some((c) => c.path.startsWith('/api/catalog/search')), false, 'nothing asked while signed out');
-
-    await s.hub.client.loginStart();
-    await s.hub.client.loginPoll();
-    r = await s.call('GET', '/physical-sandbox/records/mine');
-    assert.deepEqual(r.json, { signedIn: true, rows: [
-      { ref: 'ada/turn', title: null, version: '1' },
-      { ref: 'ada/walk', title: '歩く', version: '2' },
-    ] });
-    const asked = fake.calls.find((c) => c.path.startsWith('/api/catalog/search'))!;
-    assert.deepEqual(Object.fromEntries(new URL(asked.path, 'http://x').searchParams), { owner: 'me', kind: 'record', limit: '500' });
-    assert.equal(asked.auth, `Bearer ${fake.token}`);
-
-    await fake.stop();
-    r = await s.call('GET', '/physical-sandbox/records/mine');
-    assert.deepEqual(r.json, { rows: [], offline: true });
-  } finally { await s.close(); await fake.stop(); }
-});
-
 /** A record psbx could write: 50 samples a second, starting late, full precision, a field of its own; yaw-only and same-t samples. */
 const fastRecord = {
   schemaVersion: 3, frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [],
@@ -1293,14 +1263,6 @@ test('the sign-in for the nodes\' settings: its status, and signing out forgets 
   } finally { await s.close(); }
 });
 
-test('PS.com\'s public records for the ps play settings: out of reach says offline', async () => {
-  const s = await setup();
-  try {
-    const r = await s.call('GET', '/physical-sandbox/records/public');
-    assert.deepEqual(r.json, { rows: [], offline: true });
-  } finally { await s.close(); }
-});
-
 test('the ps play nodes are listed for the pane and started or stopped from it', async () => {
   const s = await setup();
   try {
@@ -1321,5 +1283,62 @@ test('the ps play nodes are listed for the pane and started or stopped from it',
     assert.equal((await s.call('POST', '/physical-sandbox/plays/command', { id: 'nobody', command: 'stop' })).status, 404);
     off();
     assert.deepEqual((await s.call('GET', '/physical-sandbox/plays')).json, { plays: [] });
+  } finally { await s.close(); }
+});
+
+// 0.5.4: choosing a record in ps play's settings by searching PS.com (a list of every public record breaks once there are many)
+test('GET records/search: PS.com\'s records for the words, 20 at a time, with whether there may be more and the catalog\'s address', async () => {
+  const fake = await new FakePsCom().start();
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    for (let i = 0; i < 25; i += 1) fake.seed('physical-sandbox', `walk-${i}`, '1', {}, { visibility: 'public', title: `Walk ${i}`, updatedAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00.000Z` });
+    fake.seed('physical-sandbox', 'tokyo-station-crossing', '2', {}, { visibility: 'public', title: '東京駅', tags: ['tokyo'], updatedAt: '2026-11-30T00:00:00.000Z' });
+    let r = await s.call('GET', '/physical-sandbox/records/search?q=walk');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.rows.length, 20);
+    assert.equal(r.json.rows[0].ref, 'physical-sandbox/walk-24', 'newest first, as PS.com');
+    assert.equal(r.json.more, true);
+    assert.equal(r.json.catalogUrl, `${fake.base}/catalog/records?q=walk`);
+    r = await s.call('GET', '/physical-sandbox/records/search?q=walk&limit=40');
+    assert.equal(r.json.rows.length, 25);
+    assert.equal(r.json.more, false);
+    r = await s.call('GET', '/physical-sandbox/records/search?q=tokyo');
+    assert.deepEqual(r.json.rows.map((x: any) => [x.ref, x.display.ja, x.updated, x.version]), [['physical-sandbox/tokyo-station-crossing', '東京駅', '2026-11-30', '2']]);
+    // what was typed goes to PS.com as the search's q, and nowhere else
+    assert.equal(new URL(fake.calls.at(-1)!.path, 'http://x').searchParams.get('q'), 'tokyo');
+    // signed out, one's own records ask for a sign-in
+    r = await s.call('GET', '/physical-sandbox/records/search?mine=1');
+    assert.deepEqual([r.json.rows, r.json.signedIn], [[], false]);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+test('GET records/search with PS.com out of reach says offline', async () => {
+  const s = await setup();
+  try {
+    const r = await s.call('GET', '/physical-sandbox/records/search?q=walk');
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.rows, r.json.offline], [[], true]);
+  } finally { await s.close(); }
+});
+
+test('records/recent: the records last chosen in this Node-RED, newest first, ten at most, each once', async () => {
+  const s = await setup();
+  try {
+    assert.deepEqual((await s.call('GET', '/physical-sandbox/records/recent')).json, { rows: [] });
+    for (let i = 0; i < 12; i += 1) {
+      const r = await s.call('POST', '/physical-sandbox/records/recent', { ref: `ada/walk-${i}`, title: `Walk ${i}` });
+      assert.equal(r.status, 200, r.text);
+    }
+    await s.call('POST', '/physical-sandbox/records/recent', { ref: 'ada/walk-5', title: 'Walk 5' });
+    const rows = (await s.call('GET', '/physical-sandbox/records/recent')).json.rows;
+    assert.equal(rows.length, 10);
+    assert.deepEqual(rows.slice(0, 3).map((r: any) => r.ref), ['ada/walk-5', 'ada/walk-11', 'ada/walk-10']);
+    assert.equal(rows.filter((r: any) => r.ref === 'ada/walk-5').length, 1);
+    assert.equal(rows[0].title, 'Walk 5');
+    // kept on this computer, across a restart
+    assert.ok(existsSync(join(s.userDir, 'physical-sandbox', 'recent-records.json')));
+    for (const bad of [{}, { ref: 'not a ref' }, { ref: 'ada/walk', title: 3 }]) {
+      assert.equal((await s.call('POST', '/physical-sandbox/records/recent', bad)).status, 400, JSON.stringify(bad));
+    }
   } finally { await s.close(); }
 });

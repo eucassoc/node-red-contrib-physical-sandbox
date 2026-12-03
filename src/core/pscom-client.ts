@@ -317,23 +317,38 @@ export class PsComClient {
   }
 
   /**
-   * The signed-in person's records, newest first as PS.com's search gives them (`owner=me`,
-   * `kind=record`, at most 500): `{ref: 'handle/name', title, version}`. SignIn when signed out.
+   * PS.com's records for `q` (its search: each word a prefix of a name, a title or a tag), newest
+   * updated first, at most `limit` (1 to 500; 20 by default). Signed in, the token goes with it, so
+   * one's own private records are found too; `mine` asks for one's own only (SignIn when signed out).
+   * What is typed is sent to PS.com as the search's `q`, nowhere else.
    */
-  async myRecords(): Promise<{ ref: string; title: string | null; version: string }[]> {
+  async searchRecords({ q = '', mine = false, limit = 20 }: { q?: string; mine?: boolean; limit?: number } = {}): Promise<RecordRow[]> {
     const token = this.kept()?.token;
-    if (typeof token !== 'string') throw new SignIn();
-    const body = await this.call('GET', '/api/catalog/search?owner=me&kind=record&limit=500', { token });
-    return recordRows(body);
-  }
-
-  /**
-   * PS.com's public records, newest first as its search gives them (`kind=record`, at most 500),
-   * asked without a token: `{ref: 'handle/name', title, version}`.
-   */
-  async publicRecords(): Promise<{ ref: string; title: string | null; version: string }[]> {
-    const body = await this.call('GET', '/api/catalog/search?kind=record&limit=500');
-    return recordRows(body);
+    if (mine && typeof token !== 'string') throw new SignIn();
+    const params = new URLSearchParams({ kind: 'record' });
+    const words = String(q ?? '').trim();
+    if (words) params.set('q', words);
+    if (mine) params.set('owner', 'me');
+    params.set('limit', String(Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 500)));
+    const body = await this.call('GET', `/api/catalog/search?${params}`, typeof token === 'string' ? { token } : {});
+    const own = typeof this.kept()?.handle === 'string' ? this.kept()!.handle : null;
+    const items = Array.isArray(body?.items) ? body.items : [];
+    return items
+      .filter((i: Json) => isObject(i) && typeof i.handle === 'string' && typeof i.name === 'string' && i.latest_version != null)
+      .map((i: Json) => {
+        const display = isObject(i.display) ? i.display : {};
+        const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+        return {
+          ref: `${i.handle}/${i.name}`,
+          handle: i.handle,
+          name: i.name,
+          display: { ja: text(display.ja), en: text(display.en) },
+          tags: Array.isArray(i.tags) ? i.tags.filter((t: unknown) => typeof t === 'string').slice(0, 4) : [],
+          version: String(i.latest_version),
+          updated: /^\d{4}-\d{2}-\d{2}/.test(String(i.updated_at ?? '')) ? String(i.updated_at).slice(0, 10) : '',
+          own: own !== null && i.handle === own,
+        };
+      });
   }
 
   // ---- HTTP ----
@@ -377,15 +392,17 @@ export class PsComClient {
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The rows of a catalog search answer: `{ref, title, version}` of each item that has a version. */
-function recordRows(body: any): { ref: string; title: string | null; version: string }[] {
-  const items = Array.isArray(body?.items) ? body.items : [];
-  return items
-    .filter((i: Json) => isObject(i) && typeof i.handle === 'string' && typeof i.name === 'string' && i.latest_version != null)
-    .map((i: Json) => {
-      const title = isObject(i.display) ? i.display.ja || i.display.en : null;
-      return { ref: `${i.handle}/${i.name}`, title: typeof title === 'string' && title ? title : null, version: String(i.latest_version) };
-    });
+/** A record as the search finds it (searchRecords). */
+export interface RecordRow {
+  ref: string;
+  handle: string;
+  name: string;
+  display: { ja: string | null; en: string | null };
+  tags: string[];
+  version: string;
+  /** The day it was last updated (YYYY-MM-DD), as PS.com's catalog shows it. */
+  updated: string;
+  own: boolean;
 }
 
 /** Whether `ref` is a record `openRecord` can read: `handle/name[:version]` with a catalog name. */

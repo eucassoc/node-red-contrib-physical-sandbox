@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
 interface Version { raw: Buffer; manifest: Record<string, unknown> }
-interface Item { kind: string; visibility: 'private' | 'public'; versions: Map<string, Version>; latest: string | null; title?: string }
+interface Item { kind: string; visibility: 'private' | 'public'; versions: Map<string, Version>; latest: string | null; title?: string; tags?: string[]; updatedAt?: string }
 
 const VERSION = /^[a-z0-9][a-z0-9.-]{0,31}$/;
 
@@ -73,9 +73,9 @@ export class FakePsCom {
   }
 
   /** Put a record version straight into the store (as if saved elsewhere). */
-  seed(handle: string, name: string, version: string, record: unknown, opts: { visibility?: 'private' | 'public'; kind?: string; title?: string } = {}): void {
+  seed(handle: string, name: string, version: string, record: unknown, opts: { visibility?: 'private' | 'public'; kind?: string; title?: string; tags?: string[]; updatedAt?: string } = {}): void {
     const key = `${handle}/${name}`;
-    const item = this.items.get(key) ?? { kind: opts.kind ?? 'record', visibility: opts.visibility ?? 'private', versions: new Map(), latest: null, ...(opts.title ? { title: opts.title } : {}) };
+    const item = this.items.get(key) ?? { kind: opts.kind ?? 'record', visibility: opts.visibility ?? 'private', versions: new Map(), latest: null, ...(opts.title ? { title: opts.title } : {}), tags: opts.tags ?? [], updatedAt: opts.updatedAt ?? `2026-11-${String(10 + this.items.size).padStart(2, '0')}T00:00:00.000Z` };
     this.items.set(key, item);
     this.store(item, handle, name, version, Buffer.from(JSON.stringify(record)));
   }
@@ -164,15 +164,26 @@ export class FakePsCom {
   private search(q: URLSearchParams, signedIn: boolean): [number, unknown] {
     const me = q.get('owner') === 'me';
     if (me && !signedIn) return [401, { error: 'signin' }];
+    // As PS.com's shared/catalog.js search: each word a prefix of the name, the title or a tag;
+    // signed in, the caller's own private items too; newest updated first; at most `limit`
+    const words = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const limit = Math.min(Math.max(Number.parseInt(q.get('limit') ?? '', 10) || 50, 1), 500);
     const items = [...this.items.entries()]
-      .filter(([key, item]) => (me ? key.startsWith(`${this.handle}/`) : item.visibility === 'public') && (!q.get('kind') || item.kind === q.get('kind')) && item.latest)
-      .reverse()
+      .filter(([key, item]) => (me ? key.startsWith(`${this.handle}/`) : item.visibility === 'public' || (signedIn && key.startsWith(`${this.handle}/`)))
+        && (!q.get('kind') || item.kind === q.get('kind')) && item.latest)
+      .filter(([key, item]) => {
+        const text = [key.split('/')[1], item.title ?? '', ...(item.tags ?? [])].join(' ').toLowerCase();
+        return words.every((w) => text.split(/[\s/-]+/).some((t) => t.startsWith(w)));
+      })
+      .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .slice(0, limit)
       .map(([key, item]) => {
         const [handle, name] = key.split('/');
-        return { handle, name, kind: item.kind, display: { ja: item.title ?? null, en: null }, latest_version: item.latest, version: item.latest };
+        return { handle, name, kind: item.kind, display: { ja: item.title ?? null, en: null }, tags: item.tags ?? [], latest_version: item.latest, version: item.latest, updated_at: item.updatedAt };
       });
     return [200, { items }];
   }
+
 
   private read(key: string, handle: string, name: string, rest: string[], owner: boolean): [number, unknown] {
     const item = this.items.get(key);
