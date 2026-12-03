@@ -10,7 +10,8 @@
       "account": "PS.com account",
       "pick": "Choose",
       "file": "From a file",
-      "openInPane": "Open in the pane"
+      "openInPane": "Open in the pane",
+      "pane": "Pane settings"
     },
     "option": {
       "inline": "In this node",
@@ -48,6 +49,10 @@
       "signedOut": "To list your own records, sign in in the PS.com account settings",
       "offline": "PS.com cannot be reached: the list could not be fetched",
       "badFile": "The record file (JSON) could not be read"
+    },
+    "notify": {
+      "deployFirst": "Deploy first",
+      "failed": "Could not start or stop it (the plugin is not loaded or the node is not deployed)"
     }
   }
 }

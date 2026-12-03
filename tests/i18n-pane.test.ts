@@ -114,9 +114,7 @@ async function render(language: string): Promise<string> {
     const floorRoot = root('floor');
     const robots = root('robots');
     const placed = root('placed');
-    const play = root('play');
     const save = root('save');
-    const account = root('account');
     const overlay = doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as unknown as SVGSVGElement;
     const floor = mountFloorUi({ root: floorRoot, overlay, api: fakeApi(), pixelAt: (x, y) => ({ x, y }) as any, pictureSize: () => ({ width: 100, height: 100 }) });
     floor.click(0, 0);
@@ -128,8 +126,7 @@ async function render(language: string): Promise<string> {
     const place = mountPlaceUi({ select, surface, stage, pagePointOf: () => null, menuRoot: placed, api: fakeApi(async () => ({ machines: [{ ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog' }, { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache' }], offline: true })), floorPointAt: () => null, say() {} });
     await place.refresh();
     place.setScene({ site: 'local', devices: [{ id: 'arm-1', product: 'ada/arm:1' }], names: {} } as any, [{ deviceId: 'arm-1', product: 'ada/arm:1' }]);
-    const records = mountRecordsUi({ playRoot: play, saveRoot: save, accountRoot: account, api: fakeApi(async () => ({ signedIn: true, records: [] })), say() {} });
-    records.setSite('yard');
+    const records = mountRecordsUi({ saveRoot: save, api: fakeApi(async () => ({ signedIn: true, records: [] })), say() {} });
     records.setStatus({
       recorded: 3, full: true, login: { signedIn: true, handle: 'ada' }, agentFrames: true, defaultSite: 'local',
       opened: { ref: 'ada/walk', version: '2', own: true, latest: '2' }, playing: { source: 'ada/walk:2', t: 1, duration: 4 },

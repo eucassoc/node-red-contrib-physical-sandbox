@@ -310,14 +310,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.post(`${P}/scene/place`, write, jsonBody, handle(async (req, res) => { res.json(await actions.place(req.body)); }));
   app.post(`${P}/scene/remove`, write, jsonBody, handle((req, res) => { res.json(actions.remove(req.body)); }));
   app.post(`${P}/scene/goto`, write, jsonBody, handle(async (req, res) => { res.json(await actions.goto(req.body)); }));
-  // What to do on a hit: `{mode}`, one of off, notify, stopRobot, stopAll (kept, never in a record)
-  app.post(`${P}/scene/collision`, write, jsonBody, handle((req, res) => {
-    try { hub.setCollisionMode(req.body.mode); } catch (e) {
-      if (e instanceof RangeError) throw new Answer(400, WORDS.badCollisionMode, 'bad-mode');
-      throw e;
-    }
-    res.json({ status: hub.status() });
-  }));
+
 
   // ---- robots ----
 
@@ -464,18 +457,18 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ login: hub.client.status() });
   }));
 
-  // ---- the ps play nodes, for the pane's 再生 menu ----
+  // ---- the ps play nodes: their button in the editor starts and stops them ----
 
   app.get(`${P}/plays`, read, handle((req, res) => { res.json({ plays: hub.plays() }); }));
   app.post(`${P}/plays/command`, write, jsonBody, handle((req, res) => {
     const { id, command } = req.body ?? {};
-    if (command !== 'start' && command !== 'stop') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
+    if (command !== 'start' && command !== 'stop' && command !== 'toggle') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
     if (typeof id !== 'string' || !hub.commandPlay(id, command)) throw new Answer(404, WORDS.noPlay, 'no-play');
     res.json({ plays: hub.plays() });
   }));
 
-  app.post(`${P}/pane/agent-frames`, write, jsonBody, handle((req, res) => {
-    hub.setAgentFrames(req.body.on === true);
-    res.json({ agentFrames: hub.status().agentFrames });
-  }));
+  // ---- the ps pane node's settings: what the pane is now (its site, what plays, the hits) ----
+  // (what to do on a hit and the agent's frames are the node's own settings, set when it is deployed)
+
+  app.get(`${P}/pane/status`, read, handle((req, res) => { res.json({ site: hub.scene().site, status: hub.status() }); }));
 }

@@ -22,7 +22,7 @@ import { FRAME_MAX_BYTES, FRAME_MAX_SIDE, FRAMES_MAX, frameBudget } from '../src
 import { fakeClock, fakeRed } from './helpers/fake-red.js';
 import { jpegOf, pngOf, pngSize } from './helpers/png.js';
 
-const SWITCH_OFF = 'ペインで「エージェントに映像を渡す」を入れてください';
+const SWITCH_OFF = 'ps pane ノード（ペインの設定）で「エージェントに映像を渡す」を入れて、デプロイしてください';
 
 async function small(o: { framesTimeoutMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ps-tools-frames-'));
@@ -295,9 +295,8 @@ test('turning the switch off mid-session refuses the next call, and no request g
     const pane = openPane(s);
     given(await call(s.client, 'ps_pane_frames'));
     assert.equal(s.framesAsked().length, 1);
-    // the person turns it off in the pane
-    const off = await fetch(`${s.url}/physical-sandbox/pane/agent-frames`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: false }) });
-    assert.equal(off.status, 200);
+    // the person turns it off (the ps pane node's switch, deployed)
+    s.hub.setAgentFrames(false);
     assert.equal(refusal(await call(s.client, 'ps_pane_frames')), FRAMES_WORDS.switchOff);
     assert.equal(s.framesAsked().length, 1);
     assert.equal(pane.drawn.length, 1);

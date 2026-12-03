@@ -4,7 +4,8 @@
     "label": {
       "site": "現地",
       "name": "名前",
-      "account": "PS.com アカウント"
+      "account": "PS.com アカウント",
+      "pane": "ペインの設定"
     },
     "placeholder": {
       "site": "すべて",

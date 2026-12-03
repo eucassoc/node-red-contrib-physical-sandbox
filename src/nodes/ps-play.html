@@ -28,10 +28,27 @@
         // A node made before 0.5.1 has none: it plays without opening the record in the pane, as it did
         openInPane: { value: true },
         account: { value: '', type: 'ps account', required: false },
+        // The pane's settings (what to do on a hit, the agent's frames): a ps pane config node
+        pane: { value: '', type: 'ps pane', required: false },
       },
       inputs: 1,
       outputs: 1,
       icon: 'font-awesome/fa-play',
+      // The node's button starts it, or stops it while it plays (the pane's bar no longer lists the ps play nodes)
+      button: {
+        enabled: function () { return !this.changed; },
+        onclick: function () {
+          var node = this;
+          if (this.changed) { RED.notify(node._('ps-play.notify.deployFirst'), 'warning'); return; }
+          $.ajax({
+            url: 'physical-sandbox/plays/command',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ id: this.id, command: 'toggle' }),
+            dataType: 'json',
+          }).fail(function () { RED.notify(node._('ps-play.notify.failed'), 'error'); });
+        },
+      },
       paletteLabel: function () { return this._('ps-play.palette'); },
       label: function () { return this.name || (this.source === 'record' && this.ref ? this.ref : this._('ps-play.palette')); },
       oneditprepare: function () {
@@ -142,6 +159,10 @@
   <div class="form-row">
     <label for="node-input-openInPane"><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.openInPane"></span></label>
     <input type="checkbox" id="node-input-openInPane" style="width:auto;vertical-align:top">
+  </div>
+  <div class="form-row">
+    <label for="node-input-pane"><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.pane"></span></label>
+    <input type="text" id="node-input-pane">
   </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-play.label.name"></span></label>

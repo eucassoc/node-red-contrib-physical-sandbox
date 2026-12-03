@@ -21,8 +21,9 @@
   </dl>
   <p><code>mqtt out</code> につなぐとブローカーに送れます。retain は <code>mqtt out</code> で設定してください。</p>
   <h3>詳細</h3>
-  <p><b>記録</b>は、このノードに入れた記録の JSON か、PS.com の記録（<code>handle/name</code> または <code>handle/name:バージョン</code>）です。PS.com の記録は、デプロイ後の最初の <code>start</code> で取得し、次のデプロイまで使います。非公開の記録は、Physical Sandbox の画面で PS.com にログインしてから再生してください。</p>
+  <p><b>記録</b>は、このノードに入れた記録の JSON か、PS.com の記録（<code>handle/name</code> または <code>handle/name:バージョン</code>）です。PS.com の記録は、デプロイ後の最初の <code>start</code> で取得し、次のデプロイまで使います。非公開の記録は、<b>PS.com アカウント</b>（設定ノード <code>ps account</code>）で PS.com にログインしてから再生してください。</p>
+  <p>エディタのこのノードの左のボタンは、止まっていれば <code>start</code>、再生中なら <code>stop</code> を送るのと同じです（デプロイ後に押せます）。</p>
   <p>音楽や映像を合わせて再生するときは、音楽のノードにも同じ inject をつないでください。同じメッセージで同時に始まります。</p>
   <p>このノードの再生は画面の再生とは別です。再生した動きは、画面の記録には残りません。<code>mqtt out</code> からブローカーを通って <code>ps in</code> に戻ってきたメッセージも、画面は動かしますが記録には残りません。状態には「再生中 n/m」と表示します。</p>
-  <p>画面の<b>衝突時</b>が「当たったロボットを止める」のときは、ほかのロボットの手前で止まったロボットの state を出力にも送りません。<code>mqtt out</code> の先のロボットも、画面と同じ所で止まります。「全体を止める」のときは、ほかの再生と一緒に一時停止し（状態に表示します）、画面の「続ける」で再開します。<code>start</code>・<code>stop</code>・<code>rewind</code>・繰り返しの次の回・再生の終わりと、デプロイで、止まったロボットは動けるようになります。この設定と止まったロボットは Node-RED に 1 つで、画面・エージェント・すべての <code>ps play</code> で共通です。</p>
+  <p><b>ペインの設定</b>（設定ノード <code>ps pane</code>）の<b>衝突時</b>が「当たったロボットを止める」のときは、ほかのロボットの手前で止まったロボットの state を出力にも送りません。<code>mqtt out</code> の先のロボットも、画面と同じ所で止まります。「全体を止める」のときは、ほかの再生と一緒に一時停止し（状態に表示します）、<code>ps pane</code> の設定画面の「続ける」で再開します。<code>start</code>・<code>stop</code>・<code>rewind</code>・繰り返しの次の回・再生の終わりと、デプロイで、止まったロボットは動けるようになります。この設定と止まったロボットは Node-RED に 1 つで、画面・エージェント・すべての <code>ps play</code> で共通です。</p>
 </script>

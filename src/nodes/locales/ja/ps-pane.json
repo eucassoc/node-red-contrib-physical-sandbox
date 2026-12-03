@@ -1,0 +1,47 @@
+{
+  "ps-pane": {
+    "label": {
+      "default": "ペインの設定",
+      "collision": "衝突時",
+      "agent": "映像",
+      "agentFrames": "エージェントに映像を渡す",
+      "name": "名前",
+      "now": "今のペイン"
+    },
+    "placeholder": {
+      "name": "名前"
+    },
+    "option": {
+      "off": "調べない",
+      "notify": "知らせるだけ",
+      "stopRobot": "当たったロボットを止める",
+      "stopAll": "全体を止める"
+    },
+    "button": {
+      "siteReset": "現地をもとに戻す",
+      "stop": "停止",
+      "resume": "続ける"
+    },
+    "source": {
+      "agent": "エージェントのメッセージ",
+      "record": "送られた記録",
+      "mqtt": "MQTT のメッセージ"
+    },
+    "status": {
+      "site": "現地: __site__",
+      "siteOther": "現地: __site__（記録の現地です。プラグインの現地は __plugin__）",
+      "playing": "__source__ を再生中（__d__ 秒）",
+      "notPlaying": "エージェントの再生はありません（ps play ノードの再生は各ノードのボタンで止めます）",
+      "paused": "当たったので一時停止しています",
+      "notLoaded": "プラグインが読み込まれていません"
+    },
+    "tip": {
+      "deploy": "衝突時とエージェントの設定は、デプロイしたときにペインに効きます。ペインは Node-RED に 1 つです。ps pane ノードを 2 つデプロイしたときは、先に動いた方の設定を使います。",
+      "now": "ここは今のペインの様子です（2 秒ごとに更新）。ボタンはすぐに効きます。"
+    },
+    "warn": {
+      "another": "ほかの ps pane ノードの設定を使っています。この ps pane ノードの設定はペインに効きません",
+      "badCollision": "衝突時の設定 __mode__ は off・notify・stopRobot・stopAll のどれでもありません。ペインの設定はそのままです"
+    }
+  }
+}

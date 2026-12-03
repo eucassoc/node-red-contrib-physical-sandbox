@@ -38,7 +38,7 @@ export const PLAIN = {
   badPlace: { ja: 'ロボットと置く位置（x, y）を指定してください', en: 'Give a robot and where to place it (x, y)' },
   idTaken: { ja: 'その名前はもう使われています。別の名前を指定してください', en: 'That name is already in use. Give another name' },
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
-  badPlayCommand: { ja: '操作は start か stop を指定してください', en: 'Give start or stop' },
+  badPlayCommand: { ja: '操作は start・stop・toggle のどれかを指定してください', en: 'Give start, stop or toggle' },
   noPlay: { ja: 'その ps play ノードはありません。フローをデプロイしてください', en: 'There is no such ps play node. Deploy the flow' },
   badGoto: { ja: 'ロボットと行き先（x, y）を指定してください', en: 'Give a robot and where it goes (x, y)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
@@ -55,7 +55,6 @@ export const PLAIN = {
   busy: { ja: '保存中です。終わるまでお待ちください', en: 'A save is under way. Please wait until it finishes' },
   noUnsent: { ja: 'その名前の PS.com 未保存の記録はありません', en: 'There is no record of that name that is not on PS.com' },
   badSite: { ja: '現地の名前が正しくありません（英数字など 1〜80 文字で、/ + # は使えません）', en: 'The site name is not valid (1–80 characters such as letters and digits; / + # are not allowed)' },
-  badCollisionMode: { ja: '衝突時の設定は off・notify・stopRobot・stopAll のどれかを指定してください', en: 'On a hit is one of off, notify, stopRobot and stopAll' },
 } as const;
 
 /** One of PLAIN's Japanese sentences. */

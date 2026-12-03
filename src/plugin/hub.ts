@@ -265,12 +265,18 @@ export interface Hub {
   handMoved(deviceId: string): void;
   /** Hear every message from the hand (states and `arrived`), as `ps in` sends them on; returns the function that stops hearing. */
   onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
-  /** A `ps play` node of the deployed flows, for the pane's 再生 menu (start and stop it); returns the function that takes it away. */
+  /** A `ps play` node of the deployed flows, for its button in the editor (start and stop it); returns the function that takes it away. */
   registerPlay(id: string, play: PlayEntry): () => void;
   /** The `ps play` nodes, in the order they were deployed. */
   plays(): { id: string; label: string; playing: boolean }[];
-  /** Start or stop a `ps play` node; false when there is no such node. */
-  commandPlay(id: string, command: 'start' | 'stop'): boolean;
+  /** Start or stop a `ps play` node (`toggle`: stop it when it plays, else start it); false when there is no such node. */
+  commandPlay(id: string, command: 'start' | 'stop' | 'toggle'): boolean;
+  /**
+   * The `ps pane` config node's settings (what to do on a hit, the agent's frames), applied when the
+   * first such node starts. A second one while the first is deployed changes nothing (`used: false`).
+   * `release` (the node closing) takes the agent's frames away; the hit setting stays as it was.
+   */
+  usePaneSettings(id: string, settings: { collision?: unknown; agentFrames?: unknown }): { used: boolean; badCollision: boolean; release(): void };
   close(): void;
 }
 
@@ -279,7 +285,7 @@ export type Taken =
   | { ok: true; warning?: { reason: 'no-device' | 'overridden'; name: string } }
   | { ok: false; reason: 'invalid' | 'other-site' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
 
-/** A `ps play` node as the pane's 再生 menu sees it. */
+/** A `ps play` node as its button in the editor sees it. */
 export interface PlayEntry { label(): string; playing(): boolean; command(command: 'start' | 'stop'): void }
 
 export const SCENE_TOPIC = 'ps-pane/scene';
@@ -1159,6 +1165,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let opened: Opened | null = null;
   let openedFloor: string | null = null;
   let agentFrames = false;
+  /** The `ps pane` node whose settings are in use (usePaneSettings), or null. */
+  let paneSettingsBy: string | null = null;
 
   /**
    * A floor's corners to the millimetre: a record keeps them so (floor-frame.js floorFromWorld), the
@@ -1384,8 +1392,28 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     commandPlay(id, command) {
       const play = playsById.get(id);
       if (!play) return false;
-      play.command(command);
+      play.command(command === 'toggle' ? (play.playing() ? 'stop' : 'start') : command);
       return true;
+    },
+    usePaneSettings(id, settings) {
+      if (paneSettingsBy !== null && paneSettingsBy !== id) return { used: false, badCollision: false, release() {} };
+      paneSettingsBy = id;
+      const badCollision = !isCollisionMode(settings.collision);
+      if (!badCollision && settings.collision !== collisionMode) setCollisionMode(settings.collision);
+      agentFrames = settings.agentFrames === true;
+      publishStatus();
+      let released = false;
+      return {
+        used: true,
+        badCollision,
+        release() {
+          if (released || paneSettingsBy !== id) return;
+          released = true;
+          paneSettingsBy = null;
+          agentFrames = false;
+          publishStatus();
+        },
+      };
     },
     onHand(listener) {
       handListeners.add(listener);

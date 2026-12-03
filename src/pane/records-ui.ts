@@ -1,11 +1,11 @@
 /**
- * Records and PS.com: opening a record and playing it (`POST stream/play`, from PS.com by
- * `handle/name` or from a file), playing the opened one again from the hub's copy (再生, and 頭へ,
- * which goes back to its start), stopping it; what the stream holds
- * (「流れている動きを記録中（n 件）」, 「記録を空にする」); the two saves, the export, the copies kept
- * while PS.com could not be reached (red, with 「再送信する」, and 「取り除く」 on each); signing in with a 6-digit code;
- * what to do on a hit (「衝突時」), the hits now and 「続ける」 after a pause; and the switch
- * that lets the agent have the stage's frames.
+ * 記録 ▾: what the stream holds (「流れている動きを記録中（n 件）」, 「記録を空にする」), which record a
+ * save over writes (the opened one), the two saves, the export, and the copies kept while PS.com
+ * could not be reached (red, with 「再送信する」, and 「取り除く」 on each).
+ *
+ * The pane's settings are not here (0.5.2): what to do on a hit and the agent's frames are the
+ * `ps pane` config node's, signing in is the `ps account` node's, and playing is the `ps play`
+ * nodes'. What plays and the hits are said in the bands over the picture (collisionLines, playingLine).
  *
  * Everything the pane shows here comes from the hub's retained status, so every pane shows the same.
  */
@@ -35,13 +35,10 @@ export interface PaneStatus {
   };
 }
 
-/** What to do on a hit (src/plugin/collisions.ts CollisionMode), in the order the select shows them. */
+/** What to do on a hit (src/plugin/collisions.ts CollisionMode). */
 export type CollisionMode = 'off' | 'notify' | 'stopRobot' | 'stopAll';
-const COLLISION_MODES: [CollisionMode, WordKey][] = [
-  ['off', 'collisionOff'], ['notify', 'collisionNotify'], ['stopRobot', 'collisionStopRobot'], ['stopAll', 'collisionStopAll'],
-];
 
-/** The lines under the play row: each pair hitting now, each robot stopped, and the pause. */
+/** The bands' lines: each pair hitting now, each robot stopped, and the pause. */
 export function collisionLines(status: PaneStatus | null): string[] {
   const collision = status?.collision;
   if (!collision) return [];
@@ -67,21 +64,6 @@ export const STREAM_MAX = 200_000;
 /** A catalog name (src/core/pscom-client.ts NAME). */
 export const NAME = /^[a-z0-9][a-z0-9-]{0,37}[a-z0-9]$/;
 
-/**
- * Write `text` into `line` with its `url` as a link that opens in another tab (the pane is a web page:
- * nobody should have to copy an address). Only an http(s) address is linked; otherwise it is plain text.
- */
-export function linkedLine(line: HTMLElement, text: string, url: string): void {
-  const at = /^https?:\/\//i.test(url) ? text.indexOf(url) : -1;
-  if (at < 0) { line.textContent = text; return; }
-  const link = line.ownerDocument.createElement('a');
-  link.href = url;
-  link.textContent = url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  line.replaceChildren(text.slice(0, at), link, text.slice(at + url.length));
-}
-
 /** Which saves are offered: 上書き保存 only over the signed-in person's own opened PS.com record. */
 export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: boolean } {
   const opened = status?.opened;
@@ -91,10 +73,6 @@ export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: 
 export const recordingLine = (status: PaneStatus | null): string => word('recording', { n: Number(status?.recorded ?? 0) });
 
 export const fullLine = (status: PaneStatus | null): string | null => (status?.full ? word('recordingFull', { n: STREAM_MAX }) : null);
-
-/** 「現地をもとに戻す」 is offered when the scene's site is not the plugin's (a record opened on another one). */
-export const siteResetOffered = (site: string | null, status: PaneStatus | null): boolean =>
-  Boolean(site && status?.defaultSite && site !== status.defaultSite);
 
 /** `said`, then once the names no robot answers to that a save or an export left out. */
 function withSkipped(said: string, answer: Json): string {
@@ -136,37 +114,12 @@ export function playingLine(status: PaneStatus | null): string | null {
 export const unsentLines = (status: PaneStatus | null): { name: string; text: string }[] =>
   (status?.unsent ?? []).map((u) => ({ name: u.name, text: word('unsent', { name: u.name }) }));
 
-/**
- * What 再生 and 頭へ send: play the record the hub has open, from its copy (never opening it again,
- * which would empty the stream and ask PS.com); null when nothing is open. Only 「記録を開く」 opens.
- */
-export function playAgainBody(status: PaneStatus | null): Json | null {
-  return status?.opened ? { replay: true } : null;
-}
-
-/** The rows of `GET records/mine` to open, or the line that says why there are none. */
-export function myRecordRows(answer: unknown): { rows: { ref: string; label: string; detail: string }[]; note: string | null } {
-  const got = answer as Json | null;
-  if (!got || got.offline === true) return { rows: [], note: word('myRecordsOffline') };
-  if (got.signedIn === false) return { rows: [], note: word('myRecordsSignedOut') };
-  const rows = (Array.isArray(got.rows) ? got.rows : [])
-    .filter((r: Json) => r && typeof r.ref === 'string' && r.ref && r.version != null)
-    .map((r: Json) => ({ ref: r.ref, label: typeof r.title === 'string' && r.title ? r.title : r.ref, detail: word('myRecordRow', { ref: r.ref, version: r.version }) }));
-  return { rows, note: rows.length ? null : word('myRecordsNone') };
-}
-
 export interface RecordsUi {
   setStatus(status: PaneStatus): void;
-  /** The scene's site (from the hub's scene). */
-  setSite(site: string): void;
-  /** Ask again for the ps play nodes (the menu was opened, a deploy may have changed them). */
-  refreshPlays(): Promise<void>;
 }
 
 export function mountRecordsUi(opts: {
-  playRoot: HTMLElement;
   saveRoot: HTMLElement;
-  accountRoot: HTMLElement;
   api: Api;
   say: (text: string, title?: string) => void;
 }): RecordsUi {
@@ -180,122 +133,10 @@ export function mountRecordsUi(opts: {
     return made;
   };
 
-  // ---- playback: the ps play nodes of the flows, started and stopped from here ----
-  // (which record, how fast, looping: in each ps play node's settings)
-
-  const openedText = el('p', 'ps-line');
-  const siteRow = el('div', 'ps-row');
-  const siteText = el('span', 'ps-line');
-  const siteResetButton = buttonOf('siteReset', 'ps-button ps-small');
-  siteResetButton.hidden = true;
-  siteRow.append(siteText, siteResetButton);
-  const playingText = el('p', 'ps-line');
-  const playsHeading = labelOf('playsHeading', 'h3');
-  const playsList = el('ul', 'ps-list ps-plays');
-  const playsNote = labelOf('playsNone', 'p');
-  playsNote.className = 'ps-hint';
-  playsNote.hidden = true;
-  // What the hub plays itself (the agent's motion): stopped here
-  const stopRow = el('div', 'ps-row');
-  const stopButton = buttonOf('stop');
-  stopRow.append(stopButton);
-  // What to do on a hit, under the play row: the setting, 「続ける」 after a pause, the hits now
-  const collisionBox = el('div', 'ps-collision');
-  collisionBox.hidden = true;
-  const collisionRow = el('div', 'ps-row');
-  const collisionLabel = labelOf('collisionTitle', 'label');
-  const collisionSelect = el('select');
-  collisionSelect.name = 'collision';
-  collisionSelect.id = 'ps-collision-mode';
-  (collisionLabel as HTMLLabelElement).htmlFor = collisionSelect.id;
-  for (const [mode, key] of COLLISION_MODES) {
-    const option = labelOf(key, 'option') as HTMLOptionElement;
-    option.value = mode;
-    collisionSelect.append(option);
-  }
-  const resumeButton = buttonOf('resume');
-  resumeButton.hidden = true;
-  collisionRow.append(collisionLabel, collisionSelect, resumeButton);
-  const collisionList = el('div', 'ps-collision-lines');
-  collisionBox.append(collisionRow, collisionList);
-  opts.playRoot.append(playsHeading, playsList, playsNote, playingText, stopRow, openedText, siteRow, collisionBox);
-
-  collisionSelect.addEventListener('change', async () => {
-    const mode = collisionSelect.value;
-    collisionSelect.disabled = true;
-    try {
-      const answer = await api.post('scene/collision', { mode });
-      const set = answer?.status?.collision?.mode;
-      collisionSelect.value = typeof set === 'string' ? set : mode;
-    } catch (e) {
-      // the hub's answer decides what is shown
-      collisionSelect.value = status?.collision?.mode ?? mode;
-      fail(e);
-    } finally {
-      collisionSelect.disabled = false;
-    }
-  });
-  resumeButton.addEventListener('click', () => { api.post('stream/resume').catch(fail); });
-
-  function showCollision(): void {
-    const collision = status?.collision;
-    collisionBox.hidden = !collision;
-    if (!collision) return;
-    if (!collisionSelect.disabled) collisionSelect.value = collision.mode;
-    resumeButton.hidden = !collision.paused;
-    collisionList.replaceChildren(...collisionLines(status).map((line) => {
-      const p = el('p', 'ps-line ps-error ps-collision-line');
-      p.textContent = line;
-      return p;
-    }));
-  }
-
-  let site: string | null = null;
-  function showSite(): void {
-    siteText.textContent = site ? word('site', { site }) : '';
-    siteText.title = site ? word('siteHint', { site }) : '';
-    siteResetButton.hidden = !siteResetOffered(site, status);
-    siteResetButton.title = word('siteResetTitle', { site: status?.defaultSite ?? '' });
-  }
-  siteResetButton.addEventListener('click', async () => {
-    try {
-      const answer = await api.post('scene/site', {});
-      say(word('siteChanged', { site: answer.site }));
-    } catch (e) {
-      fail(e);
-    }
-  });
-
-  /** The ps play nodes deployed, each with 再生 or 停止 (GET plays). */
-  async function listPlays(): Promise<void> {
-    let answer: Json | null;
-    try { answer = await api.get('plays'); } catch { answer = null; }
-    const plays: { id: string; label: string; playing: boolean }[] = Array.isArray(answer?.plays) ? answer!.plays : [];
-    playsList.replaceChildren(...plays.map((p) => {
-      const item = el('li', 'ps-play-node');
-      item.dataset.play = p.id;
-      const name = el('span');
-      name.textContent = p.label;
-      const button = buttonOf(p.playing ? 'stop' : 'play', 'ps-button ps-small');
-      button.addEventListener('click', async () => {
-        try {
-          await api.post('plays/command', { id: p.id, command: p.playing ? 'stop' : 'start' });
-        } catch (e) {
-          fail(e);
-        }
-        void listPlays();
-      });
-      item.append(name, ' ', button);
-      if (p.playing) item.append(' ', labelOf('playsPlaying', 'small'));
-      return item;
-    }));
-    playsNote.hidden = plays.length > 0;
-  }
-
-  stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
-
   // ---- the stream and saving ----
 
+  // Which record a save over writes: the one opened (by a ps play node, or saved last)
+  const openedText = el('p', 'ps-line');
   const recordingRow = el('div', 'ps-row');
   const recordingText = el('span', 'ps-line');
   const clearButton = buttonOf('clearRecording');
@@ -344,7 +185,7 @@ export function mountRecordsUi(opts: {
   // Saving to PS.com needs the sign-in of the nodes' settings; until then a save is kept on this computer
   const saveSignIn = labelOf('saveSignIn', 'p');
   saveSignIn.className = 'ps-hint';
-  opts.saveRoot.append(recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
+  opts.saveRoot.append(openedText, recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
 
@@ -385,42 +226,14 @@ export function mountRecordsUi(opts: {
     }
   });
 
-  // ---- PS.com and the agent ----
-
-  // Signing in is in the nodes' settings (the ps account config node): here only what it is
-  const loginText = el('p', 'ps-line');
-  const agentLabel = labelOf('agentFrames', 'label');
-  agentLabel.className = 'ps-switch';
-  const agentBox = el('input');
-  agentBox.type = 'checkbox';
-  agentBox.name = 'agent-frames';
-  agentLabel.prepend(agentBox, ' ');
-  opts.accountRoot.append(loginText, agentLabel);
-  agentBox.addEventListener('change', async () => {
-    const on = agentBox.checked;
-    agentBox.checked = status?.agentFrames === true; // the hub's answer decides what is shown
-    try {
-      const answer = await api.post('pane/agent-frames', { on });
-      agentBox.checked = answer.agentFrames === true;
-    } catch (e) {
-      fail(e);
-    }
-  });
-
   function setStatus(next: PaneStatus): void {
     status = next;
     openedText.textContent = openedLine(status);
-    const playing = playingLine(status);
-    playingText.textContent = playing ?? '';
-    playingText.hidden = !playing;
-    stopButton.hidden = !status.playing;
     recordingText.textContent = recordingLine(status);
     clearButton.disabled = !status.recorded;
     const full = fullLine(status);
     fullText.textContent = full ?? '';
     fullText.hidden = !full;
-    showSite();
-    showCollision();
 
     const offered = saveButtons(status);
     overButton.hidden = !offered.over;
@@ -447,21 +260,10 @@ export function mountRecordsUi(opts: {
     }
     resendButton.hidden = unsent.length === 0;
 
-    const login = status.login;
-    loginText.textContent = login?.signedIn ? word('signedIn', { handle: login.handle ?? '' }) : word('signInInNode');
-    loginText.dataset.signedIn = login?.signedIn ? '1' : '0';
-    saveSignIn.hidden = Boolean(login?.signedIn);
-    agentBox.checked = status.agentFrames === true;
+    saveSignIn.hidden = Boolean(status.login?.signedIn);
   }
 
-  onLang(() => { showSite(); if (status) setStatus(status); });
+  onLang(() => { if (status) setStatus(status); });
 
-  return {
-    setStatus,
-    refreshPlays: listPlays,
-    setSite(next) {
-      site = next;
-      showSite();
-    },
-  };
+  return { setStatus };
 }

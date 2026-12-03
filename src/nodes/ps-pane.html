@@ -1,0 +1,109 @@
+<script type="text/javascript">
+  (function () {
+    // What the pane is now comes from the plugin's routes (src/plugin/routes.ts): relative addresses,
+    // so the editor's own ajax setup adds the admin root and its token.
+    var BASE = 'physical-sandbox/';
+    function call(method, path, body) {
+      return $.ajax({
+        url: BASE + path,
+        method: method,
+        contentType: 'application/json',
+        data: body === undefined ? undefined : JSON.stringify(body),
+        dataType: 'json',
+      });
+    }
+    RED.nodes.registerType('ps pane', {
+      category: 'config',
+      defaults: {
+        name: { value: '' },
+        // as the hub does before any ps pane node: notify
+        collision: { value: 'notify', validate: function (v) { return ['off', 'notify', 'stopRobot', 'stopAll'].indexOf(v) >= 0; } },
+        agentFrames: { value: false },
+      },
+      label: function () { return this.name || this._('ps-pane.label.default'); },
+      oneditprepare: function () {
+        var node = this;
+        var stopped = false;
+        var timer = null;
+        var siteLine = $('#ps-pane-site');
+        var siteReset = $('#ps-pane-site-reset');
+        var playingLine = $('#ps-pane-playing');
+        var stopButton = $('#ps-pane-stop');
+        var pausedLine = $('#ps-pane-paused');
+        var resumeButton = $('#ps-pane-resume');
+        var SOURCES = { agent: 'ps-pane.source.agent', record: 'ps-pane.source.record', mqtt: 'ps-pane.source.mqtt' };
+        function show(answer) {
+          var status = (answer && answer.status) || {};
+          var site = answer && answer.site;
+          var other = Boolean(site && status.defaultSite && site !== status.defaultSite);
+          siteLine.text(site ? node._(other ? 'ps-pane.status.siteOther' : 'ps-pane.status.site', { site: site, plugin: status.defaultSite || '' }) : '');
+          siteReset.toggle(other);
+          var playing = status.playing;
+          var source = playing ? (SOURCES[playing.source] ? node._(SOURCES[playing.source]) : playing.source) : '';
+          playingLine.text(playing ? node._('ps-pane.status.playing', { source: source, d: Math.round(playing.duration * 10) / 10 }) : node._('ps-pane.status.notPlaying'));
+          stopButton.toggle(Boolean(playing));
+          var paused = Boolean(status.collision && status.collision.paused);
+          pausedLine.text(paused ? node._('ps-pane.status.paused') : '');
+          resumeButton.toggle(paused);
+        }
+        function failed() {
+          siteLine.text(node._('ps-pane.status.notLoaded'));
+          siteReset.hide(); stopButton.hide(); resumeButton.hide();
+          playingLine.text(''); pausedLine.text('');
+        }
+        function look() {
+          if (stopped) return;
+          call('GET', 'pane/status').then(show, failed);
+        }
+        siteReset.on('click', function () { call('POST', 'scene/site', {}).then(look, failed); });
+        stopButton.on('click', function () { call('POST', 'stream/stop', {}).then(look, failed); });
+        resumeButton.on('click', function () { call('POST', 'stream/resume', {}).then(look, failed); });
+        look();
+        // while the dialog is open: a play ends by itself, a hit pauses
+        timer = setInterval(look, 2000);
+        this._psPaneStop = function () { stopped = true; if (timer) clearInterval(timer); };
+      },
+      oneditsave: function () { if (this._psPaneStop) this._psPaneStop(); },
+      oneditcancel: function () { if (this._psPaneStop) this._psPaneStop(); },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="ps pane">
+  <div class="form-row">
+    <label for="node-config-input-collision"><i class="fa fa-exclamation-triangle"></i> <span data-i18n="ps-pane.label.collision"></span></label>
+    <select id="node-config-input-collision" style="width:70%">
+      <option value="off" data-i18n="ps-pane.option.off"></option>
+      <option value="notify" data-i18n="ps-pane.option.notify"></option>
+      <option value="stopRobot" data-i18n="ps-pane.option.stopRobot"></option>
+      <option value="stopAll" data-i18n="ps-pane.option.stopAll"></option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-agentFrames"><i class="fa fa-video-camera"></i> <span data-i18n="ps-pane.label.agent"></span></label>
+    <input type="checkbox" id="node-config-input-agentFrames" style="width:auto; margin:0 6px 0 0">
+    <span data-i18n="ps-pane.label.agentFrames"></span>
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-pane.label.name"></span></label>
+    <input type="text" id="node-config-input-name" data-i18n="[placeholder]ps-pane.placeholder.name">
+  </div>
+  <div class="form-tips" data-i18n="ps-pane.tip.deploy"></div>
+  <hr>
+  <div class="form-row">
+    <label><i class="fa fa-eye"></i> <span data-i18n="ps-pane.label.now"></span></label>
+    <span id="ps-pane-site"></span>
+    <button type="button" id="ps-pane-site-reset" class="red-ui-button red-ui-button-small" data-i18n="ps-pane.button.siteReset" style="display:none"></button>
+  </div>
+  <div class="form-row">
+    <label></label>
+    <span id="ps-pane-playing"></span>
+    <button type="button" id="ps-pane-stop" class="red-ui-button red-ui-button-small" data-i18n="ps-pane.button.stop" style="display:none"></button>
+  </div>
+  <div class="form-row">
+    <label></label>
+    <span id="ps-pane-paused"></span>
+    <button type="button" id="ps-pane-resume" class="red-ui-button red-ui-button-small" data-i18n="ps-pane.button.resume" style="display:none"></button>
+  </div>
+  <div class="form-tips" data-i18n="ps-pane.tip.now"></div>
+</script>

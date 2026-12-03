@@ -1,0 +1,20 @@
+<script type="text/html" data-help-name="ps pane">
+  <p>The settings of the Physical Sandbox pane, chosen in the settings of <code>ps in</code> and <code>ps play</code>.</p>
+  <h3>Settings</h3>
+  <dl class="message-properties">
+    <dt>On a hit</dt>
+    <dd>What to do when robots hit each other: <b>Do not check</b>, <b>Only tell</b> (the default), <b>Stop the robot that hit</b> or <b>Stop everything</b>. The hits come out of the second output of <code>ps in</code>.</dd>
+    <dt>Share the stage's frames with the agent</dt>
+    <dd>On, the agent connected with <code>ps-nodered-mcp</code> can have the pane's frames. Off by default.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>The settings take effect in the pane when deployed. There is one pane per Node-RED: with two <code>ps pane</code> nodes deployed, the one that started first is used and the other warns.</p>
+  <p>When this node goes (deleted and deployed), the agent can no longer have the frames. The hit setting stays as it was (<code>&lt;userDir&gt;/physical-sandbox/collision.json</code>). When the agent changes the hit setting, the next deploy sets this node's again.</p>
+  <h3>The pane now</h3>
+  <p>Under the settings, the dialog shows the pane as it is now, every 2 seconds. Its buttons act at once, without a deploy.</p>
+  <ul>
+    <li><b>Site</b>: the site of the messages the pane takes (<code>ps/&lt;site&gt;/…</code>). When a record opened on another site, <b>Back to the plugin's site</b> returns to the plugin's.</li>
+    <li><b>Playing</b>: what the pane plays itself, such as the agent's motion. <b>Stop</b> stops it. A <code>ps play</code> node's play is stopped with that node's button or a <code>stop</code> message.</li>
+    <li><b>Paused</b>: after a hit with <b>Stop everything</b>, <b>Go on</b> goes on.</li>
+  </ul>
+</script>

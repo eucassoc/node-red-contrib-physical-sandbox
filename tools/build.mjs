@@ -24,6 +24,7 @@ await build({
     'nodes/ps-in': 'src/nodes/ps-in.ts',
     'nodes/ps-play': 'src/nodes/ps-play.ts',
     'nodes/ps-account': 'src/nodes/ps-account.ts',
+    'nodes/ps-pane': 'src/nodes/ps-pane.ts',
     'bin/ps-nodered-mcp': 'src/bin/ps-nodered-mcp.ts',
   },
   outdir: 'dist',

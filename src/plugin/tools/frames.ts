@@ -1,7 +1,7 @@
 /**
  * Looking at the pane (`ps_pane_frames`): the pane's picture (the background with the robots drawn
  * over it) as PNG images, now or at times of the current stream. Only while the person's switch
- * 「エージェントに映像を渡す」 in the pane is on (off at every start): the hub looks at it before it asks
+ * 「エージェントに映像を渡す」 of the `ps pane` node is on and deployed (off without one): the hub looks at it before it asks
  * and again when the pictures come back, and the pane looks at its own before it draws. The
  * pictures go to the MCP caller only, never to PS.com.
  *
@@ -21,8 +21,8 @@ import type { Hub } from '../hub.js';
 
 // What the agent is told, to pass on to the person, who may read either language
 export const FRAMES_WORDS = {
-  switchOff: 'ペインで「エージェントに映像を渡す」を入れてください'
-    + ' / Ask the person to turn on 「エージェントに映像を渡す」 (Share frames with the agent) in the Physical Sandbox pane: the picture is given only while it is on',
+  switchOff: 'ps pane ノード（ペインの設定）で「エージェントに映像を渡す」を入れて、デプロイしてください'
+    + ' / Ask the person to turn on 「エージェントに映像を渡す」 (Share the stage\'s frames with the agent) in the settings of a ps pane node (Pane settings) and deploy: the picture is given only while it is on',
   noPane: `${LINK_WORDS.noEditor} / Open the Node-RED editor with the Physical Sandbox pane in a browser: the picture comes from an open pane`,
   tooMany: `一度に取得できる映像は ${FRAMES_MAX} 枚までです / At most ${FRAMES_MAX} frames can be had at once`,
   badTimes: 'times には、保存した記録として再生したときの秒数（0 以上の数）を指定してください / times are seconds into the stream as a saved record replays it (numbers, 0 or more)',
@@ -122,7 +122,7 @@ export function registerFrameTools(server: McpServer, hub: Hub, link: EditorLink
     description: 'Look at the Physical Sandbox pane: its picture (the background photo or video with the robots drawn over it) as PNG images, '
       + `at most ${FRAMES_MAX} per call, at most ${FRAME_MAX_SIDE} px on the longest side (JPEG instead of PNG when a PNG would be too large), `
       + 'with a text part giving each frame\'s time and size and the stream\'s duration [s] (its longest device trace). '
-      + 'Only while the person has turned on 「エージェントに映像を渡す」 (Share frames with the agent) in the pane (off at every Node-RED start; see ps_status agentFrames); '
+      + 'Only while the person has turned on 「エージェントに映像を渡す」 (Share the stage\'s frames with the agent) in a ps pane node (Pane settings) and deployed it (off without one; see ps_status agentFrames); '
       + 'otherwise ask the person to turn it on. The pictures are given to this MCP client only and never sent to PS.com. '
       + 'Needs the pane open in a browser (see ps_status panes) and shown: a pane whose PS tab is not selected in the sidebar, or whose browser tab is in the background, refuses (ask the person to show it). A video background is drawn as it shows now, not at the stream time. '
       + 'The robots are drawn at the pane\'s size on screen and scaled to the picture: a narrow pane gives a blurrier robot.',

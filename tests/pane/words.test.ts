@@ -1,7 +1,10 @@
 // The pane's words (src/pane/words.ts): Japanese with its English beside it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { WORDS } from '../../src/pane/words.js';
+import { readCatalog } from '../helpers/node-catalog.js';
 
 /** A key's words in one language, filled in (as the pane's `say` does). */
 const fill = (language: 'ja' | 'en') => (key: keyof typeof WORDS, params: Record<string, unknown> = {}): string =>
@@ -28,13 +31,24 @@ test('a word is filled by name, and a name not given is left as it is', () => {
 
 test('the words of a hit are the fixed ones', () => {
   const both = (key: keyof typeof WORDS) => [WORDS[key].ja, WORDS[key].en];
-  assert.deepEqual(both('collisionTitle'), ['衝突時', 'On a hit']);
-  assert.deepEqual(both('collisionOff'), ['調べない', 'Do not check']);
-  assert.deepEqual(both('collisionNotify'), ['知らせるだけ', 'Only tell']);
-  assert.deepEqual(both('collisionStopRobot'), ['当たったロボットを止める', 'Stop the robot that hit']);
-  assert.deepEqual(both('collisionStopAll'), ['全体を止める', 'Stop everything']);
   assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
   assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
   assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
-  assert.deepEqual(both('resume'), ['続ける', 'Go on']);
+  // the setting and 「続ける」 are the ps pane node's (0.5.2), in the same words
+  const [jaPane, enPane] = (['ja', 'en-US'] as const).map((lang) => readCatalog('ps-pane', lang)['ps-pane']);
+  const pane = (pick: (c: any) => string) => [pick(jaPane), pick(enPane)];
+  assert.deepEqual(pane((c) => c.label.collision), ['衝突時', 'On a hit']);
+  assert.deepEqual(pane((c) => c.option.off), ['調べない', 'Do not check']);
+  assert.deepEqual(pane((c) => c.option.notify), ['知らせるだけ', 'Only tell']);
+  assert.deepEqual(pane((c) => c.option.stopRobot), ['当たったロボットを止める', 'Stop the robot that hit']);
+  assert.deepEqual(pane((c) => c.option.stopAll), ['全体を止める', 'Stop everything']);
+  assert.deepEqual(pane((c) => c.button.resume), ['続ける', 'Go on']);
+});
+
+test('every word is used by the pane: none is left behind by a part that moved to the nodes', () => {
+  const dir = join(import.meta.dirname, '..', '..', 'src', 'pane');
+  const source = ['main.ts', 'records-ui.ts', 'place-ui.ts', 'floor-ui.ts', 'stage.ts', 'address-search.ts', 'comms-client.ts']
+    .map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+  const unused = Object.keys(WORDS).filter((key) => !new RegExp(`['"]${key}['"]`).test(source));
+  assert.deepEqual(unused, []);
 });

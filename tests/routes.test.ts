@@ -101,7 +101,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['GET', '/physical-sandbox/records/public', 'flows.read'],
       ['GET', '/physical-sandbox/plays', 'flows.read'],
       ['POST', '/physical-sandbox/plays/command', 'flows.write'],
-      ['POST', '/physical-sandbox/scene/collision', 'flows.write'],
+      ['GET', '/physical-sandbox/pane/status', 'flows.read'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
       ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
@@ -112,7 +112,6 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/unsent/remove', 'flows.write'],
       ['POST', '/physical-sandbox/login/start', 'flows.write'],
       ['GET', '/physical-sandbox/login/poll', 'flows.write'],
-      ['POST', '/physical-sandbox/pane/agent-frames', 'flows.write'],
     ];
     for (const [method, path] of routes) await s.call(method, path, method === 'POST' && !path.endsWith('background') ? {} : undefined);
     for (const [method, path, permission] of routes) assert.equal(s.red.permissions.get(`${method} ${path}`), permission, `${method} ${path}`);
@@ -561,14 +560,30 @@ test('a JSON body Node-RED did not read (text/plain) is read here; one that is n
   } finally { await s.close(); }
 });
 
-test('the agent switch is kept in the status', async () => {
+test('the pane\'s settings are the ps pane node\'s: the pane has no route for the agent switch or the hit setting (0.5.2)', async () => {
   const s = await setup();
   try {
-    const r = await s.call('POST', '/physical-sandbox/pane/agent-frames', { on: true });
-    assert.deepEqual(r.json, { agentFrames: true });
-    assert.equal(s.red.retained('ps-pane/status').agentFrames, true);
-    await s.call('POST', '/physical-sandbox/pane/agent-frames', { on: 'yes' });
-    assert.equal(s.red.retained('ps-pane/status').agentFrames, false);
+    for (const [path, body] of [['/physical-sandbox/pane/agent-frames', { on: true }], ['/physical-sandbox/scene/collision', { mode: 'stopAll' }]] as const) {
+      const r = await s.call('POST', path, body);
+      assert.equal(r.status, 404, path);
+    }
+    assert.equal(s.hub.status().agentFrames, false);
+    assert.equal(s.hub.collisionMode(), 'notify');
+  } finally { await s.close(); }
+});
+
+test('GET pane/status gives the ps pane settings what the pane is now: its site, the plugin\'s site, what plays, the hits', async () => {
+  const s = await setup();
+  try {
+    let r = await s.call('GET', '/physical-sandbox/pane/status');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.site, 'local');
+    assert.equal(r.json.status.defaultSite, 'local');
+    assert.equal(r.json.status.playing, null);
+    assert.equal(r.json.status.collision.mode, 'notify');
+    await s.call('POST', '/physical-sandbox/scene/site', { site: 'yard' });
+    r = await s.call('GET', '/physical-sandbox/pane/status');
+    assert.equal(r.json.site, 'yard');
   } finally { await s.close(); }
 });
 
@@ -1262,24 +1277,6 @@ test('POST stream/resume goes on', async () => {
   } finally { await s.close(); }
 });
 
-test('POST scene/collision sets the mode, and refuses a bad one with 400', async () => {
-  const s = await setup();
-  try {
-    assert.equal(s.hub.status().collision.mode, 'notify');
-    const r = await s.call('POST', '/physical-sandbox/scene/collision', { mode: 'stopAll' });
-    assert.equal(r.status, 200);
-    assert.equal(r.json.status.collision.mode, 'stopAll');
-    assert.equal(s.hub.collisionMode(), 'stopAll');
-    for (const body of [{ mode: 'loud' }, { mode: null }, {}]) {
-      const bad = await s.call('POST', '/physical-sandbox/scene/collision', body);
-      assert.equal(bad.status, 400, JSON.stringify(body));
-      assert.equal(bad.json.reason, 'bad-mode');
-      assert.deepEqual(bad.json.message, PLAIN.badCollisionMode);
-    }
-    assert.equal(s.hub.collisionMode(), 'stopAll', 'a bad one changes nothing');
-  } finally { await s.close(); }
-});
-
 test('the sign-in for the nodes\' settings: its status, and signing out forgets the token', async () => {
   const s = await setup();
   try {
@@ -1315,6 +1312,11 @@ test('the ps play nodes are listed for the pane and started or stopped from it',
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(commands, ['start']);
     assert.deepEqual((await s.call('GET', '/physical-sandbox/plays')).json.plays[0].playing, true);
+    // the node's button in the editor: toggle stops a playing one and starts a stopped one
+    r = await s.call('POST', '/physical-sandbox/plays/command', { id: 'p1', command: 'toggle' });
+    assert.equal(r.status, 200, r.text);
+    r = await s.call('POST', '/physical-sandbox/plays/command', { id: 'p1', command: 'toggle' });
+    assert.deepEqual(commands, ['start', 'stop', 'start']);
     assert.equal((await s.call('POST', '/physical-sandbox/plays/command', { id: 'p1', command: 'dance' })).status, 400);
     assert.equal((await s.call('POST', '/physical-sandbox/plays/command', { id: 'nobody', command: 'stop' })).status, 404);
     off();

@@ -70,7 +70,7 @@ export default function psPlayNode(RED: NodeAPI): void {
     /** The PS.com record, once read (a `record` source), and what PS.com said of it. */
     let fetched: Json | null = null;
     let fetchedFrom: { ref: string; version: string; latest: string; own: boolean } | null = null;
-    /** Whether a play of this node is under way (for the pane's 再生 menu). */
+    /** Whether a play of this node is under way (for its button in the editor: start or stop). */
     let playing = false;
     /** The playback of the last start. */
     let player: Player | null = null;
@@ -228,7 +228,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       }
     });
 
-    // Listed for the pane's 再生 menu, which starts and stops it as a start or stop message does
+    // Listed for its button in the editor (plays/command), which starts and stops it as a start or stop message does
     const unlist = hubOf()?.registerPlay?.(node.id, {
       label: () => config.name || (source === 'record' && ref ? ref : (RED as any)._('ps-play.palette')),
       playing: () => playing,

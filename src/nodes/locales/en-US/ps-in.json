@@ -4,7 +4,8 @@
     "label": {
       "site": "Site",
       "name": "Name",
-      "account": "PS.com account"
+      "account": "PS.com account",
+      "pane": "Pane settings"
     },
     "placeholder": {
       "site": "Every site",

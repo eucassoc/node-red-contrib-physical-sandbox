@@ -20,7 +20,7 @@ npm i node-red-contrib-physical-sandbox
 ```
 
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
-nodes `ps in` and `ps play`. The plugin never deploys flows and never does anything without a click.
+nodes `ps in` and `ps play` (and the config nodes `ps account` and `ps pane`). The plugin never deploys flows and never does anything without a click.
 
 ## The pane
 
@@ -31,7 +31,9 @@ The screens follow Node-RED's language setting (Japanese or English); messages t
 The labels below are the English ones (the Japanese ones are in [README.ja.md](README.ja.md)).
 
 The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
-floor", "Place…", "Playback ▾", "Record ▾", "PS.com ▾"; signing in to PS.com is in the nodes' settings, below); what plays, the hits and the copies PS.com does not have
+floor", "Place…", "Record ▾"). The bar holds only what the hand does on the picture (the background, the floor,
+placing and moving robots) and saving the record; every setting is in the nodes' settings (on a hit and the agent
+switch in `ps pane`, signing in to PS.com in `ps account`, playing in `ps play`; below). What plays, the hits and the copies PS.com does not have
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
@@ -66,21 +68,31 @@ picture keeps the whole width.
   `{ "at", "event": "arrived" }`; one put somewhere or turned by hand says one such state. These come out of every
   `ps in` node's first output, as MQTT's messages do, with `msg.from = "pane"`, and are recorded. A state with a
   position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
-- **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. "Playback ▾" lists
-  the `ps play` nodes of the deployed flows, each with "Play" or "Stop". The pane shows the site ("Site") whose
-  messages it takes: a `ps play` node with "Open in the pane" takes the record's site and robots, and "Back to the
-  plugin's site" goes back to the plugin's.
+- **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. A `ps play` node
+  is started and stopped with its button in the editor (once deployed) or a `start` or `stop` message. A
+  `ps play` node with "Open in the pane" takes the record's site and robots; the `ps pane` settings show the
+  pane's site now, and "Back to the plugin's site" there goes back to the plugin's.
 - **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
-- **Saving.** "Save" makes the next version of the record you opened. "Save as a new record" makes a new
+- **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record under a name you give. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
-- **The agent switch.** "Share frames with the agent" is off by default and off again after a restart. While it is on, an agent connected through `ps-nodered-mcp` can ask for the pane's pictures (see "Claude Desktop" below).
+
+## `ps pane`: the pane's settings
+
+The pane's settings are in the config node `ps pane` ("Pane settings"): choose or add one in the settings of a
+`ps in` or `ps play` node. They take effect in the pane when deployed. There is one pane per Node-RED: with two
+`ps pane` nodes deployed, the one that started first is used and the other warns. Under its settings the dialog
+shows the pane now (its site, what the agent plays, a pause after a hit); "Back to the plugin's site", "Stop" and
+"Go on" there act at once, without a deploy.
+
+- **The agent switch.** "Share the stage's frames with the agent" is off by default. While it is on and deployed, an agent connected through `ps-nodered-mcp` can ask for the pane's pictures (see "Claude Desktop" below). Deleting the `ps pane` node and deploying turns it off.
 - **On a hit.** What happens when two robots hit: "Do not check", "Only tell" (the default: the robots that hit
   turn red and `ps in` sends the events below), "Stop the robot that hit" (a played robot stops just before the
   robot it would hit and stays there until the play ends, is stopped or starts again) or "Stop everything" (the
-  same, and every play pauses until you press "Go on"). Only a played motion is stopped, never the states that
+  same, and every play pauses until "Go on" in the `ps pane` settings). Only a played motion is stopped, never the states that
   come from MQTT through `ps in`. After upgrading from 0.3.4, robots that hit turn red, as "Only tell" is the
   default; choose "Do not check" for the behaviour of 0.3.4. The setting is kept in
-  `<userDir>/physical-sandbox/collision.json`, not in the record. The setting and the stopped robots are one per
+  `<userDir>/physical-sandbox/collision.json`, not in the record (it stays when the `ps pane` node goes; when the
+  agent changes it, the next deploy sets the node's again). The setting and the stopped robots are one per
   Node-RED, shared by the pane's play, the agent's and every `ps play` node: starting or stopping one play frees
   the robots another play stopped.
 
@@ -91,8 +103,8 @@ one of `state`, `command` or `event`, and a JSON payload with `at` in millisecon
 then gives the payload the time it took it, also on its output), move the robots in the pane
 and are recorded. The payload may be an object, JSON text or a Buffer, so any Output setting of `mqtt in`
 works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
-a message, the status says why: another site's than the pane's (a record opened in the pane, or "Back to the
-plugin's site", sets the pane's site; `ps play` plays on the pane's site),
+a message, the status says why: another site's than the pane's (a `ps play` node opening its record in the pane, or "Back to the
+plugin's site" in the `ps pane` settings, sets the pane's site; `ps play` plays on the pane's site),
 nothing to move, no robot of that name in the pane, or a play under way that writes over it. The status goes
 blank with the next message the pane shows. The optional Site filter passes only one site. A retained
 message moves the robots but is not recorded. The message goes on to the node's output unchanged.
@@ -112,7 +124,7 @@ The second output tells when two robots hit each other in the pane: `ps/<site>/<
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
 Each robot of the pair gets one message, and `at` is that of the state that made the hit. Robots touching are
 not hitting; items, robots whose bundle.json gives no `dimensions`, and a robot riding another are not
-checked. On "Stop the robot that hit" and "Stop everything" (the pane's "On a hit"), a `hit` means that a played
+checked. On "Stop the robot that hit" and "Stop everything" (the `ps pane` node's "On a hit"), a `hit` means that a played
 robot stopped just before the other one: the robot that stopped gets `"stopped": true` in its payload, and the
 pair's `clear` comes when the stop is released (the play ends, is stopped or starts again), not when the robots
 part. A `clear` made by a release carries the time of the release as `at`. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
@@ -125,8 +137,8 @@ The record is either this node's own (JSON pasted in, or "From a file" to read a
 or a PS.com record (`handle/name` or `handle/name:version`, typed or chosen from the list of your own records,
 signed in, and PS.com's public ones). Its settings also hold the speed, looping, the PS.com account (below) and
 "Open in the pane" (on for a new node): before each play the record is opened in the pane, its site and robots,
-as the pane's own play used to; off, the states play on the pane's site as it is. The pane's "Playback ▾" starts
-and stops the node as a `start` or `stop` message does.
+as the pane's own play used to; off, the states play on the pane's site as it is. The node's button in the editor
+(once deployed) sends it `start`, or `stop` while it plays.
 Send it `start`, `stop` or `rewind` as the payload, or `{"command": "start", "speed": 2, "loop": true}`.
 Wire its output to `mqtt out` to publish; retain is `mqtt out`'s setting.
 
@@ -138,7 +150,7 @@ broker and `ps in`; they still move the robots.
 
 On the pane's "Stop the robot that hit", the states of a robot that stopped are not sent on the output either,
 so a robot listening through `mqtt out` stops where the pane's does. On "Stop everything", the node pauses with
-every play and goes on when "Go on" is pressed. Each start, stop, rewind, loop round and end of the node frees
+every play and goes on with "Go on" in the `ps pane` settings (or the agent's `ps_stream_resume`). Each start, stop, rewind, loop round and end of the node frees
 the robots that were stopped, and so does a deploy.
 
 ## Robots only this machine has
@@ -171,7 +183,7 @@ address to open (`<catalogBase>/app/?new`, which is `https://physicalsandbox.com
 there, choose "Connect a VR headset" from the icon at the top right, enter the code and press "Allow". "Sign out"
 forgets it. There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-token.json`: every
 `ps account` node shows the same account, and the pane's saves, `ps play`'s PS.com records and the agent all use
-it. The pane only says whether it is signed in.
+it. Signed out, the pane's "Record ▾" only says that saves are kept on this computer.
 
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your
@@ -218,7 +230,7 @@ Limits of "this computer only":
 
 ### The pictures switch
 
-The pane's switch "Share frames with the agent" is **off by default** and is not kept across restarts: after Node-RED restarts, it is off again. While it is **on**, the agent can ask for pictures of the pane (`ps_pane_frames`), and those pictures include the background photo or video. They go to the agent, and through it to the AI provider the agent runs on. This is the one place where pictures leave your machine. They are never sent to PS.com. With the switch off, nothing is sent and the tool is refused.
+The switch "Share the stage's frames with the agent" of the `ps pane` node is **off by default**: without a `ps pane` node, or with the switch off and deployed, it is off. While it is **on** and deployed, the agent can ask for pictures of the pane (`ps_pane_frames`), and those pictures include the background photo or video. They go to the agent, and through it to the AI provider the agent runs on. This is the one place where pictures leave your machine. They are never sent to PS.com. With the switch off, nothing is sent and the tool is refused.
 
 ### No deploying
 
@@ -230,7 +242,7 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 
 ## Privacy and limits
 
-- The background photo or video never leaves this computer, except while you turn on the pane's "Share frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com). Only the record (states and the scene's devices)
+- The background photo or video never leaves this computer, except while you turn on the `ps pane` node's "Share the stage's frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com). Only the record (states and the scene's devices)
   goes to PS.com, and only when you save.
 - When Node-RED's `adminAuth` is on, the textures of robots are not loaded (the shapes are).
 - An address typed in the pane is looked up by this browser in Geolonia's address data

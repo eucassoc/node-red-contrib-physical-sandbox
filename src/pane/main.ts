@@ -1,6 +1,7 @@
 /**
- * The pane page: the stage over the background, and the panel beside it (background, floor,
- * robots, playback, saving, PS.com). The same page runs in the editor's sidebar (an iframe the
+ * The pane page: the stage over the background, under one bar of what the hand does on the picture
+ * (背景 ▾, 床を決定, 配置) and 記録 ▾ (saving). The pane's settings are the nodes' (0.5.2): `ps pane`
+ * (on a hit, the agent's frames), `ps account` (PS.com) and `ps play` (playing). The same page runs in the editor's sidebar (an iframe the
  * editor forwards the hub's messages to) and in a window of its own (which hears `/comms` itself).
  */
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
@@ -168,7 +169,7 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   stage.setBackground(element, size);
 }
 
-// ---- the bar (PS.com's #video-bar): 背景 ▾, 床を決定, 配置, 再生 ▾, 記録 ▾, PS.com ▾ ----
+// ---- the bar (PS.com's #video-bar): 背景 ▾, 床を決定, 配置, 記録 ▾ ----
 
 const bar = byId<HTMLDivElement>('ps-bar');
 /** A menu of the bar: a <details> whose items drop under the bar; one open at a time. */
@@ -340,22 +341,11 @@ const place = mountPlaceUi({
 });
 holdingRobot = () => place.holding();
 
-// 再生 ▾, 記録 ▾, PS.com ▾ (records-ui.ts)
-const playMenu = barMenu('playback');
+// 記録 ▾ (records-ui.ts)
 const saveMenu = barMenu('records');
-const accountMenu = barMenu('account', { end: true });
-const records = mountRecordsUi({ playRoot: playMenu.items, saveRoot: saveMenu.items, accountRoot: accountMenu.items, api, say });
-// The ps play nodes are asked for each time the menu opens (a deploy may have changed them)
-// (and every 2 s while it is open: a play starts once its record has come, and ends by itself)
-let playsTimer: ReturnType<typeof setInterval> | null = null;
-playMenu.menu.addEventListener('toggle', () => {
-  if (playsTimer) { clearInterval(playsTimer); playsTimer = null; }
-  if (!playMenu.menu.open) return;
-  void records.refreshPlays();
-  playsTimer = setInterval(() => { void records.refreshPlays(); }, 2000);
-});
+const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
-bar.append(backgroundMenu.menu, floorStart, placeSelect, playMenu.menu, saveMenu.menu, accountMenu.menu);
+bar.append(backgroundMenu.menu, floorStart, placeSelect, saveMenu.menu);
 
 // ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
 
@@ -376,8 +366,8 @@ let deviceIds = '';
 /** This page, for the plugin's count of open panes. */
 const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 /**
- * Whether this pane's switch 「エージェントに映像を渡す」 shows on (the hub's status sets it, as it
- * sets the switch): the hub asks only while it is on, and the pane looks again before drawing.
+ * Whether the agent may have the frames (the ps pane node's 「エージェントに映像を渡す」, in the
+ * hub's status): the hub asks only while it is on, and the pane looks again before drawing.
  */
 let sharesFrames = false;
 const answers = createPaneAnswers(api, page, {
@@ -395,7 +385,6 @@ const handlers: PaneHandlers = {
     scene = next as PaneScene;
     const shown = scene;
     floor.setKnownEdges(shown.floor?.edgesM ?? null);
-    records.setSite(shown.site);
     void showBackground(shown.background ?? null);
     place.setScene(shown, stage.missing());
     const ids = JSON.stringify(shown.devices.map((d) => d.id));

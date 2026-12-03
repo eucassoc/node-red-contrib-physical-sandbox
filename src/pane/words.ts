@@ -76,26 +76,7 @@ export const WORDS = {
   sourceLocal: { ja: 'このパソコンのフォルダ', en: 'Folder on this computer' },
 
   // playback
-  playback: { ja: '再生', en: 'Playback' },
-  openRecord: { ja: '記録を開く', en: 'Open a record' },
-  refPlaceholder: { ja: 'handle/name（PS.com の記録）', en: 'handle/name (a PS.com record)' },
-  openRef: { ja: 'PS.com から開く', en: 'Open from PS.com' },
-  myRecords: { ja: 'PS.com の自分の記録', en: 'My records on PS.com' },
-  myRecordsNone: { ja: 'PS.com に保存した記録はまだありません', en: 'No records on PS.com yet' },
-  myRecordsSignedOut: { ja: 'ログインすると、PS.com の自分の記録が一覧に表示されます', en: 'Sign in to list your records on PS.com' },
-  myRecordsOffline: { ja: 'PS.com に接続できないため、記録の一覧を取得できませんでした', en: 'PS.com cannot be reached: the list could not be fetched' },
-  myRecordRow: { ja: '{ref}（バージョン {version}）', en: '{ref} (version {version})' },
-  refreshList: { ja: '一覧を更新', en: 'Refresh' },
-  openFile: { ja: 'ファイルから開く', en: 'Open a file' },
-  badFile: { ja: '記録のファイル（JSON）を読み込めませんでした', en: 'The record file (JSON) could not be read' },
-  play: { ja: '再生', en: 'Play' },
-  playsHeading: { ja: 'ps play ノード', en: 'ps play nodes' },
-  playsNone: { ja: 'ps play ノードをフローに置いてデプロイすると、ここから再生・停止できます。記録・速さ・繰り返し・ペインに開くかは、ps play ノードの設定で選びます', en: 'Put a ps play node in a flow and deploy it to play and stop it here. The record, the speed, looping and opening it in the pane are chosen in the ps play node\'s settings' },
-  playsPlaying: { ja: '再生中', en: 'playing' },
-  signInInNode: { ja: 'PS.com にはログインしていません。ps play・ps in ノードの設定の「PS.com アカウント」でログインしてください', en: 'Not signed in to PS.com. Sign in with "PS.com account" in the settings of a ps play or ps in node' },
   saveSignIn: { ja: 'PS.com に保存するには、ps play・ps in ノードの設定の「PS.com アカウント」でログインしてください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, sign in with "PS.com account" in the settings of a ps play or ps in node. Until then a save is kept on this computer as not saved to PS.com' },
-  stop: { ja: '停止', en: 'Stop' },
-  toStart: { ja: '頭へ', en: 'To the start' },
   playing: { ja: '再生中: {source}（{d} 秒）', en: 'Playing {source} ({d} s)' },
   // what is playing, when it is not a record of PS.com or a file (src/plugin/hub.ts)
   sourceAgent: { ja: 'エージェントのメッセージ', en: 'the agent\'s messages' },
@@ -104,21 +85,10 @@ export const WORDS = {
   openedRef: { ja: '開いている記録: {ref}（バージョン {version}）', en: 'Open: {ref} (version {version})' },
   openedFile: { ja: '開いている記録: {file}', en: 'Open: {file}' },
   openedNone: { ja: '記録は開いていません', en: 'No record is open' },
-  site: { ja: '現地: {site}', en: 'Site: {site}' },
-  siteHint: { ja: 'この現地（ps/{site}/…）のメッセージだけを表示し、記録します', en: 'Only messages of this site (ps/{site}/…) are shown and recorded' },
-  siteReset: { ja: '現地をもとに戻す', en: 'Back to the plugin\'s site' },
-  siteResetTitle: { ja: 'プラグインの設定の現地（{site}）に戻します。流れている動きの記録は空になります', en: 'Back to the site of the plugin\'s settings ({site}). The recording is cleared' },
-  siteChanged: { ja: '現地を {site} にしました', en: 'The site is now {site}' },
   // what to do on a hit (src/plugin/hub.ts collision), and the hits now
-  collisionTitle: { ja: '衝突時', en: 'On a hit' },
-  collisionOff: { ja: '調べない', en: 'Do not check' },
-  collisionNotify: { ja: '知らせるだけ', en: 'Only tell' },
-  collisionStopRobot: { ja: '当たったロボットを止める', en: 'Stop the robot that hit' },
-  collisionStopAll: { ja: '全体を止める', en: 'Stop everything' },
   collisionNow: { ja: '当たり: {a} と {b}', en: 'Hit: {a} and {b}' },
   collisionStopped: { ja: '{a} は {b} に当たるので止まりました', en: '{a} stopped before hitting {b}' },
   collisionPaused: { ja: '当たったので一時停止しました', en: 'Paused: a hit' },
-  resume: { ja: '続ける', en: 'Go on' },
 
   // the stream and saving
   records: { ja: '記録', en: 'Record' },
@@ -146,15 +116,6 @@ export const WORDS = {
   removedUnsent: { ja: '{name} を取り除きました', en: '{name} was removed' },
 
   // signing in and the agent
-  account: { ja: 'PS.com', en: 'PS.com' },
-  login: { ja: 'PS.com にログイン', en: 'Sign in to PS.com' },
-  loginCode: {
-    ja: '{url} にログインし、右上のアイコンの「VR ゴーグルをつなぐ」を選び、コード {code} を入力して「許可する」を押してください',
-    en: 'Sign in at {url}, choose "Connect a VR headset" from the icon at the top right, enter the code {code} and press "Allow"',
-  },
-  loginExpired: { ja: 'コードの期限が切れました。もう一度ログインしてください', en: 'The code expired. Sign in again' },
-  signedIn: { ja: '{handle} でログインしています', en: 'Signed in as {handle}' },
-  agentFrames: { ja: 'エージェントに映像を渡す', en: 'Share frames with the agent' },
 
   // the window
   failed: { ja: '操作できませんでした', en: 'That did not work' },

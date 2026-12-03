@@ -21,9 +21,9 @@ export function registerCollisionTools(server: McpServer, hub: Hub): void {
   });
 
   server.registerTool('ps_scene_collision', {
-    description: 'What to do when a replayed robot hits another, as the pane\'s 「衝突時」 does: off checks nothing, notify only tells (a hit and a clear event '
+    description: 'What to do when a replayed robot hits another, as 「衝突時」 of the ps pane node (Pane settings) does: off checks nothing, notify only tells (a hit and a clear event '
       + 'ps/<site>/<name>/event for both robots; the default), stopRobot stops the robot that would hit (its state is not shown, though the record keeps it), '
-      + 'stopAll pauses every play (ps_stream_resume goes on). Only replays stop: states from MQTT and moves by hand never do. The setting is kept on this machine, not in records. '
+      + 'stopAll pauses every play (ps_stream_resume goes on). Only replays stop: states from MQTT and moves by hand never do. The setting is kept on this machine, not in records; the next deploy of a ps pane node sets its own again. '
       + 'Answers mode and the status.',
     inputSchema: z.object({ mode: z.enum(['off', 'notify', 'stopRobot', 'stopAll']).describe('What to do on a hit.') }),
   }, async ({ mode }) => {
