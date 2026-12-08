@@ -24,7 +24,7 @@ const scout = { id: 'scout-1', product: 'physical-sandbox/scout:1', pose: { xyz:
 const arm = { id: 'so101-1', product: 'physical-sandbox/so101:1', pose: { xyz: [1, 0, 0], rpy: [0, 0, Math.PI / 2] } };
 
 async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any } = {}) {
-  const dom = new JSDOM('<!doctype html><body><div id="stage"><canvas id="c"></canvas></div><select id="place"></select></body>');
+  const dom = new JSDOM('<!doctype html><body><div id="stage"><canvas id="c"></canvas></div><select id="place"></select><select id="devices"></select></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
   setLang('ja');
@@ -34,13 +34,14 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const said: string[] = [];
     const where = new Map<string, [number, number]>([['scout-1', [0, 0]], ['so101-1', [1, 0]]]);
     const heading = new Map<string, number>([['scout-1', 0], ['so101-1', Math.PI / 2]]);
-    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][] };
+    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[] };
     const stage = {
       whereIs: (id: string) => where.get(id) ?? null,
       headingOf: (id: string) => heading.get(id) ?? null,
       setPicked: (id: string | null) => calls.picked.push(id),
       setHovered: (id: string | null) => calls.hovered.push(id),
       carry: (id: string, xy: [number, number] | null) => calls.carried.push([id, xy]),
+      focusOn: (id: string) => { calls.focused.push(id); return true; },
     };
     const api = {
       get: async () => ({ machines }),
@@ -52,7 +53,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const select = doc.getElementById('place') as HTMLSelectElement;
     let playing = opts.playing ?? false;
     const place = mountPlaceUi({
-      select, api, surface, stage, say: (t) => said.push(t),
+      select, devicesSelect: doc.getElementById('devices') as HTMLSelectElement, api, surface, stage, say: (t) => said.push(t),
       floorPointAt: floorAt, pagePointOf: pageOf, menuRoot: doc.getElementById('stage')!,
       playing: () => playing,
     });
@@ -64,7 +65,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const key = (k: string) => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     const settle = () => new Promise((done) => setTimeout(done, 0));
     const menu = () => doc.querySelector('.ps-pick-menu') as HTMLElement;
-    await fn({ doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
+    await fn({ devices: doc.getElementById('devices') as HTMLSelectElement, doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
   } finally {
     setLang(null);
     forgetLangListeners();
@@ -196,5 +197,27 @@ test('the pointer over a robot rings it, dashed', async () => {
     assert.equal(calls.hovered.at(-1), 'so101-1');
     ev('pointermove', 500, 500);
     assert.equal(calls.hovered.at(-1), null);
+  });
+});
+
+test('ロボット lists the robots placed; one chosen is picked (the ring) and looked at', async () => {
+  await mounted(async ({ devices, calls, doc, place }) => {
+    // 2026-12-08: on a town's background a robot is a few pixels, and had to be looked for
+    assert.equal(devices.getAttribute('aria-label'), 'ロボット');
+    assert.deepEqual([...devices.options].map((o) => [o.value, o.textContent]), [
+      ['', 'ロボット…'], ['scout-1', 'Scout（scout-1）'], ['so101-1', 'SO-101（so101-1）'],
+    ]);
+    devices.value = 'so101-1';
+    devices.dispatchEvent(new (doc.defaultView as any).Event('change', { bubbles: true }));
+    assert.equal(calls.picked.at(-1), 'so101-1');
+    assert.deepEqual(calls.focused, ['so101-1']);
+    // A product placed without its version is still named
+    place.setScene({ site: 'local', devices: [{ id: 's', product: 'physical-sandbox/scout', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }], names: {} } as any, []);
+    assert.equal(devices.options[1].textContent, 'Scout（s）');
+    // It is a menu, not a state: back on its prompt, and no 置き直す menu came up beside the pointer
+    assert.equal(devices.value, '');
+    // Nothing placed says so
+    place.setScene({ site: 'local', devices: [], names: {} } as any, []);
+    assert.deepEqual([...devices.options].map((o) => [o.textContent, o.disabled]), [['ロボット…', false], ['置かれているロボットはありません', true]]);
   });
 });

@@ -101,6 +101,8 @@ export interface HandStage {
   setPicked(id: string | null): void;
   setHovered(id: string | null): void;
   carry(id: string, xy: [number, number] | null): void;
+  /** Bring the eye to a robot (the stage's focusOn); a stage with a fixed camera has none. */
+  focusOn?(id: string): boolean;
 }
 
 export interface PlaceUi {
@@ -115,6 +117,8 @@ export interface PlaceUi {
 export function mountPlaceUi(opts: {
   /** 「配置」 in the bar. */
   select: HTMLSelectElement;
+  /** 「ロボット」 in the bar: the robots placed; one chosen is picked and looked at (2026-12-08). */
+  devicesSelect?: HTMLSelectElement;
   api: Api;
   /** What the pointer acts on (the stage's canvas). */
   surface: HTMLElement;
@@ -166,6 +170,38 @@ export function mountPlaceUi(opts: {
   }
   onLang(drawSelect);
 
+  // ---- ロボット: the robots placed. On a town's background one is a few pixels, and had to be looked for ----
+
+  const devicesSelect = opts.devicesSelect ?? null;
+  function drawDevices(): void {
+    if (!devicesSelect) return;
+    const option = (value: string, text: string, disabled = false) => Object.assign(document.createElement('option'), { value, textContent: text, disabled });
+    const labelOf = (row: PlacedRow) => {
+      // A placed product may be named without its version (physical-sandbox/g1 for physical-sandbox/g1:1)
+      const bare = (ref: string) => ref.replace(/:\d+$/, '');
+      const name = machines.find((m) => m.ref === row.product || bare(m.ref) === bare(row.product))?.label;
+      return name && name !== row.id ? `${name}（${row.id}）` : row.id;
+    };
+    devicesSelect.replaceChildren(
+      option('', word('devicesPrompt')),
+      ...(rows.length ? rows.map((row) => option(row.id, labelOf(row))) : [option('', word('devicesNone'), true)]),
+    );
+    devicesSelect.value = '';
+    devicesSelect.setAttribute('aria-label', word('devices'));
+  }
+  onLang(drawDevices);
+  devicesSelect?.addEventListener('change', () => {
+    const id = devicesSelect.value;
+    devicesSelect.value = '';
+    devicesSelect.blur();
+    if (!id || !rowOf(id)) return;
+    // Picked as a click on it picks it, with no menu beside a pointer that is not there
+    cancel();
+    pick(id);
+    opts.say(word('picked'));
+    stage.focusOn?.(id);
+  });
+
   async function refresh(): Promise<void> {
     let answer: Json;
     try {
@@ -176,6 +212,7 @@ export function mountPlaceUi(opts: {
     }
     offline = answer.offline === true;
     machines = machineRows(answer);
+    drawDevices();
     drawSelect();
     if (offline) opts.say(word('robotsOffline'));
   }
@@ -424,6 +461,7 @@ export function mountPlaceUi(opts: {
 
   function setScene(scene: PaneScene, missing: { deviceId: string; product: string }[]): void {
     rows = placedRows(scene, missing);
+    drawDevices();
     items = new Set(scene.devices.filter((d) => d.type === 'item').map((d) => d.id));
     // What was picked or carried is gone (removed, or another record opened): nothing waits any more
     if (picked !== null && !rowOf(picked)) pick(null);

@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import * as defaultRobotBuild from '../pscom/robot-build.js';
 import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/camera-model.js';
 import { fitRect } from '../pscom/fit-rect.js';
-import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 
@@ -126,6 +126,12 @@ export interface PaneStage {
    * where each goes and the way it takes, as PS.com's targetMarker and path (ROS x, y on the site).
    */
   setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean }>): void;
+  /**
+   * Bring the orbit camera to a robot, as close as its size asks (PS.com orbit.js focusOrbit;
+   * 2026-12-08): on a town's background one is a few pixels. False when it is not drawn, or the
+   * camera is a picture's solved one, which does not move.
+   */
+  focusOn(id: string): boolean;
   /** The picked robot (a device id): a solid orange ring at its feet, as PS.com's selection ring; null for none. */
   setPicked(id: string | null): void;
   /** The robot under the pointer: an orange dashed ring at its feet, as PS.com's hover ring; null for none. */
@@ -717,6 +723,16 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     return geo?.made === made ? found : null;
   }
 
+  function focusOn(id: string): boolean {
+    const h = held.get(id);
+    if (!h || solved) return false;
+    scene.updateMatrixWorld(true);
+    const at = h.holder.getWorldPosition(new THREE.Vector3());
+    orbit = focusOrbit(orbit, { x: at.x, y: at.y, z: at.z }, radiusOf(h), limits() as typeof DISTANCE_LIMITS);
+    applyCamera();
+    return true;
+  }
+
   function fit(): void {
     if (solved) return;
     scene.updateMatrixWorld(true);
@@ -877,6 +893,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     pagePointOf,
     setCollision,
     setDriveMarks,
+    focusOn,
     setPicked,
     setHovered,
     carry,

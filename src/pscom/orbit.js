@@ -1,5 +1,5 @@
-// Copied from app/src/orbit.js of ps-com (commit 8f3ac76).
-// Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/orbit.js of ps-com (commit e00f84e).
+// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * An orbit camera's numbers: where it looks (`target`), which way round and how high (`azimuth`,
@@ -80,3 +80,22 @@ export function panOrbit(orbit, dx, dy) {
 
 /** The factor one wheel event zooms by: away from you (deltaY < 0) comes closer. */
 export const wheelFactor = (deltaY) => Math.exp(deltaY * WHEEL_ZOOM);
+
+/** How many of a robot's radius off the eye sits when it is brought to one, and the least of that [m]. */
+export const FOCUS_SIZES = 12;
+export const FOCUS_MIN_M = 4;
+
+/**
+ * The orbit brought to a robot standing at `at` (a spot on the floor), `radiusM` wide: it is what
+ * is looked at, from as close as its size asks — never from farther than the eye already was, so
+ * choosing one does not push the eye away. The turn and the height looked from stay.
+ */
+export function focusOrbit(orbit, at, radiusM, limits = DISTANCE_LIMITS) {
+  const radius = Number.isFinite(radiusM) && radiusM > 0 ? radiusM : 0;
+  const wanted = clamp(Math.max(FOCUS_MIN_M, radius * FOCUS_SIZES), limits);
+  return {
+    ...orbit,
+    target: { x: at.x, y: at.y + defaultOrbit().target.y, z: at.z },
+    distance: Math.min(orbit.distance, wanted),
+  };
+}

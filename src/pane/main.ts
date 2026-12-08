@@ -324,9 +324,13 @@ new MutationObserver(() => stageBox.classList.toggle('ps-picking', floor.picking
 // 配置 and the hand on the stage (place-ui.ts)
 const placeSelect = document.createElement('select');
 placeSelect.id = 'ps-place';
+// ロボット: the robots placed (place-ui.ts)
+const devicesSelect = document.createElement('select');
+devicesSelect.id = 'ps-devices';
 let playingNow = false;
 const place = mountPlaceUi({
   select: placeSelect,
+  devicesSelect,
   api,
   surface: canvas,
   floorPointAt: (x, y) => stage.floorPointAt(x, y),
@@ -345,7 +349,7 @@ holdingRobot = () => place.holding();
 const saveMenu = barMenu('records');
 const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
-bar.append(backgroundMenu.menu, floorStart, placeSelect, saveMenu.menu);
+bar.append(backgroundMenu.menu, floorStart, placeSelect, devicesSelect, saveMenu.menu);
 
 // ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
 
@@ -363,6 +367,8 @@ function drawBands(status: PaneStatus): void {
 
 let scene: PaneScene | null = null;
 let deviceIds = '';
+/** The town's background the scene last showed (its JSON), '' for none. */
+let shownTown = '';
 /** This page, for the plugin's count of open panes. */
 const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 /**
@@ -394,6 +400,11 @@ const handlers: PaneHandlers = {
       // A new set of devices on the empty stage: the orbit camera takes them all in
       // (not on a public background: the town is the view there, and one robot in it is small)
       if (ids !== deviceIds && !shown.camera && shown.background?.kind !== 'geo') stage.fit();
+      // On a town's background the eye goes to the first robot instead, when the robots or the town
+      // change: 60 m off, it was a few pixels and had to be looked for (2026-12-08)
+      const town = shown.background?.kind === 'geo' ? JSON.stringify(shown.background) : '';
+      if (town && shown.devices.length && (ids !== deviceIds || town !== shownTown)) stage.focusOn(shown.devices[0].id);
+      shownTown = town;
       deviceIds = ids;
     });
   },
