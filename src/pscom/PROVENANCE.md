@@ -16,7 +16,7 @@ the same text as its source. Four exceptions, all marked:
 | Here | PS.com (app/src/) |
 | --- | --- |
 | camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js, catalog-client.js | the same name |
-| geo-frame.js, geo-background.js (copied again or first on 2026-11-26, from commit `8f3ac76`) | the same name |
+| geo-frame.js, geo-background.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate, `drawn`) | the same name |
 | orbit.js (copied again on 2026-12-08, from commit `e00f84e`: focusOrbit) | the same name |
 | geo-lookup.js (copied again on 2026-11-26, from commit `3640bc2`: plain buildings, the address search) | the same name |
 | collision.js (copied on 2026-12-01, from commit `30657fb`: robot boxes, overlapping pairs, the stop gate) | the same name |

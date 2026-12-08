@@ -85,6 +85,14 @@
     #ps-bands span { padding: 4px 9px; border-radius: 8px; background: rgba(20, 24, 32, 0.82); color: #e8eaee; font-size: 12px; line-height: 1.35; }
     #ps-bands span.ps-error { background: #b3261e; color: #fff; }
     /* The message (PS.com #status): at the foot of the picture, gone after a while */
+    /* A town's background on its way: it takes 10 to 30 seconds, and nothing else says it is still coming */
+    #ps-geo-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; display: flex;
+      align-items: center; gap: 10px; padding: 10px 16px; border-radius: 10px; background: rgba(20, 24, 32, 0.82); color: #fff;
+      pointer-events: none; white-space: nowrap; }
+    #ps-geo-loading[hidden] { display: none; }
+    #ps-geo-loading .ps-spin { width: 16px; height: 16px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #fff; animation: ps-spin 0.9s linear infinite; }
+    @keyframes ps-spin { to { transform: rotate(360deg); } }
     #ps-message { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3; margin: 0;
       width: max-content; max-width: min(92%, 520px); padding: 8px 14px; border-radius: 14px; text-align: center;
       background: rgba(17, 19, 24, 0.86); color: #e8eaee; font-size: 13px; line-height: 1.5; }
@@ -150,6 +158,7 @@
     <div id="ps-bands"></div>
     <div id="ps-floor-panel" hidden></div>
     <p id="ps-message" role="status"></p>
+    <div id="ps-geo-loading" role="status" hidden><span class="ps-spin" aria-hidden="true"></span><span id="ps-geo-loading-text"></span></div>
     <div id="ps-credit" hidden></div>
   </div>
   <dialog id="ps-geo-dialog"></dialog>

@@ -1,5 +1,5 @@
-// Copied from app/src/geo-background.js of ps-com (commit 8f3ac76).
-// Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/geo-background.js of ps-com (commit 99e9a78).
+// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * A public background under a record: the place at a latitude and longitude, drawn from open
@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import { TilesRenderer, GLTFExtensionsPlugin, DRACOLoader } from '../vendor/tiles.js';
 import { VectorTile, Pbf } from '../vendor/vector-tile.js';
-import { frameFromEcef, tileOf, tileSizeM } from './geo-frame.js';
+import { drawnGate, frameFromEcef, tileOf, tileSizeM } from './geo-frame.js';
 import { lookupBackground, GSI_PHOTO_MAX_ZOOM } from './geo-lookup.js';
 
 const GRID = 5;                 // photo tiles a side
@@ -58,10 +58,13 @@ export const tileUrl = (template, z, x, y) => template.replace('{z}', z).replace
  * @param {typeof fetch} [options.fetchImpl]
  * @param {() => THREE.Object3D[]} [options.casters]  what should throw a shadow on the ground (the machines)
  * @param {string} [options.dracoPath]     where the Draco decoder's files are
- * @returns {{ group, ready: Promise<object>, update(): void, dispose(): void, groundY: number|null }}
+ * @returns {{ group, ready: Promise<object>, drawn: Promise<void>, update(): void, dispose(): void, groundY: number|null }}
+ *   `ready`: the place was looked up (what was found). `drawn`: enough is drawn to stop saying it is loading
  */
 export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl = globalThis.fetch.bind(globalThis), casters = () => [], dracoPath = new URL('../vendor/draco/', import.meta.url).href }) {
   let disposed = false;
+  // When enough is drawn to stop saying it is loading (geo-frame.js's drawnGate; 2026-12-08)
+  const gate = drawnGate(GRID * GRID);
   const group = new THREE.Group();
   group.name = 'geo-background';
   // Inside `enu` x is east and z is south, whatever the record's bearing
@@ -191,7 +194,8 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.referrerPolicy = 'no-referrer';
-      img.onload = () => { if (!disposed) { pctx.drawImage(img, i * 256, j * 256); paintGround(); } };
+      img.onload = () => { if (!disposed) { pctx.drawImage(img, i * 256, j * 256); paintGround(); } gate.photo(); };
+      img.onerror = () => gate.photo();
       img.src = tileUrl(template, GSI_PHOTO_MAX_ZOOM, X0 + i, Y0 + j);
     }
   }
@@ -270,6 +274,7 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     tiles.group.matrixAutoUpdate = false;
     tiles.group.matrix.fromArray(frameFromEcef({ lat: anchor.lat, lon: anchor.lon, bearingDeg: 90 }, heightGuess));
     tiles.group.matrixWorldNeedsUpdate = true;
+    if (name === 'buildings') tiles.addEventListener('load-model', () => gate.model());
     tiles.addEventListener('load-model', ({ scene: model }) => model.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
@@ -334,8 +339,11 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
       if (found.buildings) addTiles('buildings', found.buildings);
       if (found.furniture) addTiles('furniture', found.furniture);
     }
+    gate.models(Boolean(found.buildings));
     return found;
   })();
+  // A lookup that failed has nothing more coming
+  ready.catch(() => gate.end());
 
   let frame = 0;
   function update() {
@@ -351,6 +359,7 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
 
   function dispose() {
     if (disposed) return;
+    gate.end();
     for (const t of tilesets) { world.remove(t.group); t.dispose(); }
     draco.dispose();
     for (const t of [photoTex, farTex, nearTex]) t.dispose();
@@ -364,5 +373,5 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     group.removeFromParent();
   }
 
-  return { group, ready, update, show, dispose, get groundY() { return groundY; }, tilesets };
+  return { group, ready, drawn: gate.drawn, update, show, dispose, get groundY() { return groundY; }, tilesets };
 }

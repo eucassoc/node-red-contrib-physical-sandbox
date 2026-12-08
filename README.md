@@ -54,6 +54,8 @@ picture keeps the whole width.
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
   Without a connection to PS.com, only the robots on this computer are listed.
+- **A sign while a background loads.** An address or latitude/longitude background takes 10 to 30 seconds. Until the
+  ground photos are in and the first buildings appear, a turning sign in the middle of the pane says it is loading.
 - **Finding what is placed.** "Placed…" lists the robots and other things placed. Choosing one picks it as a click does (the
   orange ring at its feet) and brings the view to it. On an address or latitude/longitude background the view
   starts 60 m off and a robot is small, so the view goes to the first robot on its own when the background comes up

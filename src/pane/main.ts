@@ -114,12 +114,26 @@ function drawCredit(found: GeoFound | null): void {
 
 const PROBLEM_WORD: Record<string, WordKey> = { 'no-plateau': 'geoNoPlateau', 'no-town': 'geoNoTown', 'lookup-failed': 'geoLookupFailed' };
 
+/** The sign in the middle of the stage while a town's background is on its way (2026-12-08). */
+const geoLoading = byId<HTMLDivElement>('ps-geo-loading');
+let geoLoadingFor: GeoPlace | null = null;
+function showGeoLoading(place: GeoPlace | null): void {
+  geoLoadingFor = place;
+  byId<HTMLSpanElement>('ps-geo-loading-text').textContent = word('geoLoading');
+  geoLoading.hidden = !place;
+}
+
 async function showGeo(place: GeoPlace): Promise<void> {
   dropBackground();
+  showGeoLoading(place);
+  // Down again once enough is drawn, unless another place was asked for meanwhile
+  const drawn = (): void => { void stage.whenGeoDrawn().then(() => { if (geoLoadingFor === place) showGeoLoading(null); }); };
   drawCredit({ town: null, credits: [{ id: 'gsi', href: 'https://maps.gsi.go.jp/development/ichiran.html' }], problem: null });
   say(word('geoLoading'));
-  const found = await stage.setGeo(place);
-  if (!found) return;   // another place came meanwhile
+  // A lookup that failed has nothing more coming: the sign goes with it
+  const found = await stage.setGeo(place).catch((e: unknown) => { if (geoLoadingFor === place) showGeoLoading(null); throw e; });
+  if (!found) { if (geoLoadingFor === place) showGeoLoading(null); return; }   // another place came meanwhile
+  drawn();
   drawCredit(found);
   say(found.problem ? word(PROBLEM_WORD[found.problem] ?? 'geoLookupFailed') : word('geoShown', { town: found.town ?? '' }));
 }
@@ -131,6 +145,7 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   backgroundKey = key;
   if (bg?.kind === 'geo') { await showGeo(bg); return; }
   // A picture, or nothing: the public background is taken down
+  showGeoLoading(null);
   void stage.setGeo(null);
   drawCredit(null);
   if (!bg) { dropBackground(); return; }

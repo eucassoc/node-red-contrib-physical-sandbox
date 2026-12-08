@@ -1,5 +1,5 @@
-// Copied from app/src/geo-frame.js of ps-com (commit 8f3ac76).
-// Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/geo-frame.js of ps-com (commit 99e9a78).
+// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * Where a record's frame sits on the earth, in numbers. **Touches neither three nor the DOM.**
@@ -92,4 +92,33 @@ export function siteOfTile(anchor, zoom, tx, ty) {
   const east = (tx - own.x) * size, north = -(ty - own.y) * size;
   const b = (anchor.bearingDeg ?? 0) * RAD;
   return [east * Math.sin(b) + north * Math.cos(b), east * Math.cos(b) - north * Math.sin(b)];
+}
+
+/**
+ * When a public background is drawn enough to stop saying it is loading: every ground photo in (or
+ * failed), and — where buildings are to come — the first of their models, or `modelWaitMs` after
+ * they were asked for, so buildings that never come do not keep the sign up. `end()` settles it at
+ * once (taken down, or the lookup failed). Pure: geo-background.js feeds it.
+ *
+ * @param {number} photos  how many ground photos are asked for
+ * @returns {{ drawn: Promise<void>, photo(): void, models(expected: boolean): void, model(): void, end(): void }}
+ */
+export function drawnGate(photos, { wait = (fn, ms) => setTimeout(fn, ms), modelWaitMs = 15000 } = {}) {
+  let left = photos;
+  let models = null; // not known yet / none to come / waited for
+  let settle;
+  const drawn = new Promise((done) => { settle = done; });
+  const check = () => { if (left <= 0 && models === false) settle(); };
+  return {
+    drawn,
+    photo() { left -= 1; check(); },
+    models(expected) {
+      if (models !== null) return;
+      models = Boolean(expected);
+      if (models) wait(() => { models = false; check(); }, modelWaitMs);
+      check();
+    },
+    model() { if (models !== null) { models = false; check(); } },
+    end() { settle(); },
+  };
 }

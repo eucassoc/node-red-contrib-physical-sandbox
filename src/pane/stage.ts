@@ -95,6 +95,11 @@ export interface PaneStage {
    * when another place came meanwhile.
    */
   setGeo(place: GeoPlace | null): Promise<GeoFound | null>;
+  /**
+   * Settles when the public background shown now is drawn enough to stop saying it is loading
+   * (PS.com geo-background.js `drawn`; 2026-12-08), at once when there is none.
+   */
+  whenGeoDrawn(): Promise<void>;
   fit(): void;
   /** Size and place everything again (the canvas changed size). */
   layout(): void;
@@ -884,6 +889,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setCamera,
     setBackground,
     setGeo,
+    whenGeoDrawn: () => (geo?.made as { drawn?: Promise<void> } | undefined)?.drawn ?? Promise.resolve(),
     fit,
     layout,
     frame,
