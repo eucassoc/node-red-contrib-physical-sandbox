@@ -16,9 +16,9 @@ the same text as its source. Four exceptions, all marked:
 | Here | PS.com (app/src/) |
 | --- | --- |
 | camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js, catalog-client.js | the same name |
-| geo-frame.js, geo-background.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate, `drawn`) | the same name |
+| geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-08, from commit `d145017`: `drawn`, the wait limit) | the same name |
 | orbit.js (copied again on 2026-12-08, from commit `e00f84e`: focusOrbit) | the same name |
-| geo-lookup.js (copied again on 2026-11-26, from commit `3640bc2`: plain buildings, the address search) | the same name |
+| geo-lookup.js (copied again on 2026-12-08, from commit `d145017`: a lookup that does not answer is given up on) | the same name |
 | collision.js (copied on 2026-12-01, from commit `30657fb`: robot boxes, overlapping pairs, the stop gate) | the same name |
 | drive-defaults.js, drive-geometry.js, drive-speed.js, drive-poses.js, drive-path.js (copied on 2026-12-03, from commit `d9bf4a9`: planning a drive to a floor point) | the same name |
 | mover-drive.js (copied on 2026-12-03, from commit `d9bf4a9`; its two imports point to this folder, as seams) | devices/mover-drive.js |

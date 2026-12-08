@@ -1,5 +1,5 @@
-// Copied from app/src/geo-lookup.js of ps-com (commit 3640bc2).
-// Copied 2026-11-26, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/geo-lookup.js of ps-com (commit d145017).
+// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * From a latitude and longitude to the public data a background is drawn from. **Touches neither
@@ -63,6 +63,30 @@ export function chooseDatasets(datasets) {
 }
 
 /**
+ * How long a lookup door is waited for. GSI's reverse geocoder went silent on 2026-12-08: without a
+ * limit the stage said "loading" for ever. A door that is late is treated as one that is down.
+ */
+export const LOOKUP_WAIT_MS = 10000;
+
+/** `fetchImpl(url, init)` and its JSON, or a throw when no answer came within `waitMs` (the request is aborted). */
+async function askJson(fetchImpl, url, init, { waitMs = LOOKUP_WAIT_MS, wait = (fn, ms) => setTimeout(fn, ms) } = {}) {
+  const stop = new AbortController();
+  let timer;
+  const late = new Promise((_, fail) => { timer = wait(() => { stop.abort(); fail(new Error('late')); }, waitMs); });
+  try {
+    return await Promise.race([
+      (async () => {
+        const answer = await fetchImpl(url, { ...init, signal: stop.signal });
+        return answer.ok ? { ok: true, body: await answer.json() } : { ok: false, body: null };
+      })(),
+      late,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
  * An address (or a place name) → `{ place: { lat, lon, title }, problem: null }`, by GSI's address
  * search, the one GSI's own map uses (CORS `*`, no key). The first answer is taken.
  * GSI says (gsimaps issue 29, 2015) it is meant mainly for its own map, may not last and may change
@@ -70,14 +94,14 @@ export function chooseDatasets(datasets) {
  * Only the typed words go; the place found is what a record keeps, never the address.
  */
 const ADDRESS_SEARCH = 'https://msearch.gsi.go.jp/address-search/AddressSearch';
-export async function findAddress(text, fetchImpl = globalThis.fetch) {
+export async function findAddress(text, fetchImpl = globalThis.fetch, waiting = {}) {
   const words = String(text ?? '').trim().slice(0, 100);
   if (!words) return { place: null, problem: 'not-found' };
   let answers;
   try {
-    const answer = await fetchImpl(`${ADDRESS_SEARCH}?q=${encodeURIComponent(words)}`);
+    const answer = await askJson(fetchImpl, `${ADDRESS_SEARCH}?q=${encodeURIComponent(words)}`, undefined, waiting);
     if (!answer.ok) return { place: null, problem: 'search-failed' };
-    answers = await answer.json();
+    answers = answer.body;
   } catch {
     return { place: null, problem: 'search-failed' };
   }
@@ -95,28 +119,28 @@ const PLATEAU_CREDIT = Object.freeze({ id: 'plateau', href: PLATEAU_PAGE });
 /**
  * What to draw at a place: `{ photo, buildings, furniture, roads, town, year, credits, problem }`.
  * `problem` is null, or why there is only the photo ground: 'no-town' (the sea, abroad),
- * 'no-plateau' (a town PLATEAU has not made), 'lookup-failed' (a door was down).
+ * 'no-plateau' (a town PLATEAU has not made), 'lookup-failed' (a door was down, or did not answer within LOOKUP_WAIT_MS).
  */
-export async function lookupBackground({ lat, lon }, fetchImpl = globalThis.fetch) {
+export async function lookupBackground({ lat, lon }, fetchImpl = globalThis.fetch, waiting = {}) {
   const bare = (problem) => ({ photo: GSI_PHOTO, buildings: null, furniture: null, roads: null, town: null, year: null, credits: [GSI_CREDIT], problem });
   let code;
   try {
-    const answer = await fetchImpl(`${GEOCODER}?lat=${lat}&lon=${lon}`);
+    const answer = await askJson(fetchImpl, `${GEOCODER}?lat=${lat}&lon=${lon}`, undefined, waiting);
     if (!answer.ok) return bare('lookup-failed');
-    code = (await answer.json())?.results?.muniCd;
+    code = answer.body?.results?.muniCd;
   } catch {
     return bare('lookup-failed');
   }
   if (typeof code !== 'string' || !/^\d{5}$/.test(code)) return bare('no-town');
   let data;
   try {
-    const answer = await fetchImpl(CATALOGUE, {
+    const answer = await askJson(fetchImpl, CATALOGUE, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ query: QUERY, variables: { code } }),
-    });
+    }, waiting);
     if (!answer.ok) return bare('lookup-failed');
-    data = (await answer.json())?.data;
+    data = answer.body?.data;
   } catch {
     return bare('lookup-failed');
   }

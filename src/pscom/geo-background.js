@@ -1,4 +1,4 @@
-// Copied from app/src/geo-background.js of ps-com (commit 99e9a78).
+// Copied from app/src/geo-background.js of ps-com (commit d145017).
 // Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
@@ -29,7 +29,7 @@ import * as THREE from 'three';
 import { TilesRenderer, GLTFExtensionsPlugin, DRACOLoader } from '../vendor/tiles.js';
 import { VectorTile, Pbf } from '../vendor/vector-tile.js';
 import { drawnGate, frameFromEcef, tileOf, tileSizeM } from './geo-frame.js';
-import { lookupBackground, GSI_PHOTO_MAX_ZOOM } from './geo-lookup.js';
+import { lookupBackground, GSI_PHOTO_MAX_ZOOM, LOOKUP_WAIT_MS } from './geo-lookup.js';
 
 const GRID = 5;                 // photo tiles a side
 const FAR_PX = 4096;            // the whole ground's canvas
@@ -294,7 +294,8 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.referrerPolicy = 'no-referrer';
-    await new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; img.src = `https://cyberjapandata.gsi.go.jp/xyz/dem_png/${z}/${Math.floor(t.x)}/${Math.floor(t.y)}.png`; });
+    // Not waited for longer than a lookup door (geo-lookup.js LOOKUP_WAIT_MS): the guess of 40 m does
+    await new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; setTimeout(resolve, LOOKUP_WAIT_MS); img.src = `https://cyberjapandata.gsi.go.jp/xyz/dem_png/${z}/${Math.floor(t.x)}/${Math.floor(t.y)}.png`; });
     if (!img.naturalWidth) return;
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const g = c.getContext('2d', { willReadFrequently: true });
