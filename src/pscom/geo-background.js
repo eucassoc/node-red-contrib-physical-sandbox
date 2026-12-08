@@ -1,4 +1,4 @@
-// Copied from app/src/geo-background.js of ps-com (commit d145017).
+// Copied from app/src/geo-background.js of ps-com (commit 25505cc).
 // Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
@@ -29,7 +29,7 @@ import * as THREE from 'three';
 import { TilesRenderer, GLTFExtensionsPlugin, DRACOLoader } from '../vendor/tiles.js';
 import { VectorTile, Pbf } from '../vendor/vector-tile.js';
 import { drawnGate, frameFromEcef, tileOf, tileSizeM } from './geo-frame.js';
-import { lookupBackground, GSI_PHOTO_MAX_ZOOM, LOOKUP_WAIT_MS } from './geo-lookup.js';
+import { lookupBackground, GSI_PHOTO, GSI_PHOTO_MAX_ZOOM, LOOKUP_WAIT_MS } from './geo-lookup.js';
 
 const GRID = 5;                 // photo tiles a side
 const FAR_PX = 4096;            // the whole ground's canvas
@@ -222,7 +222,7 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
       }
     })));
     if (disposed) return;
-    roads = got;
+    roads = roads.concat(got);   // several towns near a border each bring their own
     paintGround();
   }
 
@@ -310,11 +310,12 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
   let groundY = null;
   const vtx = new THREE.Vector3(), toEnuNow = new THREE.Matrix4();
   function findGround() {
-    const bldg = tilesets.find((t) => t.name === 'buildings');
-    if (!bldg) return;
+    const bldgs = tilesets.filter((t) => t.name === 'buildings');
+    if (!bldgs.length) return;
     toEnuNow.copy(enu.matrixWorld).invert();
     const ys = [];
-    bldg.group.traverse((o) => {
+    // Every town's buildings: near a border the nearest ones may be the neighbour's
+    for (const bldg of bldgs) bldg.group.traverse((o) => {
       if (!o.isMesh) return;
       const pos = o.geometry.attributes.position;
       for (let i = 0; i < pos.count; i += 1) {
@@ -329,18 +330,30 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
   }
 
   // ---- start ---------------------------------------------------------------
+  // The places looked up before, kept in this browser alone: drawn from there when the doors are
+  // down (geo-lookup.js). Storage that is refused is as none.
+  const memory = {
+    get(key) { try { return JSON.parse(globalThis.localStorage?.getItem(`ps-geo:${key}`) ?? 'null'); } catch { return null; } },
+    set(key, value) { try { globalThis.localStorage?.setItem(`ps-geo:${key}`, JSON.stringify(value)); } catch { /* not kept */ } },
+  };
+  // The photo ground needs no lookup: it is on its way before the town is known (2026-12-08: a
+  // silent door kept the whole place from showing)
+  loadPhoto(GSI_PHOTO);
   const ready = (async () => {
-    const found = await lookupBackground(anchor, fetchImpl);
+    const found = await lookupBackground(anchor, fetchImpl, { memory });
     if (disposed) return found;
-    loadPhoto(found.photo);
-    if (found.roads) loadRoads(found.roads).catch(() => {});
-    if (found.buildings || found.furniture) {
+    // The town itself, then the others PLATEAU named near a border
+    const towns = [found, ...(Array.isArray(found.others) ? found.others : [])];
+    for (const t of towns) if (t.roads) loadRoads(t.roads).catch(() => {});
+    if (towns.some((t) => t.buildings || t.furniture)) {
       await guessHeight().catch(() => {});
       if (disposed) return found;
-      if (found.buildings) addTiles('buildings', found.buildings);
-      if (found.furniture) addTiles('furniture', found.furniture);
+      for (const t of towns) {
+        if (t.buildings) addTiles('buildings', t.buildings);
+        if (t.furniture) addTiles('furniture', t.furniture);
+      }
     }
-    gate.models(Boolean(found.buildings));
+    gate.models(towns.some((t) => t.buildings));
     return found;
   })();
   // A lookup that failed has nothing more coming

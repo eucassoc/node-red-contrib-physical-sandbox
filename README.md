@@ -307,7 +307,10 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 - A background by address or latitude and longitude is fetched by this browser straight from GSI and PLATEAU (never
   through Node-RED or PS.com): they see which place is looked at. GSI says its
   address search is meant mainly for its own map and may change or stop without notice. PLATEAU's delivery is a trial without a promise of
-  service; when it cannot be reached only the aerial photo is shown.
+  service; when it cannot be reached only the aerial photo is shown. Which municipality the place is in is asked
+  of GSI; when it has not answered in 4 seconds PLATEAU is asked which municipalities are near, and all of them are
+  shown (near a border the neighbour's buildings are shown too). A lookup is given up on after 10 seconds. Where a
+  place's data was found is kept in this browser (localStorage) and used when the lookups do not answer.
 - When an agent chooses the background by an address (`ps_scene_background`), Node-RED sends the address to GSI's
   address search (the pane's own search goes from the browser). A latitude and longitude is not searched. The
   drawing is still fetched by the browser.

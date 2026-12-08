@@ -1,13 +1,14 @@
-// Copied from app/src/geo-lookup.js of ps-com (commit d145017).
+// Copied from app/src/geo-lookup.js of ps-com (commit 25505cc).
 // Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * From a latitude and longitude to the public data a background is drawn from. **Touches neither
  * three nor the DOM**; `fetch` is handed in.
  *
- * Two public doors, both open to a browser (CORS `*`, no key; looked at on 2026-11-26):
+ * Three public doors, all open to a browser (CORS `*`, no key; looked at on 2026-11-26 and 2026-12-08):
  *   1. GSI's reverse geocoder: the coordinates → the municipality's five-digit code.
- *   2. PLATEAU's data catalogue (GraphQL): the code → that municipality's datasets.
+ *   1'. PLATEAU's CityGML search by a box: the towns near the coordinates, when 1 is late or down.
+ *   2. PLATEAU's data catalogue (GraphQL): the code(s) → the datasets.
  * The ground photo is a GSI tile layer and needs no lookup.
  *
  * PLATEAU's delivery is a trial with no promise of service (its own words), so every failure here
@@ -28,7 +29,9 @@ export const PLATEAU_PAGE = 'https://www.mlit.go.jp/plateau/';
 
 const GEOCODER = 'https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress';
 const CATALOGUE = 'https://api.plateauview.mlit.go.jp/datacatalog/graphql';
-const QUERY = 'query($code: AreaCode!) { area(code: $code) { name } datasets(input: { areaCodes: [$code] }) { year type { code } ... on PlateauDataset { items { name url format lod texture } } } }';
+/** PLATEAU's search of its CityGML files by a box (`r:west,south,east,north`): the towns that have files there. */
+const NEAR_TOWNS = 'https://api.plateauview.mlit.go.jp/datacatalog/citygml/';
+const QUERY = 'query($code: AreaCode!, $codes: [AreaCode!]!) { area(code: $code) { name } datasets(input: { areaCodes: $codes }) { year type { code } ... on PlateauDataset { cityCode wardCode items { name url format lod texture } } } }';
 
 const https = (url) => (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null);
 
@@ -77,7 +80,7 @@ async function askJson(fetchImpl, url, init, { waitMs = LOOKUP_WAIT_MS, wait = (
     return await Promise.race([
       (async () => {
         const answer = await fetchImpl(url, { ...init, signal: stop.signal });
-        return answer.ok ? { ok: true, body: await answer.json() } : { ok: false, body: null };
+        return answer.ok ? { ok: true, status: answer.status, body: await answer.json() } : { ok: false, status: answer.status, body: null };
       })(),
       late,
     ]);
@@ -116,41 +119,104 @@ export async function findAddress(text, fetchImpl = globalThis.fetch, waiting = 
 const GSI_CREDIT = Object.freeze({ id: 'gsi', href: GSI_TILES_PAGE });
 const PLATEAU_CREDIT = Object.freeze({ id: 'plateau', href: PLATEAU_PAGE });
 
+/** How long GSI is waited for before PLATEAU's own answer of which towns are near is taken instead. */
+export const TOWN_WAIT_MS = 4000;
+/** Half the side of the box PLATEAU is asked about, in degrees (about 20 m). */
+const NEAR_DEG = 0.0002;
+/** No more towns than this are drawn at once (a corner where many meet). */
+const MAX_TOWNS = 6;
+const isCode = (code) => typeof code === 'string' && /^\d{5}$/.test(code);
+
+/** What was kept of a place, as far as it can be trusted: https addresses only, short words. */
+function fromMemory(kept) {
+  if (!kept || typeof kept !== 'object') return null;
+  const part = (o) => ({ buildings: https(o?.buildings), furniture: https(o?.furniture), roads: https(o?.roads) });
+  const first = part(kept);
+  const others = (Array.isArray(kept.others) ? kept.others : []).slice(0, MAX_TOWNS).map(part);
+  if (!first.buildings && !first.furniture && !first.roads && !others.length) return null;
+  return {
+    photo: GSI_PHOTO, ...first, others,
+    town: typeof kept.town === 'string' ? kept.town.slice(0, 40) : null,
+    year: Number(kept.year) || null,
+    credits: [GSI_CREDIT, PLATEAU_CREDIT], problem: null, remembered: true,
+  };
+}
+
 /**
- * What to draw at a place: `{ photo, buildings, furniture, roads, town, year, credits, problem }`.
+ * What to draw at a place: `{ photo, buildings, furniture, roads, others, town, year, credits, problem }`.
+ * `others` are more towns' `{ buildings, furniture, roads }` to draw with the first (see below).
  * `problem` is null, or why there is only the photo ground: 'no-town' (the sea, abroad),
  * 'no-plateau' (a town PLATEAU has not made), 'lookup-failed' (a door was down, or did not answer within LOOKUP_WAIT_MS).
+ *
+ * Which town: GSI's reverse geocoder names exactly one, and when it answers within TOWN_WAIT_MS
+ * that one is drawn. When it does not (it went silent on 2026-12-08), PLATEAU's own search by a
+ * box of longitude and latitude is taken: it answers by the square-kilometre mesh, so near a border
+ * it names several towns, and all of them are drawn (up to MAX_TOWNS).
+ *
+ * `waiting.memory` (`{ get(key), set(key, value) }`, optional): a place found is kept by its
+ * latitude and longitude to four decimals, and drawn from there when the doors are down.
  */
 export async function lookupBackground({ lat, lon }, fetchImpl = globalThis.fetch, waiting = {}) {
-  const bare = (problem) => ({ photo: GSI_PHOTO, buildings: null, furniture: null, roads: null, town: null, year: null, credits: [GSI_CREDIT], problem });
-  let code;
-  try {
-    const answer = await askJson(fetchImpl, `${GEOCODER}?lat=${lat}&lon=${lon}`, undefined, waiting);
-    if (!answer.ok) return bare('lookup-failed');
-    code = answer.body?.results?.muniCd;
-  } catch {
-    return bare('lookup-failed');
+  const bare = (problem) => ({ photo: GSI_PHOTO, buildings: null, furniture: null, roads: null, others: [], town: null, year: null, credits: [GSI_CREDIT], problem });
+  const key = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+  const down = () => {
+    let kept = null;
+    try { kept = fromMemory(waiting.memory?.get(key)); } catch { kept = null; }
+    return kept ?? bare('lookup-failed');
+  };
+
+  // Both asked at once: the second is only read when the first is late or down
+  const gsi = askJson(fetchImpl, `${GEOCODER}?lat=${lat}&lon=${lon}`, undefined, { ...waiting, waitMs: waiting.townWaitMs ?? Math.min(TOWN_WAIT_MS, waiting.waitMs ?? TOWN_WAIT_MS) })
+    .then((a) => (a.ok ? { answered: true, code: a.body?.results?.muniCd } : { answered: false }), () => ({ answered: false }));
+  const box = [lon - NEAR_DEG, lat - NEAR_DEG, lon + NEAR_DEG, lat + NEAR_DEG].map((n) => n.toFixed(5)).join(',');
+  const near = askJson(fetchImpl, `${NEAR_TOWNS}r:${box}`, undefined, waiting)
+    .then((a) => (a.ok ? { answered: true, cities: Array.isArray(a.body?.cities) ? a.body.cities : [] } : { answered: a.status === 404, cities: [] }), () => ({ answered: false, cities: [] }));
+
+  const one = await gsi;
+  let codes, names = null;
+  if (one.answered && isCode(one.code)) {
+    codes = [one.code];
+  } else {
+    const many = await near;
+    const cities = many.cities.filter((c) => isCode(c?.cityCode)).slice(0, MAX_TOWNS);
+    if (!cities.length) {
+      if (one.answered) return bare('no-town');
+      return many.answered ? bare('no-plateau') : down();
+    }
+    codes = cities.map((c) => c.cityCode);
+    names = new Map(cities.map((c) => [c.cityCode, typeof c.cityName === 'string' ? c.cityName : '']));
   }
-  if (typeof code !== 'string' || !/^\d{5}$/.test(code)) return bare('no-town');
+
   let data;
   try {
     const answer = await askJson(fetchImpl, CATALOGUE, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query: QUERY, variables: { code } }),
+      body: JSON.stringify({ query: QUERY, variables: { code: codes[0], codes } }),
     }, waiting);
-    if (!answer.ok) return bare('lookup-failed');
+    if (!answer.ok) return down();
     data = answer.body?.data;
   } catch {
-    return bare('lookup-failed');
+    return down();
   }
-  const chosen = chooseDatasets(data?.datasets);
-  if (!chosen.buildings && !chosen.roads && !chosen.furniture) return bare('no-plateau');
-  return {
+  const sets = Array.isArray(data?.datasets) ? data.datasets : [];
+  // One town: all that came is its own. Several: each town's sets apart, towns with nothing left out
+  const towns = names
+    ? codes.map((code) => ({ code, ...chooseDatasets(sets.filter((d) => (d?.wardCode ?? d?.cityCode) === code)) })).filter((t) => t.buildings || t.roads || t.furniture)
+    : [{ code: codes[0], ...chooseDatasets(sets) }].filter((t) => t.buildings || t.roads || t.furniture);
+  if (!towns.length) return bare('no-plateau');
+  const [first, ...rest] = towns;
+  const town = names
+    ? towns.map((t) => names.get(t.code)).filter(Boolean).join('・')
+    : (typeof data?.area?.name === 'string' ? data.area.name : '');
+  const found = {
     photo: GSI_PHOTO,
-    ...chosen,
-    town: typeof data?.area?.name === 'string' ? data.area.name.slice(0, 40) : null,
+    buildings: first.buildings, furniture: first.furniture, roads: first.roads, year: first.year,
+    others: rest.map((t) => ({ buildings: t.buildings, furniture: t.furniture, roads: t.roads })),
+    town: town ? town.slice(0, 40) : null,
     credits: [GSI_CREDIT, PLATEAU_CREDIT],
     problem: null,
   };
+  try { waiting.memory?.set(key, { buildings: found.buildings, furniture: found.furniture, roads: found.roads, others: found.others, town: found.town, year: found.year }); } catch { /* not kept */ }
+  return found;
 }
