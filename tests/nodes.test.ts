@@ -999,3 +999,106 @@ test('a ps play node without "open in the pane" leaves the pane as it is', async
   assert.deepEqual(hub.scene().devices, []);
   hub.close();
 });
+
+// ---- a scene per flow tab (2026-12-08) ----
+
+/** A hub that notes what the nodes ask of it about flow tabs, in order. */
+function flowHub() {
+  const calls: any[] = [];
+  const handListeners = new Set<(m: any) => void>();
+  const eventListeners = new Set<(m: any) => void>();
+  const hub = {
+    calls,
+    shown: 'tabA' as string | null,
+    hand(m: any) { for (const l of handListeners) l(m); },
+    emit(m: any) { for (const l of eventListeners) l(m); },
+    clock: fakeClock(START),
+    scene: () => ({ site: 'rec-site' }),
+    joinFlow(z: unknown, id: string) { calls.push(['join', z, id]); return { id: z === 'tabA' || z === 'tabB' ? z : null, leave: () => { calls.push(['leave', z, id]); } }; },
+    showFlow(id: string) { calls.push(['show', id]); return true; },
+    shownFlow: () => hub.shown,
+    open(record: any) { calls.push(['open', record.equipment.site.id]); },
+    take(message: any, from: string, opts: any) { calls.push(['take', message.topic, from, opts]); return { ok: true }; },
+    pushPlayed(message: any, opts: any) { calls.push(['played', message.topic, opts]); return { held: false }; },
+    playStarted(_starts: unknown, opts: any) { calls.push(['started', opts]); },
+    playEnded(opts: any) { calls.push(['ended', opts]); },
+    onHand(l: (m: any) => void) { handListeners.add(l); return () => { handListeners.delete(l); }; },
+    onEvent(l: (m: any) => void) { eventListeners.add(l); return () => { eventListeners.delete(l); }; },
+  };
+  return hub;
+}
+
+const tabs = [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'tabB', type: 'tab', label: 'B' }];
+
+test('a ps in joins the scene of its flow tab, gives its states to the hub with that tab, and leaves when it is closed', async () => {
+  const hub = flowHub();
+  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabB', name: '', site: '', wires: [['out'], []] }, { id: 'out', type: 'helper', z: 'tabB' }]);
+  assert.deepEqual(hub.calls, [['join', 'tabB', 'in']]);
+  const out = collect('out');
+  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
+  await settle();
+  assert.deepEqual(hub.calls[1], ['take', 'ps/local/arm/state', 'mqtt', { retained: false, source: 'in', flow: 'tabB' }]);
+  assert.equal(out.length, 1, 'the state goes on to the output whichever tab is shown');
+  await helper.unload();
+  assert.deepEqual(hub.calls.at(-1), ['leave', 'tabB', 'in']);
+});
+
+test('a ps in sends on the hand\'s messages and the hits only while its own flow tab is the one shown', async () => {
+  const hub = flowHub();
+  await helper.load(withHub(hub), [...tabs,
+    { id: 'in', type: 'ps in', z: 'tabB', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'out', type: 'helper', z: 'tabB' }, { id: 'events', type: 'helper', z: 'tabB' }]);
+  const out = collect('out');
+  const events = collect('events');
+  const moved = { topic: 'ps/local/arm/state', payload: { at: 1, type: 'mover', position: [0, 0, 0], yaw: 0 } };
+  const hit = { topic: 'ps/local/arm/event', payload: { at: 1, event: 'hit', with: 'b' } };
+  hub.hand(moved);
+  hub.emit(hit);
+  await settle();
+  assert.deepEqual([out.length, events.length], [0, 0], 'tab A is shown: they are its robots');
+  hub.shown = 'tabB';
+  hub.hand(moved);
+  hub.emit(hit);
+  await settle();
+  assert.deepEqual([out.length, events.length], [1, 1]);
+});
+
+test('a ps play shows its flow tab\'s scene first, then opens and plays there, every state with its tab', async () => {
+  const hub = flowHub();
+  await helper.load(withHub(hub), [...tabs, { ...playFlow({ openInPane: true })[0], z: 'tabA' }, { id: 'out', type: 'helper', z: 'tabA' }]);
+  assert.deepEqual(hub.calls, [['join', 'tabA', 'play']]);
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  assert.deepEqual(hub.calls.slice(1, 5), [
+    ['show', 'tabA'],
+    ['open', 'rec-site'],
+    ['started', { flow: 'tabA' }],
+    ['played', 'ps/rec-site/arm/state', { source: 'play', flow: 'tabA' }],
+  ]);
+  helper.getNode('play').receive({ payload: 'stop' });
+  await settle();
+  assert.deepEqual(hub.calls.at(-1), ['ended', { flow: 'tabA' }]);
+  await helper.unload();
+  assert.ok(hub.calls.some((c) => c[0] === 'leave' && c[2] === 'play'));
+});
+
+test('two ps play nodes on two flow tabs each play into their own scene, and the last one started is the one shown', async () => {
+  const clock = fakeClock(START);
+  const real = await plainHub(clock);
+  await helper.load(withHub(real), [...tabs,
+    { ...playFlow({ openInPane: true })[0], id: 'playA', z: 'tabA' },
+    { ...playFlow()[0], id: 'playB', z: 'tabB' },
+    { id: 'out', type: 'helper' }]);
+  assert.deepEqual(real.status().flows.map((f) => f.id), ['tabA', 'tabB']);
+  helper.getNode('playA').receive({ payload: 'start' });
+  await settle();
+  assert.equal(real.status().shown, 'tabA');
+  assert.deepEqual(real.scene().devices.map((d) => d.id), ['arm', 'box']);
+  helper.getNode('playB').receive({ payload: 'start' });
+  await settle();
+  assert.equal(real.status().shown, 'tabB');
+  assert.deepEqual(real.scene().devices, [], 'without "open in the pane" nothing is put into tab B\'s scene');
+  real.showFlow('tabA');
+  assert.deepEqual(real.scene().devices.map((d) => d.id), ['arm', 'box']);
+  real.close();
+});

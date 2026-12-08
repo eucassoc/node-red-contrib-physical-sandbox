@@ -12,6 +12,10 @@
  * take each robot of the record where it first is. On `stopAll` the node pauses with the hub (a hit)
  * and goes on when the hub does.
  *
+ * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): each start shows that
+ * tab's scene in the pane first, and its states are given to the hub with the tab, which takes them
+ * only while that scene is the one shown. They go out on the output either way.
+ *
  * Commands (`msg.payload`): `start` plays from the beginning (also while playing), `stop` stops
  * where it is, `rewind` stops and goes back to the beginning without sending anything; or
  * `{command, speed?, loop?}`, whose speed and loop win over the node's settings.
@@ -80,6 +84,10 @@ export default function psPlayNode(RED: NodeAPI): void {
     let generation = 0;
     let lastShown = -Infinity;
 
+    // The scene of this node's flow tab (an older hub has one scene for all), and what says so to the hub
+    const flow = hubOf()?.joinFlow?.((node as any).z, node.id);
+    const tab: { flow?: string } = flow?.id ? { flow: flow.id } : {};
+
     const show = (fill: 'green' | 'grey' | 'blue' | 'yellow' | 'red', shape: 'dot' | 'ring', text: string) => node.status({ fill, shape, text });
     const count = (key: string, n: number) => T(key, { n, m: player?.count ?? 0 });
 
@@ -118,6 +126,8 @@ export default function psPlayNode(RED: NodeAPI): void {
     /** Play `record` from the beginning, by the hub's clock. */
     function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
       const clock = hub.clock ?? realClock;
+      // The scene of this node's flow tab is the one shown from here on (an older hub has one scene)
+      if (flow?.id) hub.showFlow?.(flow.id);
       // Opened in the pane first: its site and robots are the record's, as the pane's own play opened it
       if (config.openInPane === true && typeof hub.open === 'function') {
         hub.open(record, fetchedFrom && source === 'record' ? { ...fetchedFrom, record } : { file: config.name || (RED as any)._('ps-play.palette'), record });
@@ -126,7 +136,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       // Where each robot this play moves first is: the hub's checks take it there at each beginning
       const starts = firstPlaces(messages);
       // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
-      hub.playStarted?.(starts);
+      hub.playStarted?.(starts, tab);
       player = createPlayer({
         messages,
         clock,
@@ -134,7 +144,7 @@ export default function psPlayNode(RED: NodeAPI): void {
         loop,
         onMessage: ({ topic, payload }, sent) => {
           const { held } = hub.pushPlayed
-            ? hub.pushPlayed({ topic, payload: structuredClone(payload) }, { source: node.id })
+            ? hub.pushPlayed({ topic, payload: structuredClone(payload) }, { source: node.id, ...tab })
             : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
           if (!held) node.send({ topic, payload: structuredClone(payload) });
           if (!player?.paused() && sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
@@ -144,10 +154,10 @@ export default function psPlayNode(RED: NodeAPI): void {
         },
         // A round begins the play again, an end ends it: the robots this play stopped are free again
         // (an older hub has no playStarted or playEnded)
-        onRound: () => hub.playStarted?.(starts),
+        onRound: () => hub.playStarted?.(starts, tab),
         onEnd: () => {
           playing = false;
-          hub.playEnded?.();
+          hub.playEnded?.(tab);
           show('green', 'ring', count('ended', messages.length));
         },
       });
@@ -183,7 +193,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       const played = player !== null;
       player?.stop();
       playing = false;
-      if (command.command !== 'start') hub.playEnded?.();
+      if (command.command !== 'start') hub.playEnded?.(tab);
       if (command.command === 'stop') {
         if (player?.count) show('grey', 'ring', count('stopped', player.sent()));
         done();
@@ -198,7 +208,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       const loop = typeof command.loop === 'boolean' ? command.loop : config.loop === true;
       const failed = (e: unknown) => {
         // The last play was stopped and nothing begins: the robots it stopped are free, its pause ends
-        if (played) hub.playEnded?.();
+        if (played) hub.playEnded?.(tab);
         show('red', 'ring', e instanceof Shown ? e.message : String((e as Error)?.message ?? e));
         done(e instanceof Error ? e : new Error(String(e)));
       };
@@ -248,12 +258,13 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     node.on('close', () => {
       unlist?.();
+      flow?.leave();
       collision?.release();
       generation += 1;
       // A deploy or a removal ends the play: the robots it stopped are free, its pause ends
       if (player) {
         player.stop();
-        hubOf()?.playEnded?.();
+        hubOf()?.playEnded?.(tab);
       }
       stopHearing?.();
     });

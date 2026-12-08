@@ -131,6 +131,8 @@ test('an MCP client on this machine with the key lists ps_status and gets the hu
       assert.deepEqual(status, {
         login: { signedIn: false, handle: null },
         scene: { site: 'yard', devices: [] },
+        flows: [],
+        shown: null,
         agentFrames: true,
         unsent: 0,
         editors: 'unknown',

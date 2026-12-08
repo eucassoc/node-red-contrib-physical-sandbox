@@ -69,6 +69,15 @@
     .ps-menu-items .ps-menu-item { display: block; width: 100%; text-align: left; margin: 2px 0; }
     .ps-menu-items a { color: #9cc8ff; }
 
+    /* ---- the tabs under the bar: one per flow tab that has a scene (none with fewer than two) ---- */
+    #ps-flows { flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 0; background: var(--ps-bar);
+      border-top: 1px solid var(--ps-bar-line); }
+    .ps-flow-tab { flex: none; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit;
+      padding: 4px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent;
+      color: #aab2c0; cursor: pointer; }
+    .ps-flow-tab:hover { background: var(--ps-bar-hover); color: var(--ps-bar-ink); }
+    .ps-flow-tab[aria-selected="true"] { background: #e7eef7; color: var(--ps-ink); cursor: default; }
+
     /* ---- the picture and what stands on it ---- */
     #ps-stage { position: relative; flex: 1; min-height: 0; background: #e7eef7; overflow: hidden; }
     #ps-stage > .ps-background, #ps-overlay { position: absolute; pointer-events: none; }
@@ -152,6 +161,7 @@
 </head>
 <body>
   <div id="ps-bar"></div>
+  <div id="ps-flows" hidden></div>
   <div id="ps-stage">
     <canvas id="ps-canvas"></canvas>
     <svg id="ps-overlay" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>

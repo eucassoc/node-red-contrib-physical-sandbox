@@ -6,6 +6,7 @@
  */
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
 import { mountFloorUi } from './floor-ui.js';
+import { mountFlowTabs } from './flow-tabs.js';
 import { mountPlaceUi } from './place-ui.js';
 import { collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
@@ -366,6 +367,9 @@ const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
 bar.append(backgroundMenu.menu, floorStart, placeSelect, devicesSelect, saveMenu.menu);
 
+// The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
+const flowTabs = mountFlowTabs({ root: byId<HTMLDivElement>('ps-flows'), api, say });
+
 // ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
 
 const bands = byId<HTMLDivElement>('ps-bands');
@@ -431,6 +435,7 @@ const handlers: PaneHandlers = {
   status(status) {
     sharesFrames = status.agentFrames === true;
     records.setStatus(status as PaneStatus);
+    flowTabs.setStatus(status);
     drawBands(status as PaneStatus);
     // Nothing is moved by hand while a record plays (as on PS.com's video screen)
     playingNow = Boolean((status as PaneStatus).playing);

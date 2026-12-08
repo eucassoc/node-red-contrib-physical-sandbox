@@ -40,6 +40,12 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
     hub,
   };
   RED.plugins.registerPlugin(PLUGIN_ID, definition);
+  // After each deploy: the flow tabs' labels are read again, and a shown tab with no PS node left gives way
+  try {
+    red.events?.on?.('flows:started', () => hub.flowsStarted());
+  } catch (e) {
+    red.log?.warn?.(`physical-sandbox: flows:started: ${(e as Error)?.message ?? e}`);
+  }
   // Copies kept while PS.com could not be reached go now, as psbx stage does at start
   hub.sendUnsent().catch((e) => red.log?.warn?.(`physical-sandbox: unsent: ${(e as Error)?.message ?? e}`));
 }

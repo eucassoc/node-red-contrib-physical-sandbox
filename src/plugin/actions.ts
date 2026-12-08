@@ -40,6 +40,7 @@ export const PLAIN = {
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
   badRecent: { ja: '記録は handle/name で指定してください', en: 'Give the record as handle/name' },
   badPlayCommand: { ja: '操作は start・stop・toggle のどれかを指定してください', en: 'Give start, stop or toggle' },
+  noFlow: { ja: 'そのフローのタブはありません', en: 'There is no such flow tab' },
   noPlay: { ja: 'その ps play ノードはありません。フローをデプロイしてください', en: 'There is no such ps play node. Deploy the flow' },
   badGoto: { ja: 'ロボットと行き先（x, y）を指定してください', en: 'Give a robot and where it goes (x, y)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },

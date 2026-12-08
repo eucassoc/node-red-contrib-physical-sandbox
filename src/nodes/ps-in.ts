@@ -23,6 +23,11 @@
  * The second output sends the hub's collision events (`ps/<site>/<name>/event` with
  * `{at, event: 'hit' | 'clear', with}`, and `stopped: true` on the robot a stop held), only its own site's when a site is set. Every `ps in`
  * sends them: two nodes send each event twice.
+ *
+ * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): its states are given to
+ * the hub with that tab, and the hub takes them only while that tab's scene is the one shown (or
+ * shows it, when the tab was quiet for 5 s). They go on to the output either way. The hand's
+ * messages and the hits are the shown scene's: the node sends them on only while its tab is shown.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import { validMessage, type Hub, type Taken } from '../plugin/hub.js';
@@ -81,21 +86,31 @@ export default function psInNode(RED: NodeAPI): void {
     }
     if (badSite) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });
 
+    // The scene of this node's flow tab (an older hub has one scene for all)
+    const flow = badSite ? undefined : hubOf()?.joinFlow?.((node as any).z, node.id);
+    /** Whether the scene shown is this node's (what the hand does and the hits are the shown scene's). */
+    const shown = (): boolean => {
+      const now = hubOf()?.shownFlow?.();
+      return !flow?.id || now === undefined || now === null || now === flow.id;
+    };
+
     // The hub's hits and clears on the second output, until the node is closed
     const stopHearing = badSite ? undefined : hubOf()?.onEvent?.((event) => {
+      if (!shown()) return;
       if (site && parseTopic(event.topic)?.site !== site) return;
       node.send([null, { topic: event.topic, payload: { ...event.payload } }]);
     });
     // What the hand does in a pane (a robot driven to a floor click, put somewhere, turned) on the
     // first output, as MQTT's messages come out of it, marked `from: 'pane'`
     const stopHand = badSite ? undefined : hubOf()?.onHand?.((message) => {
+      if (!shown()) return;
       if (site && parseTopic(message.topic)?.site !== site) return;
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'pane' }, null]);
     });
     // What to do when a robot this node brings in hits another: 止める holds it where it hit (its
     // later states are kept, not shown) until one would not hit, a `release` message, or a deploy
     const collision = badSite ? undefined : hubOf()?.useCollisionMode?.(node.id, config.collision, 'live');
-    node.on('close', () => { stopHearing?.(); stopHand?.(); collision?.release(); });
+    node.on('close', () => { stopHearing?.(); stopHand?.(); collision?.release(); flow?.leave(); });
 
     node.on('input', (given: any, send: (m: any) => void, done: (err?: Error) => void) => {
       // `release`: the robots this node's stops hold go on (the flow stopped the real ones and lets them go)
@@ -124,7 +139,7 @@ export default function psInNode(RED: NodeAPI): void {
       const hub = hubOf();
       if (hub) {
         const given = { topic: msg.topic, payload: msg.payload };
-        const opts = { retained: msg.retain === true, source: node.id };
+        const opts = { retained: msg.retain === true, source: node.id, ...(flow?.id ? { flow: flow.id } : {}) };
         // Why the pane did or did not show it, on the status (an older hub only says true or false)
         if (typeof hub.take === 'function') showTaken(hub.take(given, 'mqtt', opts));
         else hub.push(given, 'mqtt', opts);

@@ -50,7 +50,7 @@ test('the words of a hit are the fixed ones', () => {
 
 test('every word is used by the pane: none is left behind by a part that moved to the nodes', () => {
   const dir = join(import.meta.dirname, '..', '..', 'src', 'pane');
-  const source = ['main.ts', 'records-ui.ts', 'place-ui.ts', 'floor-ui.ts', 'stage.ts', 'address-search.ts', 'comms-client.ts']
+  const source = ['main.ts', 'records-ui.ts', 'place-ui.ts', 'floor-ui.ts', 'stage.ts', 'address-search.ts', 'comms-client.ts', 'flow-tabs.ts']
     .map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
   const unused = Object.keys(WORDS).filter((key) => !new RegExp(`['"]${key}['"]`).test(source));
   assert.deepEqual(unused, []);

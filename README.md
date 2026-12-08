@@ -37,6 +37,30 @@ placing and moving robots) and saving the record; every setting is in the nodes'
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
+**A scene for each flow tab.** The pane's scene (site, background, floor, placed robots, recording) is kept once
+for each Node-RED flow tab. A `ps play` or `ps in` node works on the scene of the flow tab it sits on. Several
+flows on one tab share that tab's scene (a node inside a subflow works on the scene of the flow tab its subflow
+was put on).
+
+- **When the tabs appear.** Once two or more flow tabs hold a `ps play` or `ps in` node, a row of tabs comes up
+  under the bar, named as the flow tabs are. With one or none there is no row and the pane is as it was.
+- **When the pane switches.** The pane shows one of the scenes at a time. It switches:
+  - when you click a tab in the pane;
+  - when a `ps play` starts (its button or a `start` message): the flow tab of that node is shown;
+  - when a state message arrives at a `ps in`, but only if nothing had arrived on that flow tab for 5 seconds. A
+    flow that keeps streaming does not take the view from the tab you chose.
+
+  The flow tab open in the editor is not followed.
+- **States of a tab that is not shown** still go out of the nodes as before, but the pane does not draw them and
+  they are not recorded in the pane.
+- **The pane's hand and the agent.** What you do in the pane (background, floor, placing, saving) and the agent's
+  tools work on the scene shown. Switching stops what the pane was playing in the scene left.
+- **What is kept.** Each tab's scene (site, background, floor, placed robots) and which tab was shown come back
+  after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `flow-scenes.json`). A scene made with an
+  earlier version is taken over by the first flow tab that holds a `ps play` or `ps in`; the other tabs start
+  empty. A flow tab left with neither loses its tab in the pane after a deploy; its scene is kept and comes back
+  when a node is put there again.
+
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
 - **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
@@ -76,7 +100,9 @@ picture keeps the whole width.
   position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
 - **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. A `ps play` node
   is started and stopped with its button in the editor (once deployed) or a `start` or `stop` message. A
-  `ps play` node with "Open in the pane" takes the record's site and robots.
+  Playing shows the flow tab of that node in the pane. A `ps play` node with "Open in the pane" on replaces the
+  robots of that tab's scene with the record's at each play; with it off nothing is replaced and only robots
+  already there with the same names move (below).
 - **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
 - **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record under a name you give. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
@@ -147,10 +173,21 @@ catalog with the typed part in bold (name, handle/name and date); ↑ ↓ choose
 closes. Focused while empty, it suggests your own records (signed in) and the ones chosen lately in this
 Node-RED. The last row, "Search the PS.com catalog…", opens the catalog's records page in the browser. A
 handle/name typed as it is needs no suggestion. What you type is sent to PS.com only, to search the records). Its settings also hold the speed, looping, the PS.com account (below) and
-"Open in the pane" (on for a new node): before each play the record is opened in the pane, its site and robots,
-as the pane's own play used to; a record with a place (a public background) or a floor brings
-them too, and one without leaves out the background and floor an earlier record brought, keeping the ones you
-chose (two `ps play` nodes played in turn each show their own record); off, the states play on the pane's site as it is. The node's button in the editor
+"Open in the pane" (on for a new node), which says whether each play replaces the scene of the node's flow tab
+with the record's:
+
+- **On**: playing replaces the robots in that flow tab's scene with the record's robots. The robots that were
+  placed there are gone, and the site becomes the record's. A record with a place (a public background) or a
+  floor brings them too; one without leaves out the background and floor an earlier record brought and keeps the
+  ones you chose.
+- **Off**: nothing is replaced. Only the robots already in the scene that have the same names as the record's
+  move. With no robot of the same name nothing moves in the pane (the messages still go out of the node). The
+  states play on the scene's site as it is.
+
+Either way, playing shows that flow tab in the pane. Only that tab's scene is replaced: the scenes of the other
+flow tabs stay as they are.
+
+The node's button in the editor
 (once deployed) sends it `start`, or `stop` while it plays.
 Send it `start`, `stop` or `rewind` as the payload, or `{"command": "start", "speed": 2, "loop": true}`.
 Wire its output to `mqtt out` to publish; retain is `mqtt out`'s setting.

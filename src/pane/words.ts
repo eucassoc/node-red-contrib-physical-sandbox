@@ -118,6 +118,10 @@ export const WORDS = {
   removeUnsentAsk: { ja: '{name} をこのパソコンから取り除きます。PS.com には保存されていません。よろしいですか', en: 'Remove {name} from this computer? It is not on PS.com' },
   removedUnsent: { ja: '{name} を取り除きました', en: '{name} was removed' },
 
+  // the tabs: one per flow tab that has a scene (src/pane/flow-tabs.ts)
+  flowTabs: { ja: 'フローのタブ', en: 'Flow tabs' },
+  flowTabShow: { ja: 'フロー「{label}」のロボットを表示', en: 'Show the robots of flow “{label}”' },
+
   // signing in and the agent
 
   // the window

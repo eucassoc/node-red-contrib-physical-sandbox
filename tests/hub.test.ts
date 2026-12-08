@@ -40,6 +40,7 @@ test('a new hub has an empty scene on the configured site and tells the panes at
   assert.deepEqual(red.retained('ps-pane/status'), {
     login: { signedIn: false, handle: null }, unsent: [], playing: null, agentFrames: false, recorded: 0, opened: null, defaultSite: 'yard', full: false,
     collision: { mode: 'notify', pairs: [], stopped: [], paused: false },
+    flows: [], shown: null,
   });
 });
 

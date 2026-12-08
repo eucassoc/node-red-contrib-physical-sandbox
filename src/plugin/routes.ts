@@ -234,8 +234,10 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     writeFileSync(tmp, bytes);
     renameSync(tmp, join(hub.dirs.backgrounds, name));
     // Only the picture in use is kept
-    for (const other of readdirSync(hub.dirs.backgrounds)) if (other !== name) rmSync(join(hub.dirs.backgrounds, other), { force: true });
     const scene = hub.setScene({ background: { kind: media.kind, name } });
+    // Only the pictures in use are kept: this one, and those of the other flow tabs' scenes
+    const used = new Set(hub.backgroundsInUse());
+    for (const other of readdirSync(hub.dirs.backgrounds)) if (!used.has(other)) rmSync(join(hub.dirs.backgrounds, other), { force: true });
     res.json({ background: scene.background });
   }));
 
@@ -486,6 +488,14 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     if (command !== 'start' && command !== 'stop' && command !== 'toggle') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
     if (typeof id !== 'string' || !hub.commandPlay(id, command)) throw new Answer(404, WORDS.noPlay, 'no-play');
     res.json({ plays: hub.plays() });
+  }));
+
+  // ---- the pane's tabs: the scene of another flow tab is shown ----
+
+  app.post(`${P}/flow/show`, write, jsonBody, handle((req, res) => {
+    const id = req.body?.id;
+    if (typeof id !== 'string' || !hub.showFlow(id)) throw new Answer(404, WORDS.noFlow, 'no-flow');
+    res.json({ status: hub.status() });
   }));
 
   // ---- the ps pane node's settings: what the pane is now (its site, what plays, the hits) ----
