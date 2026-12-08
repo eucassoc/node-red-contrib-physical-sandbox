@@ -117,7 +117,7 @@ export interface PlaceUi {
 export function mountPlaceUi(opts: {
   /** 「配置」 in the bar. */
   select: HTMLSelectElement;
-  /** 「ロボット」 in the bar: the robots placed; one chosen is picked and looked at (2026-12-08). */
+  /** 「配置済み」 in the bar: the robots placed; one chosen is picked and looked at (2026-12-08). */
   devicesSelect?: HTMLSelectElement;
   api: Api;
   /** What the pointer acts on (the stage's canvas). */
@@ -170,7 +170,7 @@ export function mountPlaceUi(opts: {
   }
   onLang(drawSelect);
 
-  // ---- ロボット: the robots placed. On a town's background one is a few pixels, and had to be looked for ----
+  // ---- 配置済み: what is placed (not "robots": it will not always be one). On a town's background one is a few pixels, and had to be looked for ----
 
   const devicesSelect = opts.devicesSelect ?? null;
   function drawDevices(): void {

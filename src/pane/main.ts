@@ -324,7 +324,7 @@ new MutationObserver(() => stageBox.classList.toggle('ps-picking', floor.picking
 // 配置 and the hand on the stage (place-ui.ts)
 const placeSelect = document.createElement('select');
 placeSelect.id = 'ps-place';
-// ロボット: the robots placed (place-ui.ts)
+// 配置済み: what is placed (place-ui.ts)
 const devicesSelect = document.createElement('select');
 devicesSelect.id = 'ps-devices';
 let playingNow = false;

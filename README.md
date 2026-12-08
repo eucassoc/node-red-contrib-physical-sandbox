@@ -31,7 +31,7 @@ The screens follow Node-RED's language setting (Japanese or English); messages t
 The labels below are the English ones (the Japanese ones are in [README.ja.md](README.ja.md)).
 
 The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
-floor", "Place…", "Robots…", "Record ▾"). The bar holds only what the hand does on the picture (the background, the floor,
+floor", "Place…", "Placed…", "Record ▾"). The bar holds only what the hand does on the picture (the background, the floor,
 placing and moving robots) and saving the record; every setting is in the nodes' settings (on a hit in `ps play` and
 `ps in`, signing in to PS.com and the agent switch in `ps account`, playing in `ps play`; below). What plays, the hits and the copies PS.com does not have
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
@@ -54,7 +54,7 @@ picture keeps the whole width.
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
   Without a connection to PS.com, only the robots on this computer are listed.
-- **Finding a placed robot.** "Robots…" lists the robots placed. Choosing one picks it as a click does (the
+- **Finding what is placed.** "Placed…" lists the robots and other things placed. Choosing one picks it as a click does (the
   orange ring at its feet) and brings the view to it. On an address or latitude/longitude background the view
   starts 60 m off and a robot is small, so the view goes to the first robot on its own when the background comes up
   or the set of robots changes.

@@ -200,12 +200,12 @@ test('the pointer over a robot rings it, dashed', async () => {
   });
 });
 
-test('ロボット lists the robots placed; one chosen is picked (the ring) and looked at', async () => {
+test('配置済み lists the robots placed; one chosen is picked (the ring) and looked at', async () => {
   await mounted(async ({ devices, calls, doc, place }) => {
     // 2026-12-08: on a town's background a robot is a few pixels, and had to be looked for
-    assert.equal(devices.getAttribute('aria-label'), 'ロボット');
+    assert.equal(devices.getAttribute('aria-label'), '配置済み');
     assert.deepEqual([...devices.options].map((o) => [o.value, o.textContent]), [
-      ['', 'ロボット…'], ['scout-1', 'Scout（scout-1）'], ['so101-1', 'SO-101（so101-1）'],
+      ['', '配置済み…'], ['scout-1', 'Scout（scout-1）'], ['so101-1', 'SO-101（so101-1）'],
     ]);
     devices.value = 'so101-1';
     devices.dispatchEvent(new (doc.defaultView as any).Event('change', { bubbles: true }));
@@ -218,6 +218,6 @@ test('ロボット lists the robots placed; one chosen is picked (the ring) and 
     assert.equal(devices.value, '');
     // Nothing placed says so
     place.setScene({ site: 'local', devices: [], names: {} } as any, []);
-    assert.deepEqual([...devices.options].map((o) => [o.textContent, o.disabled]), [['ロボット…', false], ['置かれているロボットはありません', true]]);
+    assert.deepEqual([...devices.options].map((o) => [o.textContent, o.disabled]), [['配置済み…', false], ['配置済みの物はありません', true]]);
   });
 });
