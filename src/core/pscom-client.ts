@@ -107,7 +107,7 @@ export const CLIENT_WORDS = {
   noHandle: { ja: 'PS.com でハンドルを決定してから保存してください', en: 'Choose a handle on PS.com, then save' },
   notARecord: { ja: '{ref} は記録ではありません', en: '{ref} is not a record' },
   badName: {
-    ja: '名前は英小文字・数字・- の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください',
+    ja: '名前は英小文字・数字・ハイフン（-）の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください',
     en: 'A name is 2–39 of a-z, 0-9 and -, starting and ending with a letter or digit',
   },
 } as const;

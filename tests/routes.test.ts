@@ -458,7 +458,7 @@ test('saving: signed out keeps an unsent copy; after signing in it is sent; new,
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.saved, false);
     assert.equal(r.json.unsent, 'walk');
-    assert.deepEqual(s.red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new' }]);
+    assert.deepEqual(s.red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new', title: '歩く' }]);
 
     // signing in sends what was kept
     r = await s.call('POST', '/physical-sandbox/login/start');

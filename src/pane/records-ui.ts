@@ -18,7 +18,7 @@ type Json = Record<string, any>;
 /** The hub's status (src/plugin/hub.ts Status), as the pane reads it. */
 export interface PaneStatus {
   login?: { signedIn: boolean; handle: string | null };
-  unsent?: { name: string; ref: string; mode: string }[];
+  unsent?: { name: string; ref: string; mode: string; title?: string }[];
   playing?: { source: string; t: number; duration: number } | null;
   agentFrames?: boolean;
   recorded?: number;
@@ -61,8 +61,14 @@ export function collisionMarks(status: PaneStatus | null): { hit: string[]; stop
 /** The hub's STREAM_MAX (src/plugin/hub.ts), for the line that says the recording is full. */
 export const STREAM_MAX = 200_000;
 
-/** A catalog name (src/core/pscom-client.ts NAME). */
-export const NAME = /^[a-z0-9][a-z0-9-]{0,37}[a-z0-9]$/;
+/**
+ * What 「新しい記録として保存」 sends: the name as typed (spaces and any letters, as on PS.com), or
+ * none. The catalog name is not asked for; the plugin makes it.
+ */
+export function newSaveBody(typed: string): { mode: 'new'; title?: string } {
+  const title = typed.trim();
+  return { mode: 'new', ...(title ? { title } : {}) };
+}
 
 /** Which saves are offered: 上書き保存 only over the signed-in person's own opened PS.com record. */
 export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: boolean } {
@@ -112,7 +118,7 @@ export function playingLine(status: PaneStatus | null): string | null {
 }
 
 export const unsentLines = (status: PaneStatus | null): { name: string; text: string }[] =>
-  (status?.unsent ?? []).map((u) => ({ name: u.name, text: word('unsent', { name: u.name }) }));
+  (status?.unsent ?? []).map((u) => ({ name: u.name, text: u.title ? word('unsentTitled', { title: u.title, name: u.name }) : word('unsent', { name: u.name }) }));
 
 export interface RecordsUi {
   setStatus(status: PaneStatus): void;
@@ -154,22 +160,16 @@ export function mountRecordsUi(opts: {
   const nameField = labelOf('nameLabel', 'label');
   nameField.className = 'ps-field';
   const nameInput = el('input');
-  nameInput.name = 'name';
+  nameInput.name = 'title';
   nameInput.type = 'text';
   nameInput.autocomplete = 'off';
   nameField.append(nameInput);
-  const titleField = labelOf('titleLabel', 'label');
-  titleField.className = 'ps-field';
-  const titleInput = el('input');
-  titleInput.name = 'title';
-  titleInput.type = 'text';
-  titleField.append(titleInput);
   const formRow = el('div', 'ps-row');
   const saveNewButton = buttonOf('save', 'ps-button ps-primary');
   saveNewButton.type = 'submit';
   const cancelNewButton = buttonOf('cancel');
   formRow.append(saveNewButton, cancelNewButton);
-  newForm.append(nameField, titleField, formRow);
+  newForm.append(nameField, formRow);
 
   const unsentList = el('ul', 'ps-list ps-unsent');
   const resendButton = buttonOf('resend', 'ps-button ps-small');
@@ -208,13 +208,9 @@ export function mountRecordsUi(opts: {
   cancelNewButton.addEventListener('click', () => { newForm.hidden = true; });
   newForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const name = nameInput.value.trim();
-    if (!NAME.test(name)) { say(word('badName')); return; }
-    const title = titleInput.value.trim();
-    if (await save({ mode: 'new', name, ...(title ? { title } : {}) })) {
+    if (await save(newSaveBody(nameInput.value))) {
       newForm.hidden = true;
       nameInput.value = '';
-      titleInput.value = '';
     }
   });
   exportButton.addEventListener('click', async () => {

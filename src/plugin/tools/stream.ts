@@ -198,7 +198,7 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
   });
 
   server.registerTool('ps_record_save', {
-    description: 'Save the stream as a record on PS.com, as the pane\'s 「新しい記録として保存」 and 「上書き保存」 do: mode new saves it under name (title is what people see), '
+    description: 'Save the stream as a record on PS.com, as the pane\'s 「新しい記録として保存」 and 「上書き保存」 do: mode new saves it as a new record named title (what people read: any letters and spaces; left out, the time and the first robot). Its catalog name (the handle/name the answer gives as ref) is made as PS.com makes it (rec-r-…) unless name gives one; '
       + 'based on the record open in the pane if any; mode over saves it over the record open in the pane as its next version. '
       + 'The stream holds the states of the last ps_stream_play (with append, the ones before it too) and the live ones; ps_stream_clear empties it. '
       + 'Over an opened record only the devices the stream moved since get new traces. Once saved, the saved record is the open one: the next '
@@ -206,8 +206,8 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
       + '(saved false, unsent) and goes later; one save at a time. note says when it was saved under another name.',
     inputSchema: z.object({
       mode: z.enum(['new', 'over']),
-      name: z.string().optional().describe('For new: 2 to 39 lowercase letters, digits or -.'),
-      title: z.string().optional().describe('The title people see.'),
+      name: z.string().optional().describe('For new, optional: the catalog name in the address, 2 to 39 lowercase letters, digits or hyphens (-). Left out, one is made.'),
+      title: z.string().optional().describe('The name people read. Free text.'),
     }),
   }, async (args) => {
     try {

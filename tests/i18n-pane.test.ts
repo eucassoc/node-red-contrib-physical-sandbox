@@ -220,7 +220,7 @@ test('a pane answer without both languages falls back to its error text', async 
 
 test('the tools keep their exact text: Japanese joined with English, as before', () => {
   assert.equal(STREAM_WORDS.nothingToPlay, '再生できるメッセージがありません / There is nothing to play');
-  assert.equal(ACTION_WORDS.badName, '名前は英小文字・数字・- の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください');
+  assert.equal(ACTION_WORDS.badName, '名前は英小文字・数字・ハイフン（-）の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください');
   // every Japanese line the tools use is kept in a fixture, so a changed word shows in a diff
   const kept = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'action-words.ja.json'), 'utf8'));
   assert.deepEqual(ACTION_WORDS, kept);

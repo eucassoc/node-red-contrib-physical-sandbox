@@ -82,7 +82,8 @@ export type Opened =
 
 export interface Status {
   login: LoginStatus;
-  unsent: { name: string; ref: string; mode: 'new' | 'over' }[];
+  /** `title`: the name the record's person gave it, when it is not the file's name. */
+  unsent: { name: string; ref: string; mode: 'new' | 'over'; title?: string }[];
   playing: { source: string; t: number; duration: number } | null;
   agentFrames: boolean;
   /** How many state messages the stream buffer holds: the ones recordNow writes (before its 30/s thinning). */
@@ -1416,7 +1417,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let unsentHeld: Status['unsent'] = [];
   let loginHeld: LoginStatus = { signedIn: false, handle: null };
   function readHeld(): void {
-    unsentHeld = pending(dirs.unsent).map(({ name, ref, mode }) => ({ name, ref, mode }));
+    unsentHeld = pending(dirs.unsent).map(({ name, ref, mode }) => {
+      let title: unknown;
+      try { title = JSON.parse(readFileSync(join(dirs.unsent, `${name}.record.json`), 'utf8'))?.name; } catch { /* told by its file name */ }
+      return { name, ref, mode, ...(typeof title === 'string' && title && title !== name ? { title } : {}) };
+    });
     loginHeld = client.status();
   }
 

@@ -9,6 +9,7 @@
  * The catalog's manifests and bundle.json files are kept in a small cache that the bundle routes
  * share, and the kind of each robot of the last listing (machine or object) is noted for placing it.
  */
+import { autoCatalogName, autoTitle, cleanTitle } from '../core/record-name.js';
 import { deviceStem, parseRef } from '../pscom/catalog-client.js';
 import { isTopicName } from '../pscom/state.js';
 import type { Device } from '../core/stream.js';
@@ -50,7 +51,7 @@ export const PLAIN = {
   offline: { ja: 'PS.com に接続できませんでした', en: 'PS.com could not be reached' },
   signIn: { ja: 'PS.com にログインしてください', en: 'Sign in to PS.com' },
   notFound: { ja: '記録が見つかりませんでした', en: 'The record was not found' },
-  badName: { ja: '名前は英小文字・数字・- の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください', en: 'A name is 2–39 of a-z, 0-9 and -, starting and ending with a letter or digit' },
+  badName: { ja: '名前は英小文字・数字・ハイフン（-）の 2〜39 文字で、先頭と末尾は英小文字か数字にしてください', en: 'A name is 2–39 of a-z, 0-9 and -, starting and ending with a letter or digit' },
   notOwn: { ja: '上書き保存できるのは、ログイン中のアカウントの PS.com の記録だけです', en: 'Only a PS.com record of the signed-in account can be saved over' },
   noPane: { ja: '画面はまだ用意されていません', en: 'The pane is not ready yet' },
   notPane: { ja: 'Physical Sandbox の画面から操作してください', en: 'Use the Physical Sandbox pane for this' },
@@ -336,8 +337,12 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
 
   async function saveStream(body: Json): Promise<SaveResult & { skipped: string[] }> {
     const { mode, name, title } = body;
-    const words = typeof title === 'string' && title.trim() ? title.trim() : undefined;
-    if (mode === 'new' && (typeof name !== 'string' || !NAME.test(name))) throw new Answer(400, WORDS.badName, 'bad-name');
+    // The name people read is free and may be left out; the catalog name is made for them, as
+    // PS.com makes it. One that is given (an agent that wants a readable address) is still checked
+    const given = name !== undefined && name !== null && name !== '';
+    if (mode === 'new' && given && (typeof name !== 'string' || !NAME.test(name))) throw new Answer(400, WORDS.badName, 'bad-name');
+    const typed = cleanTitle(title);
+    const words = mode === 'new' ? typed ?? autoTitle(Date.now(), hub.scene().devices) : typed;
     if (mode !== 'new' && mode !== 'over') throw new Answer(400, WORDS.notJson, 'bad-mode');
     try {
       return await hub.exclusiveSave(async () => {
@@ -346,7 +351,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
         const opened = hub.openedRecord();
         let target: { ref: string; mode: 'new' | 'over'; base: string | null };
         if (mode === 'new') {
-          target = { ref: name, mode: 'new', base: null };
+          target = { ref: given ? name : autoCatalogName(Date.now()), mode: 'new', base: null };
         } else {
           if (!opened || !('ref' in opened) || !opened.own) throw new Answer(409, WORDS.notOwn, 'not-own');
           target = { ref: opened.ref, mode: 'over', base: opened.latest };

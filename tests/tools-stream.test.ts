@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -226,12 +226,24 @@ test('ps_record_save and ps_record_open follow the pane\'s rules: kept unsent si
     json(await call(s.client, 'ps_stream_play', { messages: wave(['so101-1']) }));
     s.clock.advance(2000);
 
+    // 2026-12-09: the name people give is free, as on PS.com; the catalog name is made for them
+    const free = json(await call(s.client, 'ps_record_save', { mode: 'new', title: '東京駅 テスト' }));
+    assert.match(free.unsent, /^rec-r-\d+-[a-z0-9]{6}$/);
+    const unnamed = json(await call(s.client, 'ps_record_save', { mode: 'new' }));
+    assert.match(unnamed.unsent, /^rec-r-\d+-[a-z0-9]{6}$/);
+    assert.notEqual(unnamed.unsent, free.unsent);
+    const kept = (name: string) => JSON.parse(readFileSync(join(s.hub.dirs.unsent, `${name}.record.json`), 'utf8'));
+    assert.equal(kept(free.unsent).name, '東京駅 テスト');
+    assert.match(kept(unnamed.unsent).name, /^\d\d\/\d\d \d\d:\d\d so101$/);
+    for (const name of [free.unsent, unnamed.unsent]) for (const f of readdirSync(s.hub.dirs.unsent)) if (f.startsWith(name)) rmSync(join(s.hub.dirs.unsent, f));
+    s.hub.refreshStatus();
+
     // signed out: kept on this machine as unsent
     let saved = json(await call(s.client, 'ps_record_save', { mode: 'new', name: 'wave', title: '手を振る' }));
     assert.deepEqual([saved.saved, saved.unsent, saved.reason], [false, 'wave', SIGN_IN]);
     assert.deepEqual(Object.keys(saved), ['saved', 'unsent', 'reason', 'skipped', 'next'], 'the agent is told what it was told before (no pane words)');
     assert.match(saved.next, /unsent/);
-    assert.deepEqual(s.hub.status().unsent, [{ name: 'wave', ref: 'wave', mode: 'new' }]);
+    assert.deepEqual(s.hub.status().unsent, [{ name: 'wave', ref: 'wave', mode: 'new', title: '手を振る' }]);
 
     // signed in, the kept copy goes
     await s.hub.client.loginStart();

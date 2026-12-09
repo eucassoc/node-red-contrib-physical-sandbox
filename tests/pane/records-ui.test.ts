@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { collisionLines, collisionMarks, mountRecordsUi, NAME, openedLine, playingLine, recordingLine, saveButtons, unsentLines, type PaneStatus } from '../../src/pane/records-ui.js';
+import { collisionLines, collisionMarks, mountRecordsUi, openedLine, playingLine, recordingLine, saveButtons, unsentLines, type PaneStatus } from '../../src/pane/records-ui.js';
+import { NAME } from '../../src/plugin/actions.js';
 import { machineRows, moveRequest, placedRows, placeRequest, rowAt, turnedBy } from '../../src/pane/place-ui.js';
 import { PaneError } from '../../src/pane/comms-client.js';
 import { forgetLangListeners, setLang, WORDS } from '../../src/pane/words.js';
@@ -35,6 +36,9 @@ test('the lines: what the stream holds, the opened record, what is playing, the 
   assert.equal(playingLine({ playing: { source: 'ada/walk:3', t: 1, duration: 12.34 } }), '再生中: ada/walk:3（12.3 秒）');
   assert.equal(playingLine({ playing: null }), null);
   assert.deepEqual(unsentLines({ unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }] }), [{ name: 'walk', text: 'PS.com 未保存: walk' }]);
+  // 2026-12-09: a kept copy is told by the name its person gave it, not only by the made catalog name
+  assert.deepEqual(unsentLines({ unsent: [{ name: 'rec-r-1-abcdef', ref: 'rec-r-1-abcdef', mode: 'new', title: '東京駅 テスト' }] }),
+    [{ name: 'rec-r-1-abcdef', text: 'PS.com 未保存: 東京駅 テスト（rec-r-1-abcdef）' }]);
   assert.deepEqual(unsentLines({}), []);
 });
 
@@ -163,4 +167,11 @@ test('記録 holds no setting: no select, no switch, no site, no ps play list, n
     const over = save.querySelector('[data-word="saveOver"]')!;
     assert.ok(opened.compareDocumentPosition(over) & 4, 'the opened record, then 上書き保存');
   });
+});
+
+// 2026-12-09: the pane asked for the catalog name (a-z, 0-9, -); PS.com asks for none
+test('a new record is saved under the name as typed, spaces and all, or under none', async () => {
+  const { newSaveBody } = await import('../../src/pane/records-ui.js');
+  assert.deepEqual(newSaveBody('  東京駅 テスト_1 '), { mode: 'new', title: '東京駅 テスト_1' });
+  assert.deepEqual(newSaveBody('   '), { mode: 'new' });
 });

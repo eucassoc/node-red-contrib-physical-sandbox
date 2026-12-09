@@ -105,7 +105,8 @@ was put on).
   already there with the same names move (below).
 - **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
 - **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
-  record under a name you give. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
+  record. Its name is free (spaces and any letters; left empty, the time and the robot's name). The name in its address
+  (`handle/rec-r-…`) is made as PS.com makes it and shown once saved. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
 
 ## On a hit: each node's setting
 
