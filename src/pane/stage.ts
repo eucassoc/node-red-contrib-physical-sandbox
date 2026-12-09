@@ -78,7 +78,7 @@ export interface StageOptions {
    * The shapes a robot can hit (solids.js): the public background's buildings and street furniture
    * by default; tests give their own. Null: none (no background shown).
    */
-  solidSource?: () => { solidOf(size: unknown, pose: { at: any; forward: any }): string | null } | null;
+  solidSource?: () => { solidOf(size: unknown, pose: { at: any; forward: any }): string | null; watch?(points: any[]): void } | null;
   /**
    * A robot's state put it into a shape of `kind`, or out of every one (null), as of `at`: what the
    * pane tells the hub (POST scene/solid-hit), by the robot's outside name. Once per change.
@@ -480,9 +480,28 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
    * True when the state is not to be drawn: it goes into a shape and the robot's setting stops it
    * (the hub then holds its next states), so it stays where it was, before the wall.
    */
+  /** When the shapes were last asked to stay loaded round the robots [ms] (watchRobots). */
+  let watchedAt = -Infinity;
+  /**
+   * Keep the buildings round the robots loaded whatever the camera looks at (geo-background.js's
+   * unseen camera, `watch`): at most twice a second, from where the robots on the site stand.
+   */
+  function watchRobots(shapes: { watch?(points: any[]): void }): void {
+    if (!shapes.watch || now() - watchedAt < 500) return;
+    watchedAt = now();
+    site.updateMatrixWorld(true);
+    const points: any[] = [];
+    for (const other of held.values()) {
+      if (other.isItem || other.holder.parent !== site) continue;
+      points.push(other.holder.getWorldPosition(new THREE.Vector3()));
+    }
+    shapes.watch(points);
+  }
+
   function solidHold(name: string, h: Held, payload: Json): boolean {
     const shapes = solidSource();
     if (!shapes || h.isItem || h.holder.parent !== site) return false;
+    watchRobots(shapes);
     const was = store.get(h.device.id);
     const position = isXyz(payload.position) ? payload.position : isXyz(was?.position) ? was.position : null;
     if (!position) return false;

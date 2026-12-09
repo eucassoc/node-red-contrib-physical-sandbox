@@ -654,3 +654,22 @@ test('with no shapes (no background) nothing is asked or told', async () => {
   stage.applyState({ topic: 'ps/local/left/state', payload: { at: 1, position: [5, 0, 0], yaw: 0 } });
   assert.deepEqual(told, []);
 });
+
+test('the shapes are asked to stay loaded round the robots (the unseen camera), at most twice a second', async () => {
+  const watched: any[][] = [];
+  let t = 0;
+  const { stage } = makeStage({
+    now: () => t,
+    solidSource: () => ({ solidOf: () => null, watch: (points: any[]) => watched.push(points) }),
+  });
+  await stage.setScene({ site: 'local', devices: [arm(), arm({ id: 'arm-2' })], names: { left: 'arm-1', right: 'arm-2' } });
+  stage.applyState({ topic: 'ps/local/left/state', payload: { at: 1, position: [3, 0, 0], yaw: 0 } });
+  assert.equal(watched.length, 1);
+  assert.equal(watched[0].length, 2, 'every robot on the site');
+  assert.ok(watched[0].every((p: any) => p.isVector3));
+  stage.applyState({ topic: 'ps/local/left/state', payload: { at: 2, position: [4, 0, 0], yaw: 0 } });
+  assert.equal(watched.length, 1, 'not again within half a second');
+  t = 600;
+  stage.applyState({ topic: 'ps/local/right/state', payload: { at: 3, position: [0, 4, 0], yaw: 0 } });
+  assert.equal(watched.length, 2);
+});
