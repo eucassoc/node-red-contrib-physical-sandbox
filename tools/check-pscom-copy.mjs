@@ -18,7 +18,7 @@ const files = {
   'replay-rules.js': 'replay-rules.js', 'robot-build.js': 'robot-build.js', 'catalog-client.js': 'catalog-client.js',
   'orbit.js': 'orbit.js', 'state.js': 'devices/state.js',
   'geo-frame.js': 'geo-frame.js', 'geo-lookup.js': 'geo-lookup.js', 'geo-background.js': 'geo-background.js',
-  'collision.js': 'collision.js',
+  'collision.js': 'collision.js', 'solids.js': 'solids.js',
   'drive-defaults.js': 'drive-defaults.js', 'drive-geometry.js': 'drive-geometry.js', 'drive-speed.js': 'drive-speed.js',
   'drive-poses.js': 'drive-poses.js', 'drive-path.js': 'drive-path.js', 'mover-drive.js': 'devices/mover-drive.js',
   'gait.js': 'gait.js', 'drive.js': 'drive.js', 'path-band.js': 'path-band.js',

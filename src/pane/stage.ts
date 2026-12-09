@@ -24,6 +24,8 @@ import { fitRect } from '../pscom/fit-rect.js';
 import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
+import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
+import { poseOf } from '../pscom/solids.js';
 
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -72,6 +74,16 @@ export interface StageOptions {
   canOrbit?: () => boolean;
   /** Where the Draco decoder's files are (a public background's buildings are Draco-compressed). */
   dracoPath?: string;
+  /**
+   * The shapes a robot can hit (solids.js): the public background's buildings and street furniture
+   * by default; tests give their own. Null: none (no background shown).
+   */
+  solidSource?: () => { solidOf(size: unknown, pose: { at: any; forward: any }): string | null } | null;
+  /**
+   * A robot's state put it into a shape of `kind`, or out of every one (null), as of `at`: what the
+   * pane tells the hub (POST scene/solid-hit), by the robot's outside name. Once per change.
+   */
+  onSolid?: (name: string, kind: string | null, at: number) => void;
 }
 
 export interface FrameOptions { states?: { topic: string; payload: Json }[]; maxSide?: number }
@@ -86,6 +98,8 @@ export interface FramePicture {
 export interface PaneStage {
   setScene(scene: PaneScene): Promise<void>;
   applyState(message: { topic: string; payload: Json }): boolean;
+  /** The robots whose setting stops on a hit (the hub's `collision.stops`): their drawing is held where it would go into a building. */
+  setSolidStops(names: string[]): void;
   /** Forget every state: each device back at its pose, its joints at zero. */
   clearStates(): void;
   setCamera(camera: SolvedCamera | null): void;
@@ -450,12 +464,49 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     await Promise.all(waits);
   }
 
+  // ---- the shapes of the background (stage 2 of the collision checks, 2026-12-09) ----
+
+  /** The robots whose setting stops on a hit (the hub's status `collision.stops`), by outside name. */
+  let solidStops = new Set<string>();
+  /** The shape each robot was last found in, by outside name (one that is in none is not in here). */
+  const inSolid = new Map<string, string>();
+  const solidSource = opts.solidSource ?? (() => geo?.made ?? null);
+  const solidPoint = new THREE.Vector3();
+  const toWorld = ([x, y, z]: number[]) => site.localToWorld(solidPoint.set(x, y, z)).clone();
+
+  /**
+   * Where a robot's state would put it, against the shapes (a building, street furniture): a change
+   * is told (onSolid). Only a robot standing on the site itself (one riding another follows it).
+   * True when the state is not to be drawn: it goes into a shape and the robot's setting stops it
+   * (the hub then holds its next states), so it stays where it was, before the wall.
+   */
+  function solidHold(name: string, h: Held, payload: Json): boolean {
+    const shapes = solidSource();
+    if (!shapes || h.isItem || h.holder.parent !== site) return false;
+    const was = store.get(h.device.id);
+    const position = isXyz(payload.position) ? payload.position : isXyz(was?.position) ? was.position : null;
+    if (!position) return false;
+    const yaw = isNumber(payload.yaw) ? payload.yaw : isNumber(was?.yaw) ? was.yaw : 0;
+    site.updateMatrixWorld(true);
+    const kind = shapes.solidOf(sizeOfBundle(h.robot?.data), poseOf({ position, yaw }, toWorld));
+    if ((inSolid.get(name) ?? null) !== kind) {
+      if (kind) inSolid.set(name, kind); else inSolid.delete(name);
+      opts.onSolid?.(name, kind, isNumber(payload.at) ? payload.at : now());
+    }
+    return Boolean(kind) && solidStops.has(name);
+  }
+
+  function setSolidStops(names: string[]): void {
+    solidStops = new Set(names);
+  }
+
   function applyState(message: { topic: string; payload: Json }): boolean {
     const topic = parseTopic(message?.topic);
     if (!topic || topic.kind !== 'state' || topic.site !== current.site) return false;
     const id = deviceIdOf(topic.id);
     const h = id === undefined ? undefined : held.get(id);
     if (!h || !message.payload || typeof message.payload !== 'object') return false;
+    if (solidHold(topic.id, h, message.payload)) return false;
     if (!storeState(store, { id: h.device.id, type: h.isItem ? 'item' : 'mover' }, message.payload)) return false;
     showState(h);
     // Its legs or wheels follow where the states put it (not where a hand carries it or the scene puts it)
@@ -978,6 +1029,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   return {
     setScene,
     applyState,
+    setSolidStops,
     clearStates,
     setCamera,
     setBackground,

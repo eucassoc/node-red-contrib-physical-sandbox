@@ -610,3 +610,47 @@ test('a picked robot has a solid orange ring at its feet, a hovered one a dashed
   assert.deepEqual(stage.whereIs('arm-1'), [2, 3]);
   assert.ok(meshes.every((m) => m.material.opacity !== 0.45));
 });
+
+// ---- stage 2: a robot's state into a building of the background (2026-12-09) ----
+
+test('a state that puts a robot into a building is told to the hub once; under a stopping setting it is not drawn', async () => {
+  let wall: string | null = null;
+  const asked: any[] = [];
+  const told: any[] = [];
+  const { stage } = makeStage({
+    solidSource: () => ({ solidOf: (size: unknown, pose: any) => { asked.push(pose); return wall; } }),
+    onSolid: (name: string, kind: string | null, at: number) => told.push([name, kind, at]),
+  });
+  await stage.setScene({ site: 'local', devices: [arm()], names: { left: 'arm-1' } });
+  const holder = stage.scene.getObjectByName('device:arm-1');
+  const move = (x: number, at: number) => stage.applyState({ topic: 'ps/local/left/state', payload: { at, position: [x, 0, 0], yaw: 0 } });
+
+  assert.equal(move(1, 1), true);
+  assert.deepEqual(told, [], 'clear of everything: nothing to tell');
+  assert.ok(asked[0].at.isVector3 && Math.abs(asked[0].forward.length() - 1) < 1e-9, 'asked where it would stand, in the world, a metre a metre');
+
+  wall = 'building';
+  assert.equal(move(2, 2), true, 'drawn: nothing stops this robot');
+  assert.deepEqual(told, [['left', 'building', 2]]);
+  assert.equal(holder.position.x, 2);
+  move(2.1, 3);
+  assert.equal(told.length, 1, 'still in it: told once');
+
+  stage.setSolidStops(['left']);
+  wall = 'furniture';
+  assert.equal(move(3, 4), false, 'a robot whose setting stops is not drawn into it');
+  assert.equal(holder.position.x, 2.1, 'it stays where it was');
+  assert.deepEqual(told.at(-1), ['left', 'furniture', 4]);
+
+  wall = null;
+  assert.equal(move(0, 5), true);
+  assert.deepEqual(told.at(-1), ['left', null, 5]);
+});
+
+test('with no shapes (no background) nothing is asked or told', async () => {
+  const told: any[] = [];
+  const { stage } = makeStage({ solidSource: () => null, onSolid: (...a: any[]) => told.push(a) });
+  await stage.setScene({ site: 'local', devices: [arm()], names: { left: 'arm-1' } });
+  stage.applyState({ topic: 'ps/local/left/state', payload: { at: 1, position: [5, 0, 0], yaw: 0 } });
+  assert.deepEqual(told, []);
+});

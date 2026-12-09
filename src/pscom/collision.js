@@ -1,5 +1,5 @@
-// Copied from app/src/collision.js of ps-com (commit 30657fb).
-// Copied 2026-12-01, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/collision.js of ps-com (commit 418b2b2).
+// Copied 2026-12-09, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * Robot boxes, the pairs that overlap, and the stop decision for replayed moves.
@@ -114,19 +114,33 @@ export function createPairTracker() {
   };
 }
 
-/** The stop decision for replayed moves. */
+/**
+ * The stop decision for replayed moves: by another robot's box, or by a shape that stands there
+ * (a building, street furniture, the real room: the screen's solids.js, asked through a function
+ * so this file stays free of three.js).
+ */
 export function createStopGate({ related = () => false } = {}) {
   const stoppedBy = new Map();
+  /** id → the kind of shape that stopped it; a robot stopped by a robot is not in here */
+  const kinds = new Map();
   return {
     /**
      * Whether `id` may take `next` (the box it would have). `boxes` is Map<id, box> as shown now
      * (id's own current box included when it has one). A robot already stopped stays stopped;
      * else the first other, unrelated box that `next` overlaps and the current box does not
-     * stops it.
-     * @returns {{ok:true}|{ok:false, with:string, first:boolean}}
+     * stops it. With no robot in the way, `solidOf('next')` — the kind of shape the next box
+     * would hit, or null — stops it too, unless it is in a shape already (`solidOf('now')`):
+     * what was put or sought into a building is not locked there. A shape's stop carries its
+     * `kind`, which is also its `with`.
+     * @param {(which: 'next' | 'now') => string | null} [solidOf]
+     * @returns {{ok:true}|{ok:false, with:string, first:boolean, kind?:string}}
      */
-    mayMove(id, next, boxes) {
-      if (stoppedBy.has(id)) return { ok: false, with: stoppedBy.get(id), first: false };
+    mayMove(id, next, boxes, solidOf) {
+      if (stoppedBy.has(id)) {
+        const held = { ok: false, with: stoppedBy.get(id), first: false };
+        if (kinds.has(id)) held.kind = kinds.get(id);
+        return held;
+      }
       const current = boxes.get(id);
       for (const [other, box] of boxes) {
         if (other === id || related(id, other)) continue;
@@ -135,10 +149,21 @@ export function createStopGate({ related = () => false } = {}) {
         stoppedBy.set(id, other);
         return { ok: false, with: other, first: true };
       }
+      const kind = solidOf ? solidOf('next') : null;
+      if (kind && !solidOf('now')) {
+        stoppedBy.set(id, kind);
+        kinds.set(id, kind);
+        return { ok: false, with: kind, kind, first: true };
+      }
       return { ok: true };
     },
     isStopped(id) {
       return stoppedBy.has(id);
+    },
+    /** What stopped `id`: 'robot', a shape's kind, or null when it is not stopped. */
+    kindOf(id) {
+      if (!stoppedBy.has(id)) return null;
+      return kinds.get(id) ?? 'robot';
     },
     /** @returns {Map<string,string>} who is stopped, by whom (a copy) */
     stopped() {
@@ -150,6 +175,7 @@ export function createStopGate({ related = () => false } = {}) {
       for (const [id, by] of [...stoppedBy]) {
         if (ids && !ids.includes(id)) continue;
         stoppedBy.delete(id);
+        kinds.delete(id);
         out.push([id, by]);
       }
       return out;

@@ -131,7 +131,7 @@ async function render(language: string): Promise<string> {
       recorded: 3, full: true, login: { signedIn: true, handle: 'ada' }, agentFrames: true, defaultSite: 'local',
       opened: { ref: 'ada/walk', version: '2', own: true, latest: '2' }, playing: { source: 'ada/walk:2', t: 1, duration: 4 },
       unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }],
-      collision: { mode: 'stopAll', pairs: [['arm-1', 'walk']], stopped: [{ name: 'arm-1', with: 'walk' }], paused: true },
+      collision: { mode: 'stopAll', pairs: [['arm-1', 'walk']], stopped: [{ name: 'arm-1', with: 'walk', kind: 'robot' }], paused: true, solid: [], stops: ['arm-1'] },
     } as any);
     const texts = [...doc.querySelectorAll('*')].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? ''));
     const attrs = [...doc.querySelectorAll('[title],[placeholder]')].flatMap((e) => [e.getAttribute('title') ?? '', e.getAttribute('placeholder') ?? '']);

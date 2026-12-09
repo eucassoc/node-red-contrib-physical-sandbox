@@ -30,8 +30,12 @@ export interface PaneStatus {
   collision?: {
     mode: CollisionMode;
     pairs: [string, string][];
-    stopped: { name: string; with: string }[];
+    stopped: { name: string; with: string; kind?: 'robot' | 'building' | 'furniture' }[];
     paused: boolean;
+    /** The robots a pane found in a building or street furniture (absent from a hub before 2026-12-09). */
+    solid?: { name: string; kind: 'building' | 'furniture' }[];
+    /** The robots whose setting stops on a hit (absent from a hub before 2026-12-09). */
+    stops?: string[];
   };
 }
 
@@ -53,7 +57,8 @@ export function collisionLines(status: PaneStatus | null): string[] {
 export function collisionMarks(status: PaneStatus | null): { hit: string[]; stopped: string[] } {
   const collision = status?.collision;
   return {
-    hit: [...new Set((collision?.pairs ?? []).flat())],
+    // A robot in a building or street furniture (a pane found it: 2026-12-09) is red as a pair is
+    hit: [...new Set([...(collision?.pairs ?? []).flat(), ...(collision?.solid ?? []).map((s) => s.name)])],
     stopped: [...new Set((collision?.stopped ?? []).map((s) => s.name))],
   };
 }

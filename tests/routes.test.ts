@@ -1242,7 +1242,7 @@ test('POST stream/resume goes on', async () => {
     const r = await s.call('POST', '/physical-sandbox/stream/resume');
     assert.equal(r.status, 200);
     assert.equal(r.json.status.collision.paused, false);
-    assert.deepEqual(r.json.status.collision.stopped, [{ name: 'a', with: 'b' }]);
+    assert.deepEqual(r.json.status.collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
     assert.notEqual(r.json.status.playing, null);
   } finally { await s.close(); }
 });
@@ -1340,5 +1340,28 @@ test('records/recent: the records last chosen in this Node-RED, newest first, te
     for (const bad of [{}, { ref: 'not a ref' }, { ref: 'ada/walk', title: 3 }]) {
       assert.equal((await s.call('POST', '/physical-sandbox/records/recent', bad)).status, 400, JSON.stringify(bad));
     }
+  } finally { await s.close(); }
+});
+
+test('POST scene/solid-hit: a pane tells the hub a robot is in a building, or in none; anything else is refused', async () => {
+  const s = await setup();
+  try {
+    const robot = (id: string, xyz: number[]) => ({ id, product: 'physical-sandbox/delivery:1', owner: 'viewer', parent: 'site', pose: { xyz, rpy: [0, 0, 0] } });
+    s.hub.setScene({ devices: [robot('a', [0, 0, 0])] as any, names: { a: 'a' } });
+    s.hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
+    await s.hub.sizesReady();
+    const events: any[] = [];
+    s.hub.onEvent((e) => events.push(e));
+    let r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: 'building', at: 5 });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { accepted: true, held: false });
+    assert.deepEqual(events, [{ topic: 'ps/local/a/event', payload: { at: 5, event: 'hit', with: 'building', kind: 'building' } }]);
+    r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: null, at: 6 });
+    assert.equal(events.at(-1)?.payload.event, 'clear');
+    r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: 'robot', at: 7 });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { accepted: false, held: false });
+    r = await s.call('POST', '/physical-sandbox/scene/solid-hit', undefined, { raw: Buffer.from('[1]'), type: 'application/json' });
+    assert.equal(r.status, 400);
   } finally { await s.close(); }
 });

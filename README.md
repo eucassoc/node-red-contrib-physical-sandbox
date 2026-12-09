@@ -164,6 +164,21 @@ pair's `clear` comes when the stop is released (the play ends, is stopped or sta
 part. A `clear` made by a release carries the time of the release as `at`. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
 event twice. These events are not recorded.
 
+Every event says what was hit in `"kind"`: `"robot"` for another robot.
+
+**Buildings and street furniture**: while the pane shows a background found by an address or a latitude and
+longitude (PLATEAU's buildings and street furniture), the second output also tells when a robot hits a building
+or a pole, a sign and the like: `{ "at": …, "event": "hit", "with": "building", "kind": "building" }` (street
+furniture is `"furniture"`), one message for the robot alone, and `"event": "clear"` when it is out again. The
+robot's box is checked from 0.15 m above the floor, so the ground and kerbs are not hits; a robot put down inside a
+building is not hitting it until it goes through a wall. Only the pane has the buildings' shapes, so **buildings are
+only checked while a pane is open, shows the background and looks at that flow's tab** (robots hitting each other
+are checked without a pane, as before). Several panes tell a hit once. On "Stop the robot that hit" and "Stop
+everything" the pane draws the robot stopped before the building and the hub holds its later states, **but one or two
+messages (0.1–0.2 s at ten a second) may leave `ps play`'s output before the hub hears of the hit from the pane**:
+allow for that when the messages stop a real machine. The pane sends the hub the robot's name, the kind and the
+time only: nothing of the map or the picture.
+
 ## `ps play`: from a record out to MQTT
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.

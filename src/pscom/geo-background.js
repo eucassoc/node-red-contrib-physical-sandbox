@@ -1,5 +1,5 @@
-// Copied from app/src/geo-background.js of ps-com (commit 25505cc).
-// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/geo-background.js of ps-com (commit 418b2b2).
+// Copied 2026-12-09, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * A public background under a record: the place at a latitude and longitude, drawn from open
@@ -22,6 +22,11 @@
  * to stand a machine on the road. The ground is flat: slopes are not drawn (a limit, said in the
  * design: docs/superpowers/specs/2026-11-26-geo-background-design.md in robo).
  *
+ * The buildings and the street furniture are also shapes a robot's box can hit (solids.js;
+ * `solidOf`): every mesh of their tiles, as fine as it is loaded. A camera that draws nothing
+ * (`watch`) keeps the tiles round the robots loaded whatever the screen's camera looks at.
+ * While the background has stepped aside (AR) there are no shapes: the real place is not this town.
+ *
  * The first trial of this was examples/sarabetsu-platoon/geo-trial in robo (2026-11-26).
  */
 
@@ -30,6 +35,7 @@ import { TilesRenderer, GLTFExtensionsPlugin, DRACOLoader } from '../vendor/tile
 import { VectorTile, Pbf } from '../vendor/vector-tile.js';
 import { drawnGate, frameFromEcef, tileOf, tileSizeM } from './geo-frame.js';
 import { lookupBackground, GSI_PHOTO, GSI_PHOTO_MAX_ZOOM, LOOKUP_WAIT_MS } from './geo-lookup.js';
+import { createSolids, watchOver, WATCH_FOV_DEG } from './solids.js';
 
 const GRID = 5;                 // photo tiles a side
 const FAR_PX = 4096;            // the whole ground's canvas
@@ -263,6 +269,21 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     }
   }
 
+  // ---- the shapes a robot can hit (solids.js) --------------------------------
+  const solids = createSolids();
+  const SOLID_KIND = { buildings: 'building', furniture: 'furniture' };
+  /** mesh.uuid → mesh, for the shapes handed to `solids`: their places are kept in step (update) */
+  const solidMeshes = new Map();
+  // The unseen camera over the robots (watch): given to every tile set, never drawn with
+  const WATCH_PX = 1024;
+  const watcher = new THREE.PerspectiveCamera(WATCH_FOV_DEG, 1, 1, 4000);
+  watcher.up.set(0, 0, -1);
+  let watching = false;
+  function giveWatcher(tiles) {
+    tiles.setCamera(watcher);
+    tiles.setResolution(watcher, WATCH_PX, WATCH_PX);
+  }
+
   const draco = new DRACOLoader().setDecoderPath(dracoPath);
   const tilesets = [];
   function addTiles(name, url) {
@@ -281,9 +302,21 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
       if (name === 'buildings' && !o.material.map) dress(o);
       else calm(o.material);
     }));
+    if (SOLID_KIND[name]) {
+      tiles.addEventListener('load-model', ({ scene: model }) => model.traverse((o) => {
+        if (!o.isMesh || !o.geometry?.attributes?.position) return;
+        solidMeshes.set(o.uuid, o);
+        solids.add(o.uuid, { kind: SOLID_KIND[name], geometry: o.geometry, matrixWorld: o.matrixWorld });
+      }));
+      tiles.addEventListener('dispose-model', ({ scene: model }) => model.traverse((o) => {
+        if (!solidMeshes.delete(o.uuid)) return;
+        solids.remove(o.uuid);
+      }));
+    }
     tiles.name = name;
     world.add(tiles.group);
     tilesets.push(tiles);
+    if (watching) giveWatcher(tiles);
   }
 
   // The height above the ellipsoid to load round, before any building says better: the land's
@@ -365,15 +398,46 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     frame += 1;
     roof.toEnu.value.copy(enu.matrixWorld).invert();
     for (const t of tilesets) { t.setResolutionFromRenderer(camera, renderer); t.update(); }
+    // The shapes follow their meshes (a tile is placed after it loads, and the whole town is
+    // lowered as the ground is found), and a few more of those waiting are made ready
+    for (const [key, mesh] of solidMeshes) solids.place(key, mesh.matrixWorld);
+    solids.tend();
     if (frame % 30 === 0) {
       findGround();
       for (const root of casters()) root?.traverse?.((o) => { if (o.isMesh) o.castShadow = true; });
     }
   }
 
+  /**
+   * Keep the tiles round `points` (world, THREE.Vector3: where the robots stand) loaded, by a
+   * camera that draws nothing, straight above them (solids.js's watchOver). With no point the
+   * camera stays where it was.
+   */
+  function watch(points) {
+    const over = watchOver(points);
+    if (disposed || !over) return;
+    watcher.position.set(over.x, over.y + over.heightM, over.z);
+    watcher.lookAt(over.x, over.y, over.z);
+    watcher.updateMatrixWorld(true);
+    if (watching) return;
+    watching = true;
+    for (const t of tilesets) giveWatcher(t);
+  }
+
+  /**
+   * The kind of shape ('building', 'furniture') the box of `size` hits standing at `pose`
+   * (solids.js's hitOf, poseOf), or null. Null while the background has stepped aside.
+   */
+  function solidOf(size, pose) {
+    if (disposed || !shown) return null;
+    return solids.hitOf(size, pose);
+  }
+
   function dispose() {
     if (disposed) return;
     gate.end();
+    solids.clear();
+    solidMeshes.clear();
     for (const t of tilesets) { world.remove(t.group); t.dispose(); }
     draco.dispose();
     for (const t of [photoTex, farTex, nearTex]) t.dispose();
@@ -387,5 +451,5 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     group.removeFromParent();
   }
 
-  return { group, ready, drawn: gate.drawn, update, show, dispose, get groundY() { return groundY; }, tilesets };
+  return { group, ready, drawn: gate.drawn, update, show, dispose, watch, solidOf, get solidCount() { return solids.size; }, get groundY() { return groundY; }, tilesets };
 }

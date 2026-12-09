@@ -39,7 +39,7 @@ test('a new hub has an empty scene on the configured site and tells the panes at
   assert.deepEqual(red.retained('ps-pane/snapshot'), []);
   assert.deepEqual(red.retained('ps-pane/status'), {
     login: { signedIn: false, handle: null }, unsent: [], playing: null, agentFrames: false, recorded: 0, opened: null, defaultSite: 'yard', full: false,
-    collision: { mode: 'notify', pairs: [], stopped: [], paused: false },
+    collision: { mode: 'notify', pairs: [], stopped: [], paused: false, solid: [], stops: [] },
     flows: [], shown: null,
   });
 });
@@ -553,15 +553,15 @@ test('a live state that moves a robot into another makes a hit for both, and a c
   assert.deepEqual(events, [], 'apart: nothing');
   assert.equal(moveTo(hub, 'a', 1000, [0.3, 0, 0]), true);
   assert.deepEqual(events, [
-    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
-    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b', kind: 'robot' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a', kind: 'robot' } },
   ]);
   assert.deepEqual(hub.status().collision.pairs, [['a', 'b']]);
   events.length = 0;
   moveTo(hub, 'a', 2000, [5, 0, 0]);
   assert.deepEqual(events, [
-    { topic: 'ps/local/a/event', payload: { at: 2000, event: 'clear', with: 'b' } },
-    { topic: 'ps/local/b/event', payload: { at: 2000, event: 'clear', with: 'a' } },
+    { topic: 'ps/local/a/event', payload: { at: 2000, event: 'clear', with: 'b', kind: 'robot' } },
+    { topic: 'ps/local/b/event', payload: { at: 2000, event: 'clear', with: 'a', kind: 'robot' } },
   ]);
   assert.deepEqual(hub.status().collision.pairs, []);
 });
@@ -570,8 +570,8 @@ test('a robot that has had no state yet is hit where it was placed', async () =>
   const { hub, events } = await twoRobots();
   moveTo(hub, 'a', 1000, [0.3, 0, 0]);
   assert.deepEqual(events, [
-    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
-    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b', kind: 'robot' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a', kind: 'robot' } },
   ]);
   assert.deepEqual(hub.status().collision.pairs, [['a', 'b']]);
 });
@@ -746,7 +746,7 @@ test('the stop is told once, with stopped on the one that stopped', async () => 
     ['ps/local/a/event', 'hit', 'b', true],
     ['ps/local/b/event', 'hit', 'a', undefined],
   ]);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   clock.advance(4000);
   assert.deepEqual(events.slice(2).map((e) => [e.topic, e.payload.event, e.payload.with]), [
     ['ps/local/a/event', 'clear', 'b'],
@@ -774,8 +774,8 @@ test('a live state is never held', async () => {
   assert.equal(moveTo(hub, 'a', 1000, [0.3, 0, 0]), true);
   assert.deepEqual(states(red.published).at(-1).payload.position, [0.3, 0, 0]);
   assert.deepEqual(events, [
-    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
-    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a' } },
+    { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b', kind: 'robot' } },
+    { topic: 'ps/local/b/event', payload: { at: 1000, event: 'hit', with: 'a', kind: 'robot' } },
   ]);
   assert.deepEqual(hub.status().collision.stopped, []);
 });
@@ -799,7 +799,7 @@ test('playing again frees the stopped robot', async () => {
   const record = crossingRecord(hub.scene());
   hub.play(record);
   clock.advance(3000);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   hub.play(record);
   assert.equal(lastX(red.published, 'a'), -3);
   assert.deepEqual(hub.status().collision.stopped, []);
@@ -999,7 +999,7 @@ test('a stopped robot taken out of the scene is no longer stopped, and its stop 
   const { hub, clock, events } = await threeRobots();
   hub.play(crossingRecord(hub.scene()));
   clock.advance(3000);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   events.length = 0;
   const scene = hub.scene();
   hub.setScene({ devices: scene.devices.filter((d: any) => d.id !== 'a'), names: { b: 'b', c: 'c' } });
@@ -1034,7 +1034,7 @@ test('stopAll pauses the play when a robot stops, and resume lets the others fin
   const { red, hub, clock, pauses } = await stopAllRobots();
   hub.play(crossingRecord(hub.scene()));
   clock.advance(3000);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   assert.equal(hub.status().collision.paused, true);
   assert.deepEqual(pauses, [true]);
   const a = lastX(red.published, 'a');
@@ -1047,7 +1047,7 @@ test('stopAll pauses the play when a robot stops, and resume lets the others fin
   hub.resume();
   assert.equal(hub.status().collision.paused, false);
   assert.deepEqual(pauses, [true, false]);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }], 'the stopped robot stays stopped');
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }], 'the stopped robot stays stopped');
   clock.advance(7000);
   assert.equal(lastX(red.published, 'c'), 6);
   assert.equal(lastX(red.published, 'a'), a);
@@ -1064,7 +1064,7 @@ test('a second robot that stops pauses it again', async () => {
   clock.advance(3000);
   assert.equal(hub.status().collision.paused, true);
   assert.deepEqual(pauses, [true, false, true]);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }, { name: 'c', with: 'd', kind: 'robot' }]);
   const c = lastX(red.published, 'c');
   assert.ok(c < 5 - 0.89, `c stopped at ${c}`);
   hub.close();
@@ -1114,9 +1114,9 @@ test('two robots that stop in the same tick leave it paused, and the listeners l
   const { hub, clock, pauses } = await stopAllRobots([robot('d', [3, 5, 0])]);
   hub.play(crossingRecord(hub.scene()));
   clock.advance(3000);
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   hub.resume();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }, { name: 'c', with: 'd', kind: 'robot' }]);
   assert.equal(hub.status().collision.paused, true);
   assert.equal(pauses.at(-1), true, `heard ${JSON.stringify(pauses)}`);
   hub.close();
@@ -1267,4 +1267,89 @@ test('collisionsNow gives two entries for a pair that overlaps, parts and overla
   assert.deepEqual(collisions, sorted);
   assert.deepEqual(collisions.filter((c) => c.from === 0).map((c) => [c.a, c.b]), [['a', 'c']], 'the ones that start together sort by a, then b');
   s.hub.close();
+});
+
+// ---- stage 2: a pane tells the hub a robot hit a building or street furniture (2026-12-09) ----
+
+test('a pane\'s building hit is told once for the robot alone, with kind, and cleared when it ends', async () => {
+  const { hub, events } = await twoRobots();
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'building', at: 1000 }), { accepted: true, held: false });
+  assert.deepEqual(events, [{ topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'building', kind: 'building' } }]);
+  assert.deepEqual(hub.status().collision.solid, [{ name: 'a', kind: 'building' }]);
+  hub.solidHit({ name: 'a', kind: 'building', at: 1001 });
+  assert.equal(events.length, 1, 'a second pane telling the same hit adds nothing');
+  hub.solidHit({ name: 'a', kind: 'furniture', at: 1100 });
+  assert.deepEqual(events.slice(1), [
+    { topic: 'ps/local/a/event', payload: { at: 1100, event: 'clear', with: 'building', kind: 'building' } },
+    { topic: 'ps/local/a/event', payload: { at: 1100, event: 'hit', with: 'furniture', kind: 'furniture' } },
+  ]);
+  hub.solidHit({ name: 'a', kind: null, at: 1200 });
+  assert.deepEqual(events.at(-1), { topic: 'ps/local/a/event', payload: { at: 1200, event: 'clear', with: 'furniture', kind: 'furniture' } });
+  assert.deepEqual(hub.status().collision.solid, []);
+});
+
+test('robot pairs now carry kind robot', async () => {
+  const { hub, events } = await twoRobots();
+  moveTo(hub, 'a', 1000, [0.3, 0, 0]);
+  assert.deepEqual(events.map((e) => e.payload.kind), ['robot', 'robot']);
+});
+
+test('a building hit is not taken for a robot the hub does not know, a bad kind, or with the setting off', async () => {
+  const { hub, events } = await twoRobots();
+  assert.deepEqual(hub.solidHit({ name: 'nobody', kind: 'building', at: 1 }), { accepted: false, held: false });
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'robot', at: 1 }), { accepted: false, held: false });
+  hub.setCollisionMode('off');
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'building', at: 1 }), { accepted: false, held: false });
+  assert.deepEqual(events, []);
+});
+
+test('stopRobot: a played robot a pane says hit a building is stopped there: its next states reach neither the panes nor the status', async () => {
+  const { red, hub, clock, events } = await threeRobots([-3, 0, 0], [0, 50, 0]);
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(1000);
+  const at = lastX(red.published, 'a');
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'building', at: clock.now() }), { accepted: true, held: true });
+  assert.deepEqual(events.at(-1), { topic: 'ps/local/a/event', payload: { at: clock.now(), event: 'hit', with: 'building', kind: 'building', stopped: true } });
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'building', kind: 'building' }]);
+  assert.deepEqual(hub.status().collision.stops, ['a', 'b', 'c'], 'the robots whose setting stops: the pane holds their drawing on a hit');
+  clock.advance(6000);
+  assert.equal(lastX(red.published, 'a'), at, 'a stays where it hit');
+  assert.equal(lastX(red.published, 'c'), 6, 'c plays to the end');
+  assert.deepEqual(events.at(-1), { topic: 'ps/local/a/event', payload: { at: events.at(-1).payload.at, event: 'clear', with: 'building', kind: 'building' } }, 'the end of the play frees it');
+  assert.deepEqual(hub.status().collision.stopped, []);
+});
+
+test('stopAll: a pane\'s building hit pauses the play', async () => {
+  const { red, hub, clock } = await threeRobots([-3, 0, 0], [0, 50, 0]);
+  hub.setCollisionMode('stopAll');
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(1000);
+  hub.solidHit({ name: 'a', kind: 'furniture', at: clock.now() });
+  assert.equal(hub.status().collision.paused, true);
+  const c = lastX(red.published, 'c');
+  clock.advance(3000);
+  assert.equal(lastX(red.published, 'c'), c, 'everything waits');
+  hub.resume();
+  clock.advance(6000);
+  assert.equal(lastX(red.published, 'c'), 6);
+});
+
+test('notify: a building hit stops nothing, and stops is empty', async () => {
+  const { red, hub, clock } = await threeRobots([-3, 0, 0], [0, 50, 0]);
+  hub.setCollisionMode('notify');
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(1000);
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'building', at: clock.now() }), { accepted: true, held: false });
+  assert.deepEqual(hub.status().collision.stops, []);
+  clock.advance(6000);
+  assert.equal(lastX(red.published, 'a'), 3);
+});
+
+test('a new scene (another record opened) clears the building hits there were', async () => {
+  const { hub, events } = await twoRobots();
+  hub.solidHit({ name: 'a', kind: 'building', at: 1000 });
+  hub.setScene({ devices: [], names: {} });
+  await hub.sizesReady();
+  assert.equal(events.at(-1).payload.event, 'clear');
+  assert.deepEqual(hub.status().collision.solid, []);
 });

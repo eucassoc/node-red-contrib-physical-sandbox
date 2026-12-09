@@ -63,7 +63,7 @@ import { createHandDrive, handSpecOf, HAND_STEP_MS, type DriveMark, type GotoAns
 export { HAND_STEP_MS, type GotoAnswer };
 import { boxOf, modeOf, sizeOf } from '../pscom/collision.js';
 import {
-  createCollisions, isCollisionMode, pairsOf, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size,
+  createCollisions, isCollisionMode, isSolidKind, pairsOf, type CollisionEvent, type CollisionMode, type CollisionStatus, type Place, type Size, type SolidKind,
 } from './collisions.js';
 
 type Json = Record<string, any>;
@@ -297,6 +297,15 @@ export interface Hub {
   sizesReady(): Promise<void>;
   /** Hear every hit and clear the hub makes; returns the function that stops hearing. */
   onEvent(listener: (event: CollisionEvent) => void): () => void;
+  /**
+   * A pane says robot `name` is in a building or street furniture now (`kind`), or in none (null),
+   * as of its state at `at`. Told once however many panes say it; the hub has no shapes of its own,
+   * so a building is only checked while a pane shows the background. Under stopRobot or stopAll the
+   * robot is stopped (`held`): its next played states go to no pane and no `ps play` output; under
+   * stopAll the plays pause. `accepted` is false for a robot the hub does not size, a kind that is
+   * not a shape, or a robot nothing checks.
+   */
+  solidHit(report: { name: unknown; kind: unknown; at: unknown }): { accepted: boolean; held: boolean };
   /** Go on after a stopAll pause (the stopped robots stay stopped); nothing when not paused. */
   resume(): void;
   /** Hear the hub pause and go on (`ps play` nodes pause their own players); returns the function that stops hearing. */
@@ -1138,6 +1147,20 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   /** Whether a robot's stop is freed by its own rules (one a ps in brings from MQTT), not by the plays. */
   const isLive = (name: string) => liveSources.has(owners.get(name) ?? HUB);
 
+  function solidHit(report: { name: unknown; kind: unknown; at: unknown }): { accepted: boolean; held: boolean } {
+    const { name, kind, at } = report;
+    if (typeof name !== 'string' || !sized.has(name)) return { accepted: false, held: false };
+    if (kind !== null && !isSolidKind(kind)) return { accepted: false, held: false };
+    const mode = pairMode(name, name);
+    if (mode === 'off') return { accepted: false, held: false };
+    const when = typeof at === 'number' && Number.isFinite(at) ? at : clock.now();
+    const stops = RANK[mode] >= RANK.stopRobot;
+    const { changed, first } = collisions.solid(scene.site, name, kind as SolidKind | null, when, stops);
+    if (first && mode === 'stopAll') pause();
+    if (changed) publishStatus();
+    return { accepted: true, held: collisions.stopped().some((s) => s.name === name) };
+  }
+
   function heldByStop(name: string, message: Message): boolean {
     if (!stopping()) return false;
     if (!sized.has(name)) return false;
@@ -1400,7 +1423,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
       defaultSite: settings.site,
       full: live.length >= streamMax,
-      collision: { mode: collisionMode, pairs: collisions.pairs(), stopped: collisions.stopped(), paused },
+      collision: {
+        mode: collisionMode, pairs: collisions.pairs(), stopped: collisions.stopped(), paused,
+        solid: collisions.solids(),
+        stops: [...sized.keys()].filter((name) => RANK[pairMode(name, name)] >= RANK.stopRobot).sort(),
+      },
       flows: flowList(),
       shown,
     };
@@ -1806,6 +1833,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     useBundles: (read) => { readBundle = read; readSizes(); },
     sizesReady: () => sizesRead,
     onEvent: (listener) => collisions.onEvent(listener),
+    solidHit,
     resume,
     onPause(listener) {
       pauseListeners.add(listener);

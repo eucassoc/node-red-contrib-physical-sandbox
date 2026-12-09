@@ -65,7 +65,7 @@ test('ps in with 当たったロボットを止める stops its robot where it h
   const input = helper.getNode('in');
   input.receive(state('a', 1, 1000)); clock.advance(1000);
   input.receive(state('a', 2.5, 2000)); await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   assert.equal(shownX(hub, 'a'), 1, 'shown where it stopped');
   const hit = events.find((m) => m.topic === 'ps/local/a/event');
   assert.deepEqual([hit.payload.event, hit.payload.with, hit.payload.stopped], ['hit', 'b', true]);
@@ -128,7 +128,7 @@ test('two robots under two settings take the stronger: a notify robot driving in
   await helper.load(withHub(hub), [...psIn('one', 'notify'), ...psIn('two', 'stopRobot')]);
   helper.getNode('two').receive(state('b', 3, 500)); await settle();
   helper.getNode('one').receive(state('a', 2.5, 1000)); await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   hub.close();
 });
 

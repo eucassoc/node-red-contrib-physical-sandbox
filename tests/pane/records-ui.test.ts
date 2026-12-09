@@ -175,3 +175,8 @@ test('a new record is saved under the name as typed, spaces and all, or under no
   assert.deepEqual(newSaveBody('  東京駅 テスト_1 '), { mode: 'new', title: '東京駅 テスト_1' });
   assert.deepEqual(newSaveBody('   '), { mode: 'new' });
 });
+
+test('collisionMarks: a robot a pane found in a building is red too', () => {
+  const marks = collisionMarks({ collision: { mode: 'notify', pairs: [], stopped: [], paused: false, solid: [{ name: 'walk', kind: 'building' }], stops: [] } } as any);
+  assert.deepEqual(marks, { hit: ['walk'], stopped: [] });
+});

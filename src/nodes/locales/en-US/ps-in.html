@@ -21,7 +21,7 @@
         <dt>topic <span class="property-type">string</span></dt>
         <dd><code>ps/&lt;site&gt;/&lt;id&gt;/event</code>: the robot that hit or parted</dd>
         <dt>payload <span class="property-type">object</span></dt>
-        <dd><code>{ at, event: "hit" | "clear", with, stopped? }</code>: <code>with</code> is the other robot's id; <code>at</code> is that of the state that made it (for a <code>clear</code> made by a release, the time of the release); <code>stopped: true</code> is on the robot that a stop held.</dd>
+        <dd><code>{ at, event: "hit" | "clear", with, kind, stopped? }</code>: <code>with</code> is the other robot's id, or <code>"building"</code> / <code>"furniture"</code> for a building or street furniture of the pane's background (found only while a pane shows it); <code>kind</code> is <code>"robot"</code>, <code>"building"</code> or <code>"furniture"</code>; <code>at</code> is that of the state that made it (for a <code>clear</code> made by a release, the time of the release); <code>stopped: true</code> is on the robot that a stop held.</dd>
       </dl>
     </li>
   </ol>

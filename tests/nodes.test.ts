@@ -683,7 +683,7 @@ test('ps play frees the robot it stopped when its play ends', async () => {
   await settle();
   clock.advance(3000);
   await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   clock.advance(4000);
   await settle();
   assert.deepEqual(hub.status().collision.stopped, []);
@@ -721,7 +721,7 @@ test('the stop command of ps play frees the robot it stopped', async () => {
   await settle();
   clock.advance(3000);
   await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   helper.getNode('play').receive({ payload: 'stop' });
   await settle();
   assert.deepEqual(hub.status().collision.stopped, []);
@@ -772,10 +772,10 @@ test('a ps play node stays paused when its next message stops another robot as i
   await settle();
   clock.advance(3000);
   await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }]);
   hub.resume();
   await settle();
-  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }, { name: 'c', with: 'd' }]);
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }, { name: 'c', with: 'd', kind: 'robot' }]);
   assert.equal(hub.status().collision.paused, true);
   assert.equal(pauses.at(-1), true, `heard ${JSON.stringify(pauses)}`);
   assert.deepEqual(seen.at(-1), { fill: 'yellow', shape: 'ring', text: 'Paused (a hit)' });
@@ -945,7 +945,7 @@ test('two plays at once: a ps play node\'s start does not un-check the robots th
     if (order === 'node first') hub.play(hubRecord);
     clock.advance(3000);
     await settle();
-    assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b' }], `the ${playsB} plays b, ${order}`);
+    assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'b', kind: 'robot' }], `the ${playsB} plays b, ${order}`);
     helper.getNode('play').receive({ payload: 'stop' });
     await settle();
     hub.close();

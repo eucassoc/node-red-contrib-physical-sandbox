@@ -81,6 +81,10 @@ const stage = createPaneStage(canvas, {
   fetchImpl: fetchWithAuth,
   overlay,
   canOrbit: () => !floorPicking() && !holdingRobot(),
+  // A robot found in a building or street furniture of the background: the hub tells the flows and,
+  // under a stopping setting, holds the robot (it has no shapes of its own). Only the name, the kind
+  // and the state's at are sent: nothing of the map or the picture
+  onSolid: (name, kind, at) => { api.post('scene/solid-hit', { name, kind, at }).catch(() => { /* an older hub, or Node-RED away: the red still shows here */ }); },
 });
 
 // ---- the background ----
@@ -441,6 +445,8 @@ const handlers: PaneHandlers = {
     playingNow = Boolean((status as PaneStatus).playing);
     // The robots that hit, red on the stage (and in the agent's frames); none from an older hub
     stage.setCollision(collisionMarks(status as PaneStatus));
+    // The robots whose drawing stops before a building of the background (stage.ts solidHold)
+    stage.setSolidStops((status as PaneStatus).collision?.stops ?? []);
   },
   drive(marks) { stage.setDriveMarks(marks as Record<string, { target: [number, number]; path: [number, number][] }>); },
   request(request) { void answers.request(request); },

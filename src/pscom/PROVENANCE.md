@@ -16,10 +16,11 @@ the same text as its source. Four exceptions, all marked:
 | Here | PS.com (app/src/) |
 | --- | --- |
 | camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
-| geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-08, from commit `25505cc`: `drawn`, the photo first, several towns, places remembered) | the same name |
+| geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-09, from commit `418b2b2`: its buildings and street furniture as shapes, an unseen camera over the robots) | the same name |
 | orbit.js (copied again on 2026-12-08, from commit `e00f84e`: focusOrbit) | the same name |
 | geo-lookup.js (copied again on 2026-12-08, from commit `25505cc`: a lookup that does not answer is given up on, PLATEAU's own search of the towns near) | the same name |
-| collision.js (copied on 2026-12-01, from commit `30657fb`: robot boxes, overlapping pairs, the stop gate) | the same name |
+| collision.js (copied again on 2026-12-09, from commit `418b2b2`: the stop gate also asks about shapes, and says what kind stopped a robot) | the same name |
+| solids.js (copied on 2026-12-09, from commit `418b2b2`: a robot's box against buildings and street furniture, three-mesh-bvh) | the same name |
 | drive-defaults.js, drive-geometry.js, drive-speed.js, drive-poses.js, drive-path.js (copied on 2026-12-03, from commit `d9bf4a9`: planning a drive to a floor point) | the same name |
 | mover-drive.js (copied on 2026-12-03, from commit `d9bf4a9`; its two imports point to this folder, as seams) | devices/mover-drive.js |
 | gait.js, drive.js, path-band.js (copied on 2026-12-09, from commit `43e0642`: a drawn robot's legs step and its wheels roll, the hand's marks as bands of faces) | the same name |
