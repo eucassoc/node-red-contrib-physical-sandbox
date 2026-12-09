@@ -15,7 +15,7 @@ the same text as its source. Four exceptions, all marked:
 
 | Here | PS.com (app/src/) |
 | --- | --- |
-| camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js, catalog-client.js | the same name |
+| camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
 | geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-08, from commit `25505cc`: `drawn`, the photo first, several towns, places remembered) | the same name |
 | orbit.js (copied again on 2026-12-08, from commit `e00f84e`: focusOrbit) | the same name |
 | geo-lookup.js (copied again on 2026-12-08, from commit `25505cc`: a lookup that does not answer is given up on, PLATEAU's own search of the towns near) | the same name |

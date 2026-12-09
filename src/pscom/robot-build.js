@@ -1,5 +1,5 @@
-// Copied from app/src/robot-build.js of ps-com (commit 615120e).
-// Copied 2026-11-11, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/robot-build.js of ps-com (commit 43e0642).
+// Copied 2026-12-09, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 import * as THREE from 'three';
 import { tError } from './i18n.js';
@@ -341,26 +341,23 @@ export async function buildRobot(data, { meshUrlOf, fetchImpl = (url) => fetch(u
    * texture. Done naively that loads the same PNG seven times, so keep them in a table keyed
    * by URL and reuse them.
    */
-  async function materialFor(visual) {
+  function materialFor(visual) {
     if (!visual.texture) return plain;
 
     const url = meshUrlOf(visual.texture);
     const cached = skins.get(url);
     if (cached) return cached;
 
-    const map = await textureLoader.loadAsync(url);
-    // A colour texture is sRGB. Without saying so it washes out light and shallow.
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 8;
-
-    const material = new THREE.MeshStandardMaterial({
-      map,
-      metalness: 0.05,
-      roughness: 0.75,
+    // The promise is what is kept: the meshes load at once, and two that share a texture must
+    // not both load it.
+    const loading = textureLoader.loadAsync(url).then((map) => {
+      // A colour texture is sRGB. Without saying so it washes out light and shallow.
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      return new THREE.MeshStandardMaterial({ map, metalness: 0.05, roughness: 0.75 });
     });
-
-    skins.set(url, material);
-    return material;
+    skins.set(url, loading);
+    return loading;
   }
 
   const jobs = [];
@@ -380,33 +377,39 @@ export async function buildRobot(data, { meshUrlOf, fetchImpl = (url) => fetch(u
    */
   const shapes = new Map();
 
-  async function geometryFor(url) {
+  function geometryFor(url) {
     const cached = shapes.get(url);
     if (cached) return cached;
 
-    const response = await fetchImpl(url);
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-
-    const geometry = geometryFromBinary(await response.arrayBuffer(), url);
-    shapes.set(url, geometry);
-    return geometry;
+    // The promise is what is kept, so a mesh asked for while it is still loading is not asked
+    // for again.
+    const loading = (async () => {
+      const response = await fetchImpl(url);
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      return geometryFromBinary(await response.arrayBuffer(), url);
+    })();
+    shapes.set(url, loading);
+    return loading;
   }
 
   let done = 0;
   let failed = 0;
 
-  for (const { linkName, visual } of jobs) {
+  // **All the meshes are asked for at once.** One after another, each waits for the page's turn
+  // before the next is even asked for; with a town being drawn that made a 36-mesh robot take
+  // 20 s to appear instead of 1 s. The browser keeps its own limit on connections.
+  const loaded = await Promise.all(jobs.map(async ({ visual }) => {
     let url = visual.mesh;
+    let mesh = null;
     try {
       // Under the catalog version: meshes are large, and a version's files never change. A path
       // that climbs out of the version (`..`) is refused here, and that visual is skipped
       url = meshUrlOf(visual.mesh);
-      const mesh = new THREE.Mesh(await geometryFor(url), await materialFor(visual));
+      const [geometry, material] = await Promise.all([geometryFor(url), materialFor(visual)]);
+      mesh = new THREE.Mesh(geometry, material);
 
       mesh.position.fromArray(visual.origin.xyz);
       mesh.quaternion.copy(quaternionFromRpy(visual.origin.rpy));
-
-      robot.linkGroups.get(linkName)?.add(mesh);
     } catch (error) {
       failed += 1;
       console.warn(`Could not load a mesh: ${url}`, error);
@@ -414,7 +417,13 @@ export async function buildRobot(data, { meshUrlOf, fetchImpl = (url) => fetch(u
 
     done += 1;
     onProgress?.(done, jobs.length);
-  }
+    return mesh;
+  }));
+
+  // Added in the bundle's order, whichever answered first.
+  jobs.forEach(({ linkName }, i) => {
+    if (loaded[i]) robot.linkGroups.get(linkName)?.add(loaded[i]);
+  });
 
   // **Loading not one of them counts as failure.**
   // Letting it pass quietly means a robot with no body counts as "placed". All anyone sees is
