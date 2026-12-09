@@ -18,6 +18,8 @@
 import * as THREE from 'three';
 import * as defaultRobotBuild from '../pscom/robot-build.js';
 import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/camera-model.js';
+import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
+import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
 import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
@@ -127,8 +129,9 @@ export interface PaneStage {
    */
   setCollision(marks: CollisionMarks): void;
   /**
-   * The robots on their way by hand (hub DRIVE_TOPIC), by outside name: an orange dashed ring
-   * where each goes and the way it takes, as PS.com's targetMarker and path (ROS x, y on the site).
+   * The robots on their way by hand (hub DRIVE_TOPIC), by outside name: an orange dotted ring
+   * where each goes and the way it takes as a band, as PS.com's targetMarker and machine path
+   * (ROS x, y on the site). Faces, drawn over everything: lines could not be seen (2026-12-09).
    */
   setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean }>): void;
   /**
@@ -137,6 +140,17 @@ export interface PaneStage {
    * camera is a picture's solved one, which does not move.
    */
   focusOn(id: string): boolean;
+  /**
+   * A place pointed at for the picked robot (ROS x, y): a dotted ring there and a dotted way to it
+   * from the robot's feet, as PS.com's aimRing and pathLine; null for none.
+   */
+  setAim(id: string | null, xy: [number, number] | null): void;
+  /**
+   * The device a point of the page is on, or null: the nearest whose cylinder (its spread on the
+   * floor, its height) the eye's ray through that point meets, as PS.com's pickMover — a click
+   * on a robot's body finds it, not only one at its feet.
+   */
+  robotAt(clientX: number, clientY: number): string | null;
   /** The picked robot (a device id): a solid orange ring at its feet, as PS.com's selection ring; null for none. */
   setPicked(id: string | null): void;
   /** The robot under the pointer: an orange dashed ring at its feet, as PS.com's hover ring; null for none. */
@@ -167,6 +181,9 @@ const COLOURS = { sky: 0xe7eef7, gridMajor: 0x9aa8bb, grid: 0xc3cedc, floor: 0xf
 const ABOVE_GRID = 0.004;
 /** What the hand does is orange, as on PS.com (COLOR_ROBOT): the picked and hovered rings, where a robot goes. */
 const HAND_COLOUR = 0xff9a3c;
+/** The least cylinder a pointer picks a thing by [m]: a small part is still found. */
+const PICK_RADIUS_MIN = 0.12;
+const PICK_HEIGHT_MIN = 0.1;
 /** A robot that hit is bright red; one stopped before it would hit is a deeper red. */
 const MARK_COLOURS: Record<MarkKind, number> = { hit: 0xff2d2d, stopped: 0xb3001b };
 /** The ring's radius when the robot's size is not known yet. */
@@ -199,6 +216,10 @@ interface Held {
   isItem: boolean;
   /** The hit mark shown: the robot body it reddened, each mesh's own material, the ring. */
   mark: { kind: MarkKind; robot: any | null; materials: Map<any, any>; ring: any } | null;
+  /** Its legs or wheels, drawn moving while its states move it (leg-motion.ts); null when nothing steps or rolls. */
+  legs: LegMotion | null;
+  /** The cylinder a pointer picks it by: its spread on the floor and its height [m] (PS.com boundsOf). */
+  size: { radius: number; height: number } | null;
 }
 
 export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
@@ -261,6 +282,22 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   function zeroJoints(h: Held): void {
     h.robot?.resetJoints();
+    // Standing as PS.com stands it (gait.js applyStance), not with every joint at zero
+    if (h.robot) h.legs?.stand(h.robot, store.get(h.device.id)?.joints);
+  }
+
+  /** The size a pointer picks a holder by, measured facing ROS +X so that turning does not widen it. */
+  function measure(h: Held): void {
+    const yaw = h.holder.rotation.z;
+    h.holder.rotation.z = 0;
+    h.holder.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(h.robot?.rosRoot ?? h.holder);
+    h.holder.rotation.z = yaw;
+    h.holder.updateWorldMatrix(true, true);
+    if (box.isEmpty()) { h.size = null; return; }
+    const size = box.getSize(new THREE.Vector3());
+    // three's world is y up: the floor's spread is x and z
+    h.size = { radius: Math.max(PICK_RADIUS_MIN, Math.max(size.x, size.z) / 2), height: Math.max(PICK_HEIGHT_MIN, size.y) };
   }
 
   /** The latest state held for a device, applied to its holder and robot. */
@@ -338,6 +375,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       lift.add(robot.rosRoot);
       h.holder.add(lift);
       h.robot = robot;
+      h.legs = (() => { const motion = motionOf(product, robot.data); return motion ? createLegMotion(motion) : null; })();
+      h.legs?.stand(robot, store.get(h.device.id)?.joints);
+      measure(h);
       showState(h);
       showMark(h);
     } catch (error) {
@@ -386,9 +426,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         holder.name = `device:${device.id}`;
         holder.rotation.order = 'ZYX';
         const isItem = device.type === 'item';
-        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null };
+        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null };
         held.set(device.id, h);
-        if (isItem) holder.add(boxOf(device));
+        if (isItem) { holder.add(boxOf(device)); site.add(holder); measure(h); }
         else if (typeof device.product === 'string' && device.product) waits.push(buildInto(h, device.product));
       }
       h.device = device;
@@ -418,6 +458,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (!h || !message.payload || typeof message.payload !== 'object') return false;
     if (!storeState(store, { id: h.device.id, type: h.isItem ? 'item' : 'mover' }, message.payload)) return false;
     showState(h);
+    // Its legs or wheels follow where the states put it (not where a hand carries it or the scene puts it)
+    if (!h.isItem) h.legs?.seen([h.holder.position.x, h.holder.position.y], h.holder.rotation.z, now() / 1000);
     return true;
   }
 
@@ -503,14 +545,18 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const r = radiusOf(h);
     return { scale: Math.min(1, (r * 1.25) / RING_M), thin: r < RING_M };
   }
-  function dashedCircle(radius: number, name: string): any {
-    const points: any[] = [];
-    for (let i = 0; i <= 64; i += 1) points.push(new THREE.Vector3(Math.cos((i / 64) * Math.PI * 2) * radius, Math.sin((i / 64) * Math.PI * 2) * radius, 0));
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: HAND_COLOUR, dashSize: 0.06, gapSize: 0.04, transparent: true, depthWrite: false }));
-    line.computeLineDistances();
-    line.name = name;
-    line.renderOrder = 2;
-    return line;
+  /**
+   * A mark of the hand as faces (hand-marks.ts): drawn over everything (PS.com's marks have
+   * depthTest off), or a public background's ground, a few centimetres up, hides it.
+   */
+  function handMesh(faces: Faces, name: string): any {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(faces.positions, 3));
+    geometry.setIndex(faces.indices);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: HAND_COLOUR, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    mesh.name = name;
+    mesh.renderOrder = 6;
+    return mesh;
   }
   function dropNamed(parent: any, name: string): void {
     for (const child of [...parent.children]) {
@@ -530,15 +576,17 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       if (h.device.id === pickedId) {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(RING_M, thin ? RING_M * 1.06 : RING_M * 1.27, 48),
-          new THREE.MeshBasicMaterial({ color: HAND_COLOUR, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+          new THREE.MeshBasicMaterial({ color: HAND_COLOUR, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false }),
         );
         ring.name = 'picked-ring';
         ring.scale.setScalar(scale);
         ring.position.z = ABOVE_GRID * 3;
-        ring.renderOrder = 2;
+        ring.renderOrder = 6;
         h.holder.add(ring);
       } else if (h.device.id === hoveredId) {
-        const ring = dashedCircle(RING_M * 1.13 * scale, 'hover-ring');
+        // PS.com's hoverRing: built at radius 1 and scaled, a line's width round a small robot (hoverLine)
+        const ring = handMesh(dashedRingOnFloor(thin ? { width: 0.03, dashes: 24 } : { width: 0.12, dashes: 16 }), 'hover-ring');
+        ring.scale.setScalar(RING_M * 1.13 * scale);
         ring.position.z = ABOVE_GRID * 3;
         h.holder.add(ring);
       }
@@ -597,21 +645,62 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     for (const mark of Object.values(marks ?? {})) {
       const t = mark?.target;
       if (!Array.isArray(t) || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) continue;
-      const ring = dashedCircle(0.34, 'drive-target');
+      const ring = handMesh(dashedRingOnFloor(TARGET_RING), 'drive-target');
       ring.position.set(t[0], t[1], ABOVE_GRID * 3);
       driveGroup.add(ring);
       const way = (Array.isArray(mark.path) ? mark.path : []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
-      if (way.length >= 2) {
-        const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(way.map((p) => new THREE.Vector3(p[0], p[1], ABOVE_GRID * 3))),
-          new THREE.LineDashedMaterial({ color: HAND_COLOUR, dashSize: 0.03, gapSize: 0.05, transparent: true, depthWrite: false }),
-        );
-        line.computeLineDistances();
-        line.name = 'drive-path';
-        line.renderOrder = 2;
-        driveGroup.add(line);
-      }
+      if (way.length >= 2) driveGroup.add(handMesh(bandOnFloor(way, DRIVE_PATH), 'drive-path'));
     }
+  }
+
+  // ---- a place pointed at for the picked robot (PS.com updateMoveAim: aimRing and pathLine) ----
+
+  const aimGroup = new THREE.Group();
+  aimGroup.name = 'aim-marks';
+  site.add(aimGroup);
+  function setAim(id: string | null, xy: [number, number] | null): void {
+    for (const child of [...aimGroup.children]) {
+      aimGroup.remove(child);
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+    }
+    const h = id === null ? undefined : held.get(id);
+    if (!h || !xy || !Number.isFinite(xy[0]) || !Number.isFinite(xy[1])) return;
+    const ring = handMesh(dashedRingOnFloor(AIM_RING), 'aim-ring');
+    ring.position.set(xy[0], xy[1], ABOVE_GRID * 3);
+    aimGroup.add(ring);
+    const from: [number, number] = [h.holder.position.x, h.holder.position.y];
+    if (Math.hypot(xy[0] - from[0], xy[1] - from[1]) >= AIM_PATH_MIN_M) aimGroup.add(handMesh(bandOnFloor([from, xy], AIM_PATH), 'aim-path'));
+  }
+
+  // ---- which robot a point of the page is on (PS.com pickMover: the cylinder on its feet) ----
+
+  function rayAt(clientX: number, clientY: number): Ray | null {
+    if (solved) {
+      const pixel = pixelAt(clientX, clientY);
+      if (!pixel) return null;
+      const ray = rayThroughPixel(solved.intr, solved.extr, pixel.u, pixel.v);
+      return { origin: [ray.origin.x, ray.origin.y, ray.origin.z], direction: [ray.dir.x, ray.dir.y, ray.dir.z] };
+    }
+    const p = canvasPoint(clientX, clientY);
+    if (p.x < 0 || p.y < 0 || p.x > rect.w || p.y > rect.h) return null;
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2((p.x / rect.w) * 2 - 1, -(p.y / rect.h) * 2 + 1), camera);
+    const { origin, direction } = caster.ray;
+    return { origin: [origin.x, origin.y, origin.z], direction: [direction.x, direction.y, direction.z] };
+  }
+
+  function robotAt(clientX: number, clientY: number): string | null {
+    const ray = rayAt(clientX, clientY);
+    if (!ray) return null;
+    scene.updateMatrixWorld(true);
+    const standing: Standing[] = [];
+    for (const h of held.values()) {
+      if (!h.size) continue;
+      const at = h.holder.getWorldPosition(new THREE.Vector3());
+      standing.push({ id: h.device.id, at: [at.x, at.y, at.z], radius: h.size.radius, height: h.size.height });
+    }
+    return nearestHit(ray, standing);
   }
 
   function setCollision(marks: CollisionMarks): void {
@@ -879,8 +968,12 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   observer?.observe(canvas);
 
   setBackground(null, null);
-  renderer.setAnimationLoop((): void => { geo?.made.update(); renderer.render(scene, camera); });
-  void now; // not used yet (the option stays for the stages the tests make)
+  renderer.setAnimationLoop((): void => {
+    geo?.made.update();
+    const tS = now() / 1000;
+    for (const h of held.values()) if (h.robot && h.legs) h.legs.frame(h.robot, tS, store.get(h.device.id)?.joints);
+    renderer.render(scene, camera);
+  });
 
   return {
     setScene,
@@ -900,6 +993,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setCollision,
     setDriveMarks,
     focusOn,
+    setAim,
+    robotAt,
     setPicked,
     setHovered,
     carry,

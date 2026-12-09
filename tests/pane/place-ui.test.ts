@@ -34,7 +34,9 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const said: string[] = [];
     const where = new Map<string, [number, number]>([['scout-1', [0, 0]], ['so101-1', [1, 0]]]);
     const heading = new Map<string, number>([['scout-1', 0], ['so101-1', Math.PI / 2]]);
-    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[] };
+    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][] };
+    /** Where the stage says a robot's body is on the page (PS.com's cylinder): a box of the page per id. */
+    const bodies = new Map<string, [number, number, number, number]>();
     const stage = {
       whereIs: (id: string) => where.get(id) ?? null,
       headingOf: (id: string) => heading.get(id) ?? null,
@@ -42,6 +44,8 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       setHovered: (id: string | null) => calls.hovered.push(id),
       carry: (id: string, xy: [number, number] | null) => calls.carried.push([id, xy]),
       focusOn: (id: string) => { calls.focused.push(id); return true; },
+      setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
+      robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
     };
     const api = {
       get: async () => ({ machines }),
@@ -65,7 +69,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const key = (k: string) => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     const settle = () => new Promise((done) => setTimeout(done, 0));
     const menu = () => doc.querySelector('.ps-pick-menu') as HTMLElement;
-    await fn({ devices: doc.getElementById('devices') as HTMLSelectElement, doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
+    await fn({ bodies, devices: doc.getElementById('devices') as HTMLSelectElement, doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
   } finally {
     setLang(null);
     forgetLangListeners();
@@ -219,5 +223,60 @@ test('配置済み lists the robots placed; one chosen is picked (the ring) and 
     // Nothing placed says so
     place.setScene({ site: 'local', devices: [], names: {} } as any, []);
     assert.deepEqual([...devices.options].map((o) => [o.textContent, o.disabled]), [['配置済み…', false], ['配置済みの物はありません', true]]);
+  });
+});
+
+test('a click on the body of a robot picks it, far from its feet on the page (PS.com picks by the body)', async () => {
+  await mounted(async ({ bodies, click, calls, posts, ev, settle }) => {
+    // Seen from close: the scout's feet are at (200, 200), its body reaches 250 px up the page
+    bodies.set('scout-1', [150, -50, 250, 210]);
+    ev('pointermove', 200, 0);
+    assert.equal(calls.hovered.at(-1), 'scout-1', 'the ring under the pointer says it can be picked');
+    click(200, 0);
+    assert.equal(calls.picked.at(-1), 'scout-1');
+    await settle();
+    assert.deepEqual(posts, [], 'picked, not sent anywhere');
+  });
+});
+
+test('with a robot picked, the place under the pointer is shown as where it would go: a ring and the way; not over a robot, not while a record plays', async () => {
+  await mounted(async ({ click, calls, ev, key, posts, settle, setPlaying }) => {
+    ev('pointermove', 500, 100);
+    assert.equal(calls.aims.length, 0, 'nothing picked: nothing aimed');
+    click(205, 195);
+    assert.equal(calls.picked.at(-1), 'scout-1');
+    ev('pointermove', 500, 100);
+    assert.deepEqual(calls.aims.at(-1), ['scout-1', [3, 1]]);
+    // Over another robot: a click there would pick it
+    ev('pointermove', 300, 200);
+    assert.deepEqual(calls.aims.at(-1), [null, null]);
+    ev('pointermove', 500, 100);
+    setPlaying(true);
+    ev('pointermove', 510, 100);
+    assert.deepEqual(calls.aims.at(-1), [null, null]);
+    setPlaying(false);
+    ev('pointermove', 500, 100);
+    assert.deepEqual(calls.aims.at(-1), ['scout-1', [3, 1]]);
+    // Sent: the aim is gone (the drive's own marks take over)
+    click(500, 100);
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/goto', { id: 'scout-1', to: [3, 1] }]);
+    assert.deepEqual(calls.aims.at(-1), [null, null]);
+    // Esc lets go of the aim too
+    click(205, 195);
+    ev('pointermove', 500, 100);
+    key('Escape');
+    assert.deepEqual(calls.aims.at(-1), [null, null]);
+  });
+});
+
+test('a picked thing that is not sent anywhere (a box) is not aimed', async () => {
+  await mounted(async ({ place, click, calls, ev, where }) => {
+    where.set('crate', [2, 2]);
+    place.setScene(scene([scout, { id: 'crate', type: 'item', pose: { xyz: [2, 2, 0], rpy: [0, 0, 0] } }]), []);
+    click(400, 0);
+    assert.equal(calls.picked.at(-1), 'crate');
+    ev('pointermove', 100, 300);
+    assert.ok(calls.aims.every((a: [string | null, unknown]) => a[0] === null));
   });
 });

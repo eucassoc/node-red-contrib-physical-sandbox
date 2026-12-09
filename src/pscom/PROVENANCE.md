@@ -22,6 +22,7 @@ the same text as its source. Four exceptions, all marked:
 | collision.js (copied on 2026-12-01, from commit `30657fb`: robot boxes, overlapping pairs, the stop gate) | the same name |
 | drive-defaults.js, drive-geometry.js, drive-speed.js, drive-poses.js, drive-path.js (copied on 2026-12-03, from commit `d9bf4a9`: planning a drive to a floor point) | the same name |
 | mover-drive.js (copied on 2026-12-03, from commit `d9bf4a9`; its two imports point to this folder, as seams) | devices/mover-drive.js |
+| gait.js, drive.js, path-band.js (copied on 2026-12-09, from commit `43e0642`: a drawn robot's legs step and its wheels roll, the hand's marks as bands of faces) | the same name |
 | state.js | devices/state.js |
 | fit-rect.js | excerpt of video-rules.js |
 

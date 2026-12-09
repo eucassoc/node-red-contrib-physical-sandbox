@@ -3,9 +3,10 @@
  *
  * - 「配置」 in the bar lists the robots (`GET machines`: the catalog, the psbx cache, local
  *   folders); one chosen is put where the floor is clicked next (`POST scene/place`).
- * - A click on a robot picks it: an orange ring at its feet and 「置き直す」 / 「削除」 beside it.
+ * - A click on a robot (its body, as PS.com picks) picks it: an orange ring at its feet and 「置き直す」 / 「削除」 beside it.
  * - A click on the floor sends the picked robot there (`POST scene/goto`: the hub drives it, or
- *   turns one that does not drive to face it), and lets it go.
+ *   turns one that does not drive to face it), and lets it go. Before the click, the place under
+ *   the pointer is shown as where it would go: a dotted ring and a dotted way from its feet.
  * - A drag on a robot carries it, see-through, and puts it down where it is let go; 「置き直す」
  *   carries it under the pointer until the next click. Esc or the right button puts it back.
  * - ← → turn the picked robot 15° where it stands; Delete or Backspace takes it away; Esc and the
@@ -103,6 +104,10 @@ export interface HandStage {
   carry(id: string, xy: [number, number] | null): void;
   /** Bring the eye to a robot (the stage's focusOn); a stage with a fixed camera has none. */
   focusOn?(id: string): boolean;
+  /** The device whose body a point of the page is on (the stage's robotAt, PS.com pickMover), or null. */
+  robotAt?(clientX: number, clientY: number): string | null;
+  /** Where the picked robot would be sent, shown before the click (the stage's setAim); null for none. */
+  setAim?(id: string | null, xy: [number, number] | null): void;
 }
 
 export interface PlaceUi {
@@ -235,7 +240,12 @@ export function mountPlaceUi(opts: {
     const xy = stage.whereIs(r.id);
     return xy ? { ...r, xy } : r;
   });
-  const robotAt = (x: number, y: number): PlacedRow | null => rowAt(drawnRows(), { x, y }, opts.pagePointOf);
+  /**
+   * The placed thing a point of the page is on: the one whose body is there, as PS.com picks
+   * (the stage's cylinder), else the one standing nearest within reach — a robot that could not
+   * be drawn has no body, and one on a town's background is a few pixels.
+   */
+  const robotAt = (x: number, y: number): PlacedRow | null => rowOf(stage.robotAt?.(x, y) ?? null) ?? rowAt(drawnRows(), { x, y }, opts.pagePointOf);
   /** Where a robot is drawn now, and its facing in degrees. */
   function nowOf(row: PlacedRow): PlacedRow {
     const xy = stage.whereIs(row.id) ?? row.xy;
@@ -266,7 +276,16 @@ export function mountPlaceUi(opts: {
     menu.style.top = `${Math.max(8, Math.min(top, box.height - menu.offsetHeight - 8))}px`;
   }
 
+  let aimed = false;
+  /** Show where the picked robot would go (`xy`), or nothing. */
+  function aim(xy: [number, number] | null): void {
+    if (!xy && !aimed) return;
+    aimed = xy !== null;
+    stage.setAim?.(xy ? picked : null, xy);
+  }
+
   function pick(id: string | null, at?: { x: number; y: number }): void {
+    if (id !== picked) aim(null);
     picked = id;
     stage.setPicked(id);
     if (id && at) showMenu(at);
@@ -330,6 +349,7 @@ export function mountPlaceUi(opts: {
   menuReplace.addEventListener('click', () => {
     const id = picked;
     menu.hidden = true;
+    aim(null);
     if (!id || playing()) return;
     carrying = { id, by: 'menu', at: null };
     showArmed();
@@ -344,6 +364,7 @@ export function mountPlaceUi(opts: {
     select.blur?.();
     if (select.value) {
       dropCarry();
+      aim(null);
       pick(null);
       opts.say(word('clickFloor'));
     }
@@ -373,11 +394,17 @@ export function mountPlaceUi(opts: {
       const xy = at();
       if (xy) { carrying.at = xy; stage.carry(carrying.id, xy); }
       stage.setHovered(null);
+      aim(null);
       return;
     }
-    if (opts.busy?.()) return;
-    stage.setHovered(robotAt(event.clientX, event.clientY)?.id ?? null);
+    if (opts.busy?.()) { aim(null); return; }
+    const over = robotAt(event.clientX, event.clientY);
+    stage.setHovered(over?.id ?? null);
+    // A robot is picked and the pointer is on the floor: a click here sends it, so show where (PS.com updateMoveAim)
+    const sendable = picked !== null && rowOf(picked) !== null && !isItem(picked) && !playing() && !over && !select.value;
+    aim(sendable ? at() : null);
   });
+  surface.addEventListener('pointerleave', () => aim(null));
 
   surface.addEventListener('pointerup', (event: MouseEvent) => {
     const was = pressed;

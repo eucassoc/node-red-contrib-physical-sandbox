@@ -6,7 +6,7 @@ import * as robotBuild from '../../src/pscom/robot-build.js';
 import { frustumOf, projectPoint } from '../../src/pscom/camera-model.js';
 import { defaultOrbit, orbitEye } from '../../src/pscom/orbit.js';
 import { createPaneStage, type PaneScene, type SolvedCamera } from '../../src/pane/stage.js';
-import { catalogFetch } from '../pscom/helpers/robot-bundle.js';
+import { armBundle, catalogFetch } from '../pscom/helpers/robot-bundle.js';
 
 function fakeRenderer() {
   const calls = { render: 0, dispose: 0, loop: [] as any[], viewport: [] as number[][], size: [] as number[][] };
@@ -498,18 +498,88 @@ test('a point on the floor is a point of the page, the way back from floorPointA
 
 const named = (root: any, name: string) => { const out: any[] = []; root.traverse((o: any) => { if (o.name === name) out.push(o); }); return out; };
 
-test('the robots on their way by hand: an orange dashed ring where each goes and the way it takes, gone when it is there', async () => {
+test('the robots on their way by hand: an orange dotted ring where each goes and the way it takes, as faces, gone when it is there', async () => {
   const { stage } = makeStage();
   await stage.setScene(scene([arm()]));
   stage.setDriveMarks({ 'arm-1': { target: [1, 2], path: [[0, 0], [0.5, 1], [1, 2]], defaults: false } });
   const [target] = named(stage.scene, 'drive-target');
   assert.ok(target, 'a ring where it goes');
+  assert.ok(target.isMesh, 'faces: a line is one pixel wide and cannot be seen');
   assert.equal(target.material.color.getHex(), 0xff9a3c);
+  assert.equal(target.material.depthTest, false, 'over a background\'s ground too');
   assert.deepEqual([target.position.x, target.position.y], [1, 2], 'in ROS, on the site');
-  assert.equal(named(stage.scene, 'drive-path').length, 1);
+  const [way] = named(stage.scene, 'drive-path');
+  assert.ok(way?.isMesh && way.geometry.index.count === 12, 'a band of two stretches');
   stage.setDriveMarks({});
   assert.equal(named(stage.scene, 'drive-target').length, 0);
   assert.equal(named(stage.scene, 'drive-path').length, 0);
+});
+
+test('a place pointed at for the picked robot: a dotted ring there and a dotted way from its feet, gone when nothing is pointed at', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } })]));
+  stage.setAim('arm-1', [3, 0]);
+  const [ring] = named(stage.scene, 'aim-ring');
+  assert.ok(ring?.isMesh);
+  assert.deepEqual([ring.position.x, ring.position.y], [3, 0]);
+  const [way] = named(stage.scene, 'aim-path');
+  assert.ok(way?.isMesh && way.geometry.index.count / 6 === Math.ceil(2 / 0.19), 'dotted, from the feet to the point');
+  // Moved: one ring, one way
+  stage.setAim('arm-1', [3, 1]);
+  assert.equal(named(stage.scene, 'aim-ring').length, 1);
+  assert.equal(named(stage.scene, 'aim-path').length, 1);
+  // Too near to need a way
+  stage.setAim('arm-1', [1.1, 0]);
+  assert.equal(named(stage.scene, 'aim-ring').length, 1);
+  assert.equal(named(stage.scene, 'aim-path').length, 0);
+  stage.setAim(null, null);
+  assert.equal(named(stage.scene, 'aim-ring').length + named(stage.scene, 'aim-path').length, 0);
+  stage.setAim('nobody', [1, 1]);
+  assert.equal(named(stage.scene, 'aim-ring').length, 0);
+});
+
+test('a click on the body of a robot finds it, not only one at its feet; a click beside it finds none', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm({ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } })]));
+  stage.layout();
+  const feet = stage.pagePointOf([0, 0])!;
+  assert.equal(stage.robotAt(feet.x, feet.y), 'arm-1');
+  // The fixture arm is 0.3 m tall: a point of the page over its top, in the middle of its height
+  const top = new THREE.Vector3(0, 0.15, 0).project(stage.camera);
+  const page = { x: ((top.x + 1) / 2) * 640, y: ((1 - top.y) / 2) * 480 };
+  assert.ok(Math.abs(page.y - feet.y) > 1, 'not the same point as its feet');
+  assert.equal(stage.robotAt(page.x, page.y), 'arm-1');
+  assert.equal(stage.robotAt(5, 5), null);
+  // It follows the robot where a state puts it
+  stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 1, position: [3, 3, 0], yaw: 0 } });
+  assert.equal(stage.robotAt(feet.x, feet.y), null);
+});
+
+function cartFetch() {
+  const bundle = { ...armBundle(), locomotion: 'WheeledDifferential', motion: {}, wheels: { radius: 0.1, halfTrack: 0.2, joints: [{ name: 'shoulder', spin: 1, turn: -1 }] } };
+  bundle.joints = bundle.joints.map((j: any) => (j.name === 'shoulder' ? { ...j, type: 'continuous' } : j));
+  return catalogFetch({ bundle });
+}
+
+test('a robot that drives rolls its wheels while states move it, between the states too; one put elsewhere does not', async () => {
+  let t = 0;
+  const { stage, renderer } = makeStage({ fetchImpl: cartFetch(), now: () => t });
+  await stage.setScene(scene([arm()]));
+  const draw = renderer.calls.loop.at(-1);
+  const seen: number[] = [];
+  for (let i = 0; i <= 5; i += 1) {
+    stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: i, position: [i * 0.1, 0, 0], yaw: 0 } });
+    for (let f = 0; f < 5; f += 1) { t += 20; draw(); seen.push(stage.jointOf('arm-1', 'shoulder')!); }
+  }
+  assert.ok(seen.at(-1)! > 3, `0.5 m on a 0.1 m wheel is about 5 rad: ${seen.at(-1)}`);
+  assert.ok(new Set(seen.slice(5).map((v) => v.toFixed(3))).size > 15, 'it turns every frame');
+  // Put back by the scene (置き直す): no state, no rolling
+  const before = stage.jointOf('arm-1', 'shoulder');
+  t += 2000; draw();
+  stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 10, position: [9, 9, 0], yaw: 0 } });
+  t += 20; draw(); t += 20; draw();
+  assert.equal(stage.jointOf('arm-1', 'shoulder'), 0, 'stood, and not rolled by the jump');
+  assert.ok(before !== 0);
 });
 
 test('a picked robot has a solid orange ring at its feet, a hovered one a dashed one; ghosted while carried; whereIs says where it is drawn now', async () => {

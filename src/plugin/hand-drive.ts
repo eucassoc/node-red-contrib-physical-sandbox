@@ -11,8 +11,8 @@
  * WheeledDifferential with PS.com's default figures, and `defaults: true` says the figures are
  * assumed (PS.com shows the same for a profile with no steering).
  *
- * Only position and yaw move: wheels and legs are not turned (PS.com's drive.js and gait.js draw
- * them; not here yet).
+ * Only position and yaw are said. Legs and wheels are drawn moving by the pane, as PS.com's
+ * screen draws them (src/pane/leg-motion.ts: gait.js and drive.js), not said as joints.
  */
 import { DEFAULTS, driveSpecOf } from '../pscom/drive-defaults.js';
 import { planDrive, poseAt } from '../pscom/mover-drive.js';
