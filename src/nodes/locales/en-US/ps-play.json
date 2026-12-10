@@ -46,7 +46,7 @@
     },
     "notify": {
       "deployFirst": "Deploy first",
-      "failed": "Could not start or stop it (the plugin is not loaded or the node is not deployed)"
+      "failed": "Could not start or stop it. If this still shows after a deploy, restart Node-RED (for example after installing it again in Manage palette)"
     },
     "collision": {
       "off": "Do not check",

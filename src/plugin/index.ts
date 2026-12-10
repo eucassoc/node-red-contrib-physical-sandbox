@@ -10,6 +10,7 @@ import { createActions, untranslated } from './actions.js';
 import { createEditorLink } from './editor-link.js';
 import { mountMcp } from './mcp.js';
 import { readSettings, settingsOf } from './settings.js';
+import { removeAllOwnRoutes } from './unmount.js';
 
 export const PLUGIN_ID = 'physical-sandbox';
 export type { Hub };
@@ -18,6 +19,11 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
   const red = RED as any;
   const userDir: string = red.settings?.userDir || join(homedir(), '.node-red');
   const settings = readSettings(settingsOf(red), { userDir });
+  // Routes a load before this one left on the admin app would answer before this load's (0.7.0 and
+  // before had no onremove). Node keeps a module's code once loaded, so a copy taken off and installed
+  // again runs that code again: a fixed copy helps only once Node-RED was started with it.
+  const left = removeAllOwnRoutes(red.httpAdmin);
+  if (left > 0) red.log?.warn?.(`physical-sandbox: the routes of a load before this one were taken off (${left}); restart Node-RED to stop it fully`);
   const hub = createHub(red, { userDir, settings });
   // A refusal whose sentence has no English is said in Japanese and noted in Node-RED's log
   untranslated.warn = (message) => red.log?.warn?.(message);
@@ -34,15 +40,23 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
   } catch (e) {
     red.log?.warn?.(`physical-sandbox: MCP is off: ${(e as Error)?.message ?? e}`);
   }
+  const onFlowsStarted = () => hub.flowsStarted();
   const definition = {
     type: PLUGIN_ID,
     onadd(): void {},
+    // Taken off in "Manage palette": Node-RED keeps its admin app, so the routes go now, with the
+    // hub's timers; a copy installed again then answers from its own hub (2026-12-10)
+    onremove(): void {
+      removeAllOwnRoutes(red.httpAdmin);
+      try { red.events?.off?.('flows:started', onFlowsStarted); } catch { /* an older Node-RED */ }
+      hub.close();
+    },
     hub,
   };
   RED.plugins.registerPlugin(PLUGIN_ID, definition);
   // After each deploy: the flow tabs' labels are read again, and a shown tab with no PS node left gives way
   try {
-    red.events?.on?.('flows:started', () => hub.flowsStarted());
+    red.events?.on?.('flows:started', onFlowsStarted);
   } catch (e) {
     red.log?.warn?.(`physical-sandbox: flows:started: ${(e as Error)?.message ?? e}`);
   }

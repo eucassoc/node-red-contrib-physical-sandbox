@@ -22,6 +22,9 @@ npm i node-red-contrib-physical-sandbox
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
 nodes `ps in` and `ps play` (and the config node `ps account`). The plugin never deploys flows and never does anything without a click.
 
+After removing it in "Manage palette" and installing it again (even the same version), restart Node-RED. Up to 0.7.0,
+the button of `ps play` otherwise says "Could not start or stop it".
+
 ## The pane
 
 Open the tab "PS" in the sidebar, or press "Open in a window" to put it on
