@@ -66,6 +66,18 @@ was put on).
 
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
+- **A 3DGS or a USD as the background.** "Open a 3DGS (.ply, .spz)" and "Open a USD (.usd, .usda, .usdc, .usdz)"
+  in "Background ▾" take a 3D Gaussian splat (drawn by Spark) or a USD (drawn by three.js), up to 1 GB, kept as a
+  photo is (this computer only, never sent to PS.com). A large `.ply` opens faster once converted to `.spz`. A USD
+  must be one file: one that refers to other files (sublayers, references, payloads, textures outside a `.usdz`) is
+  refused, naming them (export it flattened, or as a `.usdz`). MDL materials (OmniPBR) are shown by their colours
+  and textures, with the first tile of a UDIM set only. A USD keeps its own unit and up axis. Decide its floor as on
+  a photo ("Decide the floor", the 4 corners clockwise from corner 1, the 2 lengths): the corners are clicked on the
+  3DGS or the USD itself; a click that meets nothing of it is not counted, and 4 corners that are not on one plane
+  are refused. Edge 2→3 is measured from the corners (the length typed is not used). Where it stands is kept beside
+  the file as `<name>.frame.json` (the points clicked, the matrix, the file's sha256 and size): the same file opened
+  again stands where it stood, another file of the same name does not. A record saved on it carries neither the file
+  nor its name (its floor, as always). A 3DGS or a USD is not checked for hits, and there is no AR in the pane.
 - **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
   press "Show" (an address is placed by Geolonia's address data, made from the Digital Agency's Address Base
   Registry, to the house number, block or land lot number where the data has it, else by GSI's address search;
