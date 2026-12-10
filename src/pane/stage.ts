@@ -21,7 +21,7 @@ import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/cam
 import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
 import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
-import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
@@ -222,6 +222,8 @@ const MARK_COLOURS: Record<MarkKind, number> = { hit: 0xff2d2d, stopped: 0xb3001
 const MARK_RADIUS = 0.4;
 const DEFAULT_BOX: Xyz = [0.2, 0.2, 0.2];
 const DEFAULT_BOX_COLOUR = '#8a8a8a';
+/** How far the eye may turn up or down round a 3D background whose up is not known yet [rad]. */
+const FREE_ELEVATION = 1.45;
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isXyz = (v: unknown): v is Xyz => Array.isArray(v) && v.length === 3 && v.every(isNumber);
@@ -324,7 +326,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   /** The public background shown, if any (geo-background.js). */
   let geo: { place: GeoPlace; made: any } | null = null;
   /** The 3D background shown, if any: its content under a holder carrying the file → site matrix. */
-  let bg3d: { kind: Background3DKind; made: Background3D; holder: any; ready: boolean; drawn: boolean } | null = null;
+  let bg3d: { kind: Background3DKind; made: Background3D; holder: any; ready: boolean; drawn: boolean; framed: boolean } | null = null;
   const make3D: MakeBackground3D = opts.make3D ?? lazy3D;
   const limits = (): { min: number; max: number } => (geo || bg3d ? WIDE_DISTANCE_LIMITS : DISTANCE_LIMITS);
 
@@ -926,7 +928,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const made = make3D(kind, { renderer, scene, bytes, fileName });
     holder.add(made.group);
     scene.add(holder);
-    const mine = { kind, made, holder, ready: false, drawn: false };
+    const mine = { kind, made, holder, ready: false, drawn: false, framed: false };
     bg3d = mine;
     layout();
     await made.ready;
@@ -938,8 +940,11 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   function setBackgroundFrame(matrix: number[] | null): void {
     if (!bg3d) return;
-    if (matrix && matrix.length === 16 && matrix.every(isNumber)) bg3d.holder.matrix.fromArray(matrix);
+    bg3d.framed = Boolean(matrix && matrix.length === 16 && matrix.every(isNumber));
+    if (bg3d.framed) bg3d.holder.matrix.fromArray(matrix!);
     else bg3d.holder.matrix.identity();
+    // Standing on the site, up is the site's: the eye comes back above its floor, as everywhere
+    if (bg3d.framed) orbit = { ...orbit, elevation: Math.min(ELEVATION_LIMITS.max, Math.max(ELEVATION_LIMITS.min, orbit.elevation)) };
     bg3d.holder.matrixWorldNeedsUpdate = true;
     bg3d.holder.updateWorldMatrix(true, true);
   }
@@ -1137,7 +1142,13 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   const onMove = (event: any) => {
     if (!drag) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    const before = orbit;
     orbit = drag.pan ? panOrbit(orbit, dx, dy) : dragOrbit(orbit, dx, dy);
+    // A 3D background whose floor is not decided yet has no known up (a 3DGS is often -Y up): the
+    // eye may turn under it too, to see its floor from the side its room is on
+    if (!drag.pan && bg3d && !bg3d.framed) {
+      orbit = { ...orbit, elevation: Math.min(FREE_ELEVATION, Math.max(-FREE_ELEVATION, before.elevation + dy * DRAG_LIFT)) };
+    }
     drag = { x: event.clientX, y: event.clientY, pan: drag.pan };
     applyCamera();
   };

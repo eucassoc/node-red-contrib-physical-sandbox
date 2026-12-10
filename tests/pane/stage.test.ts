@@ -766,3 +766,25 @@ test('a point is read only after one frame is drawn, in the file\'s own coordina
   // Off the content: nothing
   assert.equal(stage.backgroundPointAt(2, 2), null);
 });
+
+test('on a 3D background with no frame yet, Shift-drag can turn the view under its floor; once it stands on the site it cannot', async () => {
+  const three = fake3D();
+  const { stage, canvas } = makeStage({ make3D: three.make });
+  await stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
+  const fire = (type: string, e: Record<string, unknown>) => { for (const fn of canvas.listeners[type] ?? []) fn({ button: 0, clientX: 320, clientY: 240, preventDefault() {}, ...e }); };
+  const turnDown = () => {
+    fire('pointerdown', { shiftKey: true, clientY: 240 });
+    fire('pointermove', { clientY: 240 - 600 }); // far up: the eye goes down
+    fire('pointerup', {});
+  };
+  // Up is not known before its floor is decided (a 3DGS is often -Y up): the eye may go under it
+  turnDown();
+  const target = new THREE.Vector3();
+  stage.camera.getWorldDirection(target);
+  assert.ok(stage.camera.position.y < 0, `under: ${stage.camera.position.y}`);
+  // With its frame, up is the site's: as everywhere else, the eye stays above the floor (at most a little under)
+  stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  stage.fit();
+  turnDown();
+  assert.ok(stage.camera.position.y > -1, `above: ${stage.camera.position.y}`);
+});
