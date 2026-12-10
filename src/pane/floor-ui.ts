@@ -1,6 +1,8 @@
 /**
  * 「床を決定」: four corners clicked on the picture in order (1→2→3→4), the lengths of edges 1→2
- * and 2→3, then 決定, which asks the hub to solve the camera (`POST scene/floor`).
+ * and 2→3, then 決定, which asks the hub to solve the camera (`POST scene/floor`). On a 3D background
+ * (a 3DGS or a USD) the same steps and words: each corner is also the point of the file clicked, and
+ * the hub is sent those points and the eye instead of the pixels.
  *
  * `floorStep` is the whole of what happens, as plain data (the tests drive it); `mountFloorUi`
  * draws it and sends the request.
@@ -10,7 +12,9 @@ import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, onLang, say as word } from './words.js';
 import type { WordKey } from './words.js';
 
-export interface Pixel { u: number; v: number }
+export interface Point3 { x: number; y: number; z: number }
+/** A corner where it was clicked on the page (drawn there); on a 3D background, also the point of the file it met. */
+export interface Pixel { u: number; v: number; point?: Point3 }
 
 /** A note made from a word key keeps the key and its parameters, so it can be said again in another language. */
 export interface NoteWord { key: WordKey; params?: Record<string, unknown> }
@@ -24,7 +28,8 @@ export type FloorState =
 
 export type FloorAction =
   | { type: 'start'; edges?: [number, number] | null }
-  | { type: 'click'; at: Pixel }
+  /** `point`: on a 3D background, the point of the file met (null: it met none); left out on a picture. */
+  | { type: 'click'; at: Pixel; point?: Point3 | null }
   | { type: 'edge'; index: 0 | 1; text: string }
   | { type: 'decide' }
   | { type: 'answered'; edgesM: [number, number] }
@@ -55,7 +60,10 @@ export function floorStep(state: FloorState, action: FloorAction): FloorState {
       return state.step === 'idle' ? state : { step: 'corners', corners: [], edges: state.edges, note: null };
     case 'click': {
       if (state.step !== 'corners') return state;
-      const corners = [...state.corners, { u: action.at.u, v: action.at.v }];
+      // On a 3D background a click that meets nothing of it is no corner
+      if (action.point === null) return { ...state, note: word('missedBackground'), noteWord: { key: 'missedBackground' } };
+      const at: Pixel = action.point ? { u: action.at.u, v: action.at.v, point: { x: action.point.x, y: action.point.y, z: action.point.z } } : { u: action.at.u, v: action.at.v };
+      const corners = [...state.corners, at];
       return { step: corners.length === 4 ? 'lengths' : 'corners', corners, edges: state.edges, note: null };
     }
     case 'edge': {
@@ -81,12 +89,21 @@ export function floorStep(state: FloorState, action: FloorAction): FloorState {
   }
 }
 
-/** What `POST scene/floor` is sent for a state that is deciding; null otherwise. */
-export function floorRequest(state: FloorState, size: { width: number; height: number }): { pixels: Pixel[]; edgesM: [number, number]; width: number; height: number } | null {
+/**
+ * What `POST scene/floor` is sent for a state that is deciding; null otherwise. Corners with points
+ * (a 3D background) go as the points and `eye` (where they were clicked from, in the file's own
+ * coordinates; null: nothing to send); a picture's as pixels with its size.
+ */
+export function floorRequest(state: FloorState, size: { width: number; height: number }, eye?: Point3 | null):
+  { pixels: Pixel[]; edgesM: [number, number]; width: number; height: number } | { points: Point3[]; edgesM: [number, number]; eye: Point3 } | null {
   if (state.step !== 'deciding' || state.corners.length !== 4) return null;
   const a = lengthOf(state.edges[0]);
   const b = lengthOf(state.edges[1]);
   if (a === null || b === null) return null;
+  if (state.corners.every((c) => c.point)) {
+    if (!eye) return null;
+    return { points: state.corners.map((c) => ({ ...c.point! })), edgesM: [a, b], eye: { x: eye.x, y: eye.y, z: eye.z } };
+  }
   return { pixels: state.corners.map(({ u, v }) => ({ u, v })), edgesM: [a, b], width: size.width, height: size.height };
 }
 
@@ -119,6 +136,13 @@ export function mountFloorUi(opts: {
   api: Api;
   pixelAt: (clientX: number, clientY: number) => Pixel | null;
   pictureSize: () => { width: number; height: number } | null;
+  /**
+   * On a 3D background, the point of the file under a point of the page (null: none there);
+   * undefined when the background is no 3D one (a picture's corners are pixels only).
+   */
+  pointAt?: (clientX: number, clientY: number) => Point3 | null | undefined;
+  /** Where the eye is in the 3D background file's own coordinates (sent with its points). */
+  eye?: () => Point3 | null;
   /** Where the 「床を決定」 button goes (the bar), else at the top of `root`. */
   startRoot?: HTMLElement;
   /** Whether the floor is being decided (the prompt, the lengths, 決定 are shown): the panel is shown only then. */
@@ -185,7 +209,7 @@ export function mountFloorUi(opts: {
 
   async function send(): Promise<void> {
     const size = opts.pictureSize();
-    const body = size ? floorRequest(state, size) : null;
+    const body = size ? floorRequest(state, size, opts.eye?.() ?? null) : null;
     if (!body) return;
     try {
       const answer = await api.post('scene/floor', body);
@@ -257,7 +281,9 @@ export function mountFloorUi(opts: {
     click(clientX, clientY) {
       if (state.step !== 'corners') return false;
       const at = opts.pixelAt(clientX, clientY);
-      if (at) go({ type: 'click', at });
+      if (!at) return true;
+      const point = opts.pointAt?.(clientX, clientY);
+      go(point === undefined ? { type: 'click', at } : { type: 'click', at, point });
       return true;
     },
     picking: () => state.step === 'corners',

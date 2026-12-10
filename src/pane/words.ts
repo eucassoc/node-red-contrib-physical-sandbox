@@ -52,6 +52,7 @@ export const WORDS = {
   floorDecided: { ja: '床を決定しました（{a} × {b} m）', en: 'The floor is decided ({a} × {b} m)' },
   needPicture: { ja: '先に背景を選択してください', en: 'Choose a background first' },
   badLength: { ja: '長さは 0 より大きい数（m）で入力してください', en: 'Enter each length as a number above 0 (m)' },
+  missedBackground: { ja: 'そこには背景がありません。床の上をクリックしてください', en: 'There is no background there. Click on the floor' },
 
   // robots
   robotsOffline: { ja: 'PS.com に接続できないため、このパソコンにあるロボットだけを表示しています', en: 'PS.com cannot be reached: only the robots on this computer are listed' },

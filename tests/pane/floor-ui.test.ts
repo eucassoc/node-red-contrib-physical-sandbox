@@ -81,3 +81,49 @@ test('a length is read with a comma or a point, and only above zero', () => {
   assert.equal(lengthOf('abc'), null);
   assert.equal(lengthOf(''), null);
 });
+
+// ---- on a 3D background (a 3DGS or a USD; 2026-12-10): the same steps, the corners as points of the file ----
+
+const click3 = (u: number, v: number, point: { x: number; y: number; z: number } | null): FloorAction => ({ type: 'click', at: { u, v }, point });
+
+test('a click with a 3D point keeps it; one without is not counted and says so', () => {
+  let s = run(idleFloor(), { type: 'start' }, click3(10, 20, { x: 0, y: 0, z: 0 }));
+  assert.equal(s.step, 'corners');
+  assert.deepEqual((s as any).corners, [{ u: 10, v: 20, point: { x: 0, y: 0, z: 0 } }]);
+  s = run(s, click3(30, 40, null));
+  assert.equal((s as any).corners.length, 1, 'a click that meets no background is not a corner');
+  assert.equal(s.note, ja('missedBackground'));
+  assert.equal(ja('missedBackground'), 'そこには背景がありません。床の上をクリックしてください');
+  assert.equal(WORDS.missedBackground.en, 'There is no background there. Click on the floor');
+  // the next good click clears the note and is corner 2
+  s = run(s, click3(50, 60, { x: 1, y: 0, z: 0 }));
+  assert.equal((s as any).corners.length, 2);
+  assert.equal(s.note, null);
+  assert.equal(floorPrompt(s), ja('cornerNext', { n: 3 }));
+});
+
+test('the request carries points and the eye for a 3D background, pixels for a picture', () => {
+  const points = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 1.5 }, { x: 0, y: 0, z: 1.5 }];
+  let s = run(idleFloor(), { type: 'start' }, ...points.map((p, i) => click3(i, i, p)));
+  s = run(s, { type: 'edge', index: 0, text: '2' }, { type: 'edge', index: 1, text: '3' }, { type: 'decide' });
+  const eye = { x: 0.5, y: 0.8, z: 2.5 };
+  assert.deepEqual(floorRequest(s, SIZE, eye), { points, edgesM: [2, 3], eye });
+  assert.equal(floorRequest(s, SIZE, null), null, 'no eye: nothing to send');
+  // A picture's corners are sent as before, eye or none
+  let p = run(idleFloor(), { type: 'start' }, click(1, 2), click(3, 4), click(5, 6), click(7, 8));
+  p = run(p, { type: 'edge', index: 0, text: '2' }, { type: 'edge', index: 1, text: '3' }, { type: 'decide' });
+  assert.deepEqual(floorRequest(p, SIZE, eye), { pixels: [{ u: 1, v: 2 }, { u: 3, v: 4 }, { u: 5, v: 6 }, { u: 7, v: 8 }], edgesM: [2, 3], width: 1280, height: 720 });
+});
+
+test('the prompt, the buttons and their words are the same for a 3D background', () => {
+  const points = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 1.5 }, { x: 0, y: 0, z: 1.5 }];
+  const three = [run(idleFloor(), { type: 'start' })];
+  const flat = [run(idleFloor(), { type: 'start' })];
+  points.forEach((point, i) => {
+    three.push(run(three.at(-1)!, click3(i, i, point)));
+    flat.push(run(flat.at(-1)!, click(i, i)));
+  });
+  assert.deepEqual(three.map(floorPrompt), flat.map(floorPrompt));
+  const answered = run(three.at(-1)!, { type: 'answered', edgesM: [2, 3] });
+  assert.equal(answered.note, ja('floorDecided', { a: '2', b: '3' }));
+});

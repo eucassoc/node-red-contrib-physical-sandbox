@@ -125,11 +125,69 @@ let geoLoadingFor: GeoPlace | null = null;
 function showGeoLoading(place: GeoPlace | null): void {
   geoLoadingFor = place;
   byId<HTMLSpanElement>('ps-geo-loading-text').textContent = word('geoLoading');
-  geoLoading.hidden = !place;
+  geoLoading.hidden = !place && !loading3D;
+}
+
+// ---- a 3D background (a 3DGS or a USD; 2026-12-10): fetched with the token, drawn by the stage ----
+
+/** The 3D background shown, by its key (kind:name), and the floor its frame was fetched for. */
+let shown3D: string | null = null;
+let frameFloor: string | null = null;
+let loading3D: string | null = null;
+function show3DLoading(key: string | null): void {
+  loading3D = key;
+  byId<HTMLSpanElement>('ps-geo-loading-text').textContent = word('geoLoading');
+  geoLoading.hidden = !key && !geoLoadingFor;
+}
+function drop3D(): void {
+  if (!shown3D && !loading3D) return;
+  shown3D = null;
+  frameFloor = null;
+  show3DLoading(null);
+  void stage.setBackground3D(null);
+}
+
+async function show3D(bg: { kind: 'splat' | 'usd'; name: string }, key: string): Promise<void> {
+  dropBackground();
+  shown3D = null;
+  show3DLoading(key);
+  try {
+    // From Node-RED with the token, never by handing Spark or the loader an address
+    const res = await fetchWithAuth(api.url('scene/background'), { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (backgroundKey !== key) return; // another came meanwhile
+    if (!(await stage.setBackground3D(bg.kind, bytes, bg.name)) || backgroundKey !== key) return;
+    shown3D = key;
+    await showFrame();
+  } catch {
+    say(word('backgroundLost'));
+    if (backgroundKey === key) { backgroundKey = null; void stage.setBackground3D(null); } // the next scene tries again
+  } finally {
+    if (loading3D === key) show3DLoading(null);
+  }
+}
+
+/** The 3D background's frame (where it stands on the site), fetched again when the floor changed. */
+async function showFrame(): Promise<void> {
+  frameFloor = JSON.stringify(scene?.floor ?? null);
+  const res = await fetchWithAuth(api.url('scene/background-frame'), { cache: 'no-store' }).catch(() => null);
+  const frame = res?.ok ? await res.json().catch(() => null) : null;
+  if (!shown3D) return;
+  stage.setBackgroundFrame(Array.isArray(frame?.matrix) ? frame.matrix : null);
+  stage.fit();
+}
+
+/** A point of the page on the canvas, for the corners' marks on a 3D background (it has no picture). */
+function canvasPixel(clientX: number, clientY: number): { u: number; v: number } | null {
+  const box = canvas.getBoundingClientRect();
+  const u = clientX - box.left, v = clientY - box.top;
+  return u >= 0 && v >= 0 && u <= box.width && v <= box.height ? { u, v } : null;
 }
 
 async function showGeo(place: GeoPlace): Promise<void> {
   dropBackground();
+  drop3D();
   showGeoLoading(place);
   // Down again once enough is drawn, unless another place was asked for meanwhile
   const drawn = (): void => { void stage.whenGeoDrawn().then(() => { if (geoLoadingFor === place) showGeoLoading(null); }); };
@@ -153,9 +211,9 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   showGeoLoading(null);
   void stage.setGeo(null);
   drawCredit(null);
-  if (!bg) { dropBackground(); return; }
-  // A 3DGS or a USD is drawn by the stage itself (not yet): it is never fetched as a picture
-  if (bg.kind === 'splat' || bg.kind === 'usd') { dropBackground(); return; }
+  if (!bg) { dropBackground(); drop3D(); return; }
+  if (bg.kind === 'splat' || bg.kind === 'usd') { await show3D(bg as { kind: 'splat' | 'usd'; name: string }, key!); return; }
+  drop3D();
   let blob: Blob;
   try {
     const res = await fetchWithAuth(api.url('scene/background'), { cache: 'no-store' });
@@ -331,8 +389,11 @@ const floor = mountFloorUi({
   startRoot: floorStart,
   overlay,
   api,
-  pixelAt: (x, y) => stage.pixelAt(x, y),
-  pictureSize: () => backgroundSize,
+  pixelAt: (x, y) => stage.pixelAt(x, y) ?? (shown3D ? canvasPixel(x, y) : null),
+  pictureSize: () => backgroundSize ?? (shown3D ? { width: canvas.clientWidth, height: canvas.clientHeight } : null),
+  // On a 3D background each corner is the point of the file clicked, sent with the eye
+  pointAt: (x, y) => (shown3D ? stage.backgroundPointAt(x, y) : undefined),
+  eye: () => stage.backgroundEye(),
   onShown: (shown) => { floorPanel.hidden = !shown; },
   say,
 });
@@ -417,6 +478,8 @@ const handlers: PaneHandlers = {
     const shown = scene;
     floor.setKnownEdges(shown.floor?.edgesM ?? null);
     void showBackground(shown.background ?? null);
+    // The floor decided again (here or in another pane): the 3D background's frame, not its file
+    if (shown3D && JSON.stringify(shown.floor ?? null) !== frameFloor) void showFrame();
     place.setScene(shown, stage.missing());
     const ids = JSON.stringify(shown.devices.map((d) => d.id));
     void stage.setScene(shown).then(() => {
