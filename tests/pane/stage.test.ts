@@ -789,3 +789,16 @@ test('on a 3D background with no frame yet, Shift-drag can turn the view under i
   turnDown();
   assert.ok(stage.camera.position.y > -1, `above: ${stage.camera.position.y}`);
 });
+
+test('a 3DGS is first seen from inside its box (a room is looked round from within); a USD from outside', async () => {
+  const room = () => {
+    const group = new THREE.Group();
+    return { group, ready: Promise.resolve(), pointAt: () => null, bounds: () => new THREE.Box3(new THREE.Vector3(-3, 0, -4), new THREE.Vector3(3, 2.6, 4)), dispose() { group.removeFromParent(); } };
+  };
+  const inside = (p: any) => p.x > -3 && p.x < 3 && p.y > 0 && p.y < 2.6 && p.z > -4 && p.z < 4;
+  const { stage } = makeStage({ make3D: room });
+  await stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
+  assert.ok(inside(stage.camera.position), `inside: ${stage.camera.position.toArray()}`);
+  await stage.setBackground3D('usd', new Uint8Array([1]), 'room.usdz');
+  assert.ok(!inside(stage.camera.position), `outside: ${stage.camera.position.toArray()}`);
+});

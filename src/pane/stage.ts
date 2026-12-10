@@ -935,6 +935,16 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (bg3d !== mine) return false;
     mine.ready = true;
     fit();
+    // A 3DGS is mostly a room scanned from within: from outside its walls and floaters hide it.
+    // The eye starts inside it, a seventh of its box's diagonal from its middle
+    if (kind === 'splat') {
+      const own = made.bounds();
+      if (own && !own.isEmpty()) {
+        const diagonal = own.getSize(new THREE.Vector3()).length();
+        orbit = { ...orbit, distance: Math.max(limits().min, diagonal / 7) };
+        applyCamera();
+      }
+    }
     return true;
   }
 
