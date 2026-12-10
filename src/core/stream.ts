@@ -64,10 +64,11 @@ export interface Scene {
   siteFrameId: string | null;
   /**
    * A picture of this computer (`still`, `video`), a 3D background file of this computer (`splat`:
-   * a 3DGS .ply or .spz; `usd`: a USD made into one file; 2026-12-10), or a public background at
+   * a 3DGS .ply or .spz; `usd`: a USD made into one file; 2026-12-10; with the file's sha256 and size, which its .frame.json is
+   * matched to), or a public background at
    * a place (`geo`, PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26).
    */
-  background: { kind: 'still' | 'video' | 'splat' | 'usd'; name: string } | GeoBackground | null;
+  background: { kind: 'still' | 'video' | 'splat' | 'usd'; name: string; sha256?: string; bytes?: number } | GeoBackground | null;
   camera: { intr: unknown; extr: unknown } | null;
   /**
    * The floor's four corners in the site frame (y up, metres): corner 1 at the origin and 1→2

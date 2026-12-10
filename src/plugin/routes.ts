@@ -25,6 +25,9 @@ import {
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
+import { floorFromPoints, type Point3 } from '../core/floor-points.js';
+import { floorOfFrame, isFrameFile, readFrame, writeFrame } from './background-frame.js';
+import { createHash } from 'node:crypto';
 import { Busy, type Hub } from './hub.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
 
@@ -111,7 +114,7 @@ function refuseUnread(req: any, res: any, status: number, body: Json): void {
 
 let uploads = 0;
 
-type Received = { ok: true; kind: BackgroundKind; tmp: string; bytes: number } | { ok: false; status: 413 | 415; kind: BackgroundKind | null };
+type Received = { ok: true; kind: BackgroundKind; tmp: string; bytes: number; sha256: string } | { ok: false; status: 413 | 415; kind: BackgroundKind | null };
 
 /**
  * A background file as it comes, written to a temporary file in `dir` (never held whole: a 3DGS
@@ -129,6 +132,7 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
     let size = 0;
     let out: ReturnType<typeof createWriteStream> | null = null;
     let settled = false;
+    const hash = createHash('sha256');
     const stop = () => { req.off('data', onData); req.off('end', onEnd); };
     const fail = (status: 413 | 415) => {
       if (settled) return;
@@ -155,7 +159,7 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
       mkdirSync(dir, { recursive: true });
       out = createWriteStream(tmp);
       out.on('error', broke);
-      for (const chunk of head) out.write(chunk);
+      for (const chunk of head) { hash.update(chunk); out.write(chunk); }
       head = [];
       return true;
     };
@@ -169,6 +173,7 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
         return;
       }
       if (size > limit) { fail(413); return; }
+      hash.update(chunk);
       if (!out!.write(chunk)) { req.pause(); out!.once('drain', () => { if (!settled) req.resume(); }); }
     }
     function onEnd(): void {
@@ -176,7 +181,7 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
       if (!kind && !decide()) return;
       settled = true;
       stop();
-      out!.end(() => resolve({ ok: true, kind: kind!, tmp, bytes: size }));
+      out!.end(() => resolve({ ok: true, kind: kind!, tmp, bytes: size, sha256: hash.digest('hex') }));
     }
     req.on('data', onData);
     req.on('end', onEnd);
@@ -249,6 +254,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   const actions = opts.actions ?? createActions(hub, { cacheRoot: opts.cacheRoot, fetchImpl: opts.fetchImpl });
   const { roots, catalog } = actions;
   const limits = opts.backgroundLimits ?? { media: BACKGROUND_LIMIT, scene: SCENE_FILE_LIMIT };
+  const warn = (text: string) => RED.log?.warn?.(text);
 
   const handle = (fn: (req: any, res: any) => Promise<void> | void) => async (req: any, res: any) => {
     try {
@@ -323,15 +329,22 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     const name = safeName(headerName(req));
     renameSync(got.tmp, join(hub.dirs.backgrounds, name));
     // A 3DGS or a USD is no picture: a camera solved on one does not look into it, and a floor
-    // decided on one does not stand in it. A record's floor (opened) stays
-    const scene = kind === 'splat' || kind === 'usd'
-      ? hub.setScene({ background: { kind, name }, camera: null, floor: hub.floorIsKnown() ? hub.scene().floor : null })
-      : hub.setScene({ background: { kind, name } });
+    // decided on one does not stand in it. Its own floor is its frame's (this very file's, decided
+    // before); with none, a record's floor (opened) stays
+    let scene;
+    if (kind === 'splat' || kind === 'usd') {
+      const fingerprint = { sha256: got.sha256, bytes: got.bytes };
+      const frame = readFrame(hub.dirs.backgrounds, name, fingerprint, warn);
+      const floor = frame ? floorOfFrame(frame) : hub.floorIsKnown() ? hub.scene().floor : null;
+      scene = hub.setScene({ background: { kind, name, ...fingerprint }, camera: null, floor, ...(frame ? { siteFrameId: null } : {}) });
+    } else {
+      scene = hub.setScene({ background: { kind, name } });
+    }
     // Only the backgrounds in use are kept: this one, and those of the other flow tabs' scenes
-    // (an upload still coming in is a dot file, and is left to its own request)
+    // (an upload still coming in is a dot file, and is left to its own request; the frames stay)
     const used = new Set(hub.backgroundsInUse());
     for (const other of readdirSync(hub.dirs.backgrounds)) {
-      if (!used.has(other) && !other.endsWith('.upload')) rmSync(join(hub.dirs.backgrounds, other), { force: true });
+      if (!used.has(other) && !other.endsWith('.upload') && !isFrameFile(other)) rmSync(join(hub.dirs.backgrounds, other), { force: true });
     }
     res.json({ background: scene.background });
   }));
@@ -346,6 +359,15 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     try { readSync(fd, head, 0, 16, 0); } finally { closeSync(fd); }
     res.type(mediaKind(head)?.type ?? 'application/octet-stream');
     res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
+  }));
+
+  // Where the 3D background stands on the site (its .frame.json), when its floor was decided on it
+  app.get(`${P}/scene/background-frame`, read, handle((req, res) => {
+    const bg = hub.scene().background;
+    const frame = bg && (bg.kind === 'splat' || bg.kind === 'usd') && bg.sha256 && finite(bg.bytes)
+      ? readFrame(hub.dirs.backgrounds, bg.name, { sha256: bg.sha256, bytes: bg.bytes as number }, warn) : null;
+    if (!frame) throw new Answer(404, WORDS.noBackground, 'no-frame');
+    res.set('Cache-Control', 'no-store').json(frame);
   }));
 
   // A public background (PS.com geo-background.js, 2026-11-26): `{text: "lat, lon"}` or
@@ -368,6 +390,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.post(`${P}/scene/site`, write, jsonBody, handle((req, res) => { res.json(actions.setSite(req.body)); }));
 
   app.post(`${P}/scene/floor`, write, jsonBody, handle((req, res) => {
+    if (req.body?.points !== undefined) { floorOnPoints(req.body, res); return; }
     const { pixels, edgesM, width, height } = req.body;
     const clicks = Array.isArray(pixels) && pixels.length === 4 && pixels.every((p) => isObject(p) && finite(p.u) && finite(p.v))
       ? pixels.map((p: Json) => ({ u: p.u, v: p.v })) : null;
@@ -403,6 +426,30 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     });
     res.json({ residualPx: solved.residualPx, mirrored: solved.mirrored, edgesM: [edge12M, edge23M], derived: found.derived });
   }));
+
+  /**
+   * 「床を決定」 on a 3DGS or a USD: `{points, edgesM, eye}`, the 4 corners clicked as points of the
+   * file and the eye they were clicked from (core/floor-points.ts). Answered as the picture's floor
+   * is, refused with its words (and notPlane); the frame is written beside the file.
+   */
+  function floorOnPoints(body: Json, res: any): void {
+    const scene = hub.scene();
+    const bg = scene.background;
+    if (!bg || (bg.kind !== 'splat' && bg.kind !== 'usd') || !bg.sha256 || !finite(bg.bytes)) throw new Answer(400, WORDS.badFloor, 'bad-floor');
+    const known = hub.floorIsKnown() && scene.floor ? { corners: scene.floor.corners, edgesM: scene.floor.edgesM } : undefined;
+    const found = floorFromPoints(body.points as Point3[], body.edgesM, { eye: body.eye, known });
+    if ('refused' in found) {
+      if (found.refused === 'bad') throw new Answer(400, WORDS.badFloor, 'bad-floor');
+      if (found.refused === 'notPlane') throw new Answer(422, WORDS.notPlane, 'not-plane');
+      throw new Answer(422, found.refused === 'reversed' || known ? WORDS.reversed : WORDS.newReversed, 'mirrored');
+    }
+    writeFrame(hub.dirs.backgrounds, bg.name, {
+      v: 1, matrix: found.matrix, points: (body.points as Point3[]).map(({ x, y, z }) => ({ x, y, z })),
+      edgesM: found.edgesM, sha256: bg.sha256, bytes: bg.bytes as number,
+    });
+    hub.setScene(known ? { camera: null } : { camera: null, floor: { corners: found.corners, edgesM: found.edgesM }, siteFrameId: null });
+    res.json({ edgesM: found.edgesM, derived: !known });
+  }
 
   app.post(`${P}/scene/place`, write, jsonBody, handle(async (req, res) => { res.json(await actions.place(req.body)); }));
   app.post(`${P}/scene/remove`, write, jsonBody, handle((req, res) => { res.json(actions.remove(req.body)); }));

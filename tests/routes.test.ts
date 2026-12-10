@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { createHub, STREAM_MAX } from '../src/plugin/hub.js';
 import { BACKGROUND_LIMIT, registerRoutes, safeName, SCENE_FILE_LIMIT, WORDS } from '../src/plugin/routes.js';
 import { WORDS as PANE_WORDS, setLang } from '../src/pane/words.js';
@@ -215,8 +216,10 @@ test('a 3DGS or USD background is kept, set on the scene with kind splat or usd,
     for (const [bytes, name, kind] of [[SPZ, 'living room.spz', 'splat'], [USDA, 'aisle.usda', 'usd']] as const) {
       const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: bytes, headers: { 'X-PS-Name': encodeURIComponent(name), 'X-PS-Want': kind } });
       assert.equal(r.status, 200, r.text);
-      assert.deepEqual(r.json.background, { kind, name });
-      assert.deepEqual(s.hub.scene().background, { kind, name });
+      // What the file is, kept with it: a frame (.frame.json) is matched to it by these
+      const fingerprint = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+      assert.deepEqual(r.json.background, { kind, name, ...fingerprint });
+      assert.deepEqual(s.hub.scene().background, { kind, name, ...fingerprint });
       assert.deepEqual(readdirSync(dir), [name], 'only the background in use is kept, and no temporary file is left');
       const got = await fetch(`${s.base}/physical-sandbox/scene/background`);
       assert.equal(got.headers.get('content-type'), 'application/octet-stream');
@@ -224,7 +227,7 @@ test('a 3DGS or USD background is kept, set on the scene with kind splat or usd,
     }
     // The bytes say what it is, not the menu it came from
     const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz' } });
-    assert.deepEqual(r.json.background, { kind: 'splat', name: 'room.spz' });
+    assert.equal(r.json.background.kind, 'splat');
   } finally { await s.close(); }
 });
 
@@ -239,6 +242,76 @@ test('choosing a 3DGS or USD takes the solved camera away', async () => {
     assert.equal(r.status, 200, r.text);
     assert.equal(s.hub.scene().camera, null);
     assert.equal(s.hub.scene().floor, null, 'a floor decided on a picture does not stand in a 3DGS');
+  } finally { await s.close(); }
+});
+
+// A floor in a 3DGS file, half a unit to the metre, +Y up; clicked clockwise as seen from the eye
+const SPLAT_POINTS = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 1.5 }, { x: 0, y: 0, z: 1.5 }];
+const SPLAT_EYE = { x: 0.5, y: 0.8, z: 2.5 };
+const SITE_CORNERS = [{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, { x: 2, y: 0, z: 3 }, { x: 0, y: 0, z: 3 }];
+const roundedCorners = (corners: { x: number; y: number; z: number }[]) => corners.map(({ x, y, z }) => ({ x: Math.round(x * 1e6) / 1e6 + 0, y: Math.round(y * 1e6) / 1e6 + 0, z: Math.round(z * 1e6) / 1e6 + 0 }));
+
+test('POST scene/floor with points sets the floor, writes the frame and answers as the picture\'s floor does; refusals use the same words', async () => {
+  const s = await setup();
+  try {
+    const dir = join(s.userDir, 'physical-sandbox', 'backgrounds');
+    // Points on a picture are not taken
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    let r = await s.call('POST', '/physical-sandbox/scene/floor', { points: SPLAT_POINTS, edgesM: [2, 3], eye: SPLAT_EYE });
+    assert.equal(r.status, 400);
+    assert.equal(r.json.error, WORDS.badFloor);
+
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 404, 'no frame yet');
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { points: [SPLAT_POINTS[0], SPLAT_POINTS[3], SPLAT_POINTS[2], SPLAT_POINTS[1]], edgesM: [3, 2], eye: SPLAT_EYE });
+    assert.deepEqual([r.status, r.json.error, r.json.reason], [422, WORDS.newReversed, 'mirrored']);
+    const off = [...SPLAT_POINTS]; off[2] = { x: 1, y: 0.4, z: 1.5 };
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { points: off, edgesM: [2, 3], eye: SPLAT_EYE });
+    assert.deepEqual([r.status, r.json.error, r.json.reason], [422, WORDS.notPlane, 'not-plane']);
+    assert.equal(r.json.message.en, 'The 4 floor corners are not on one plane. Click corners on the floor again, clockwise from corner 1');
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { points: SPLAT_POINTS, edgesM: [0, 3], eye: SPLAT_EYE });
+    assert.deepEqual([r.status, r.json.error], [400, WORDS.badFloor]);
+    assert.equal(s.hub.scene().floor, null, 'nothing refused sets a floor');
+    assert.ok(!existsSync(join(dir, 'room.spz.frame.json')));
+
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { points: SPLAT_POINTS, edgesM: [2, 9], eye: SPLAT_EYE });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { edgesM: [2, 3], derived: true });
+    assert.deepEqual(roundedCorners(s.hub.scene().floor!.corners), SITE_CORNERS);
+    assert.deepEqual(s.hub.scene().floor!.edgesM, [2, 3]);
+    assert.equal(s.hub.scene().camera, null);
+    const frame = JSON.parse(readFileSync(join(dir, 'room.spz.frame.json'), 'utf8'));
+    assert.equal(frame.v, 1);
+    assert.equal(frame.matrix.length, 16);
+    assert.deepEqual(frame.points, SPLAT_POINTS);
+    assert.deepEqual(frame.edgesM, [2, 3]);
+    assert.deepEqual([frame.sha256, frame.bytes], [createHash('sha256').update(SPZ).digest('hex'), SPZ.length]);
+    r = await s.call('GET', '/physical-sandbox/scene/background-frame');
+    assert.deepEqual(r.json, frame);
+  } finally { await s.close(); }
+});
+
+test('uploading another background keeps the frame files, and the same file opened again stands on its frame', async () => {
+  const s = await setup();
+  try {
+    const dir = join(s.userDir, 'physical-sandbox', 'backgrounds');
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    await s.call('POST', '/physical-sandbox/scene/floor', { points: SPLAT_POINTS, edgesM: [2, 3], eye: SPLAT_EYE });
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    assert.deepEqual(readdirSync(dir).sort(), ['room.spz.frame.json', 'site.png']);
+
+    let r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(roundedCorners(s.hub.scene().floor!.corners), SITE_CORNERS, 'no clicking again');
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 200);
+
+    // Another file under the same name: the frame is not its own
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    const other = Buffer.concat([SPZ, Buffer.from('another room')]);
+    r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: other, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(s.hub.scene().floor, null);
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 404);
   } finally { await s.close(); }
 });
 
@@ -262,7 +335,7 @@ test('a picture or a video over 50 MB is still refused; a 3DGS or USD may be up 
     assert.equal(r.status, 413);
     assert.equal(r.json.error, WORDS.sceneFileTooLarge);
     assert.equal(r.json.message.en, 'A 3DGS or USD file can be 1 GB at most');
-    assert.deepEqual(s.hub.scene().background, { kind: 'usd', name: 'x' }, 'a refused file leaves the background as it was');
+    assert.deepEqual([s.hub.scene().background?.kind, (s.hub.scene().background as any)?.name], ['usd', 'x'], 'a refused file leaves the background as it was');
     assert.deepEqual(readdirSync(join(s.userDir, 'physical-sandbox', 'backgrounds')), ['x'], 'and leaves no temporary file');
   } finally { await s.close(); }
 });

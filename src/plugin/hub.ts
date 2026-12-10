@@ -387,7 +387,12 @@ export function normalizeScene(raw: unknown, site: string): Scene {
     site: isTopicName(s.site) ? s.site : site,
     siteFrameId: typeof s.siteFrameId === 'string' && s.siteFrameId ? s.siteFrameId : null,
     background: isObject(bg) && ['still', 'video', 'splat', 'usd'].includes(bg.kind) && isFileName(bg.name)
-      ? { kind: bg.kind, name: bg.name }
+      ? {
+        kind: bg.kind, name: bg.name,
+        // A 3D background's fingerprint (its .frame.json is matched to it)
+        ...((bg.kind === 'splat' || bg.kind === 'usd') && typeof bg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(bg.sha256)
+          && Number.isFinite(bg.bytes) && bg.bytes >= 0 ? { sha256: bg.sha256, bytes: bg.bytes } : {}),
+      }
       : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg) : null,
     camera: isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null,
     floor: isObject(floor) && Array.isArray(floor.corners) && floor.corners.length === 4 && floor.corners.every(isPoint)

@@ -39,6 +39,7 @@ export const PLAIN = {
   reversed: { ja: '角の順番が逆です。角 1 から、同じ回り方でもう一度指定してください', en: 'The corners are in the wrong order. Start from corner 1 and give them again in the same direction' },
   newReversed: { ja: '床の角の順番が逆回りです。映像の上で、角 1 から時計回りにもう一度指定してください', en: 'The floor corners go the wrong way round. Click them again on the picture, clockwise from corner 1' },
   flat: { ja: '床の遠近が足りず画角を求められません。カメラをもっと見下ろす位置に置いて、角をもう一度指定してください', en: 'The floor has too little perspective to work out the view. Place the camera higher, looking down, and give the corners again' },
+  notPlane: { ja: '床の角 4 つが同じ面に乗っていません。床の上の角を、角 1 から時計回りにもう一度指定してください', en: 'The 4 floor corners are not on one plane. Click corners on the floor again, clockwise from corner 1' },
   badPlace: { ja: 'ロボットと置く位置（x, y）を指定してください', en: 'Give a robot and where to place it (x, y)' },
   idTaken: { ja: 'その名前はもう使われています。別の名前を指定してください', en: 'That name is already in use. Give another name' },
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
