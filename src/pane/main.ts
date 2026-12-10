@@ -13,6 +13,7 @@ import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from '.
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
 import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
 import { parseLatLon } from '../pscom/geo-frame.js';
+import { OPEN_3D } from './background-menu.js';
 
 type Json = Record<string, any>;
 
@@ -285,7 +286,22 @@ const backgroundHint = labelOf('backgroundHint', 'p');
 backgroundHint.className = 'ps-hint';
 const geoOpenButton = buttonOf('geoLabel', 'ps-button ps-menu-item');
 const geoOffButton = buttonOf('geoOff', 'ps-button ps-menu-item');
-backgroundMenu.items.append(chooseLabel, backgroundHint, geoOpenButton, geoOffButton);
+// A 3DGS and a USD (2026-12-10), after the old items, each a file chooser as 「背景を選択」
+const open3D = OPEN_3D.flatMap((item) => {
+  const label = labelOf(item.word, 'label');
+  label.className = 'ps-button ps-file ps-menu-item';
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.name = item.want;
+  input.accept = item.accept;
+  label.append(input);
+  input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; void sendBackground(file, item.want); });
+  if (!item.hint) return [label];
+  const hint = labelOf(item.hint, 'p');
+  hint.className = 'ps-hint';
+  return [label, hint];
+});
+backgroundMenu.items.append(chooseLabel, backgroundHint, geoOpenButton, geoOffButton, ...open3D);
 
 // The address, asked for over the picture (PS.com #video-geo)
 const geoDialog = byId<HTMLDialogElement>('ps-geo-dialog');
@@ -366,19 +382,24 @@ geoShowButton.addEventListener('click', () => { void sendTyped(); });
 geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void sendTyped(); } });
 geoOffButton.addEventListener('click', () => { closeMenus(); showFound(null); void sendPlace({ off: true }); });
 
-chooseInput.addEventListener('change', async () => {
+chooseInput.addEventListener('change', () => {
   const file = chooseInput.files?.[0];
   chooseInput.value = '';
+  void sendBackground(file);
+});
+
+/** A background file chosen in 背景 ▾: sent, then shown as the hub took it. */
+async function sendBackground(file: File | undefined, want?: string): Promise<void> {
   closeMenus();
   if (!file) return;
   try {
-    const answer = await api.upload('scene/background', file, file.name);
+    const answer = await api.upload('scene/background', file, file.name, want);
     say(word('backgroundSent', { name: answer.background?.name ?? file.name }));
     await showBackground(answer.background ?? null, true);
   } catch (e) {
     say(e instanceof PaneError ? e.message : word('failed'));
   }
-});
+}
 
 // 床を決定: the button in the bar, the corners on the picture, the lengths in the panel over its lower right
 const floorStart = document.createElement('span');

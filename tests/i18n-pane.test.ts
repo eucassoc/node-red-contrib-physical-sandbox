@@ -271,3 +271,19 @@ test('the floor prompt and its note follow a language change; the page language 
     for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
   }
 });
+
+test('the background menu has the two new items, in both languages, after the old ones', async () => {
+  const { OPEN_3D } = await import('../src/pane/background-menu.js');
+  const { WORDS: PANE } = await import('../src/pane/words.js');
+  assert.deepEqual(OPEN_3D.map((o) => [o.word, o.want, o.accept, o.hint ?? null]), [
+    ['openSplat', 'splat', '.ply,.spz', 'splatHint'],
+    ['openUsd', 'usd', '.usd,.usda,.usdc,.usdz', null],
+  ]);
+  assert.deepEqual(PANE.openSplat, { ja: '3DGS（.ply・.spz）を開く', en: 'Open a 3DGS (.ply, .spz)' });
+  assert.deepEqual(PANE.openUsd, { ja: 'USD（.usd・.usda・.usdc・.usdz）を開く', en: 'Open a USD (.usd, .usda, .usdc, .usdz)' });
+  assert.equal(PANE.splatHint.ja, '大きな .ply は、.spz に変換すると小さくなり、早く開けます。ファイルはこのパソコンの中だけに置かれ、PS.com には送られません（1 GB まで）');
+  assert.equal(PANE.splatHint.en, 'A large .ply opens faster once converted to .spz, which is much smaller. The file stays on this computer and is never sent to PS.com (1 GB at most)');
+  // After the old items, which stay as they were
+  const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
+  assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, backgroundHint, geoOpenButton, geoOffButton, \.\.\.open3D\)/);
+});

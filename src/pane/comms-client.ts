@@ -183,7 +183,8 @@ export interface Api {
    */
   post(path: string, body?: Json, opts?: { asText?: boolean }): Promise<Json>;
   /** A file as its raw bytes (the background), with its name. */
-  upload(path: string, file: Blob, name: string): Promise<Json>;
+  /** A file, its name in X-PS-Name; `want` (a 3DGS or a USD) in X-PS-Want picks the words of a refusal. */
+  upload(path: string, file: Blob, name: string, want?: string): Promise<Json>;
   /** The address of a route, for an <img> or a fetch of a file. */
   url(path: string): string;
 }
@@ -223,9 +224,9 @@ export function createApi(opts: { base: string; token: () => string | null; fetc
       return answer(await doFetch(url(path), { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) }));
     },
     // The file's name goes in a header, not in the address (addresses end up in logs)
-    upload: async (path, file, name) => answer(await doFetch(url(path), {
+    upload: async (path, file, name, want) => answer(await doFetch(url(path), {
       method: 'POST',
-      headers: { ...auth(), 'X-PS-Pane': '1', 'Content-Type': 'application/octet-stream', 'X-PS-Name': encodeURIComponent(name) },
+      headers: { ...auth(), 'X-PS-Pane': '1', 'Content-Type': 'application/octet-stream', 'X-PS-Name': encodeURIComponent(name), ...(want ? { 'X-PS-Want': want } : {}) },
       body: file,
     })),
   };

@@ -52,6 +52,9 @@ export const WORDS = {
   floorDecided: { ja: '床を決定しました（{a} × {b} m）', en: 'The floor is decided ({a} × {b} m)' },
   needPicture: { ja: '先に背景を選択してください', en: 'Choose a background first' },
   badLength: { ja: '長さは 0 より大きい数（m）で入力してください', en: 'Enter each length as a number above 0 (m)' },
+  openSplat: { ja: '3DGS（.ply・.spz）を開く', en: 'Open a 3DGS (.ply, .spz)' },
+  openUsd: { ja: 'USD（.usd・.usda・.usdc・.usdz）を開く', en: 'Open a USD (.usd, .usda, .usdc, .usdz)' },
+  splatHint: { ja: '大きな .ply は、.spz に変換すると小さくなり、早く開けます。ファイルはこのパソコンの中だけに置かれ、PS.com には送られません（1 GB まで）', en: 'A large .ply opens faster once converted to .spz, which is much smaller. The file stays on this computer and is never sent to PS.com (1 GB at most)' },
   missedBackground: { ja: 'そこには背景がありません。床の上をクリックしてください', en: 'There is no background there. Click on the floor' },
 
   // robots

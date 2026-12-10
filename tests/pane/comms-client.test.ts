@@ -367,3 +367,15 @@ test('a kept token is used only when this Node-RED knows a user for it', async (
   assert.equal(await tokenInUse(null, '/', answering(200, {})), null);
   assert.equal(asked.length, before);
 });
+
+test('an upload can say what it wants (a 3DGS or a USD): one header more, nothing else changes', async () => {
+  const calls: [string, any][] = [];
+  const fetchImpl = async (url: string, init: any) => { calls.push([url, init]); return { ok: true, json: async () => ({ ok: 1 }) }; };
+  const api = createApi({ base: '/', token: () => 'T', fetchImpl });
+  await api.upload('scene/background', new Blob(['x']), 'room.spz', 'splat');
+  await api.upload('scene/background', new Blob(['x']), 'site.png');
+  assert.deepEqual(calls.map(([, init]) => init.headers), [
+    { Authorization: 'Bearer T', 'X-PS-Pane': '1', 'Content-Type': 'application/octet-stream', 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' },
+    { Authorization: 'Bearer T', 'X-PS-Pane': '1', 'Content-Type': 'application/octet-stream', 'X-PS-Name': 'site.png' },
+  ]);
+});
