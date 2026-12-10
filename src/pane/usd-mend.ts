@@ -17,6 +17,9 @@
  * texture under the tint), roughness and metallic (their constants, or the ORM / own texture when
  * its influence is at least a half: three cannot mix a constant and a texture), the normal map and
  * the texture scale. A UDIM set gives its first tile only.
+ *
+ * And: a blocked UV index list (`primvars:st:indices = None`, as SimReady writes) is read by three
+ * as a value (["None"]), so every UV came out NaN; indices that are not all numbers are taken as none.
  */
 import { LinearSRGBColorSpace, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three';
 import { USDCParser } from 'three/examples/jsm/loaders/usd/USDCParser.js';
@@ -50,6 +53,20 @@ export function mendUsd(): void {
   };
 
   const composer = USDComposer.prototype as any;
+  // A blocked value (`int[] primvars:st:indices = None`, as SimReady writes) comes to three as a
+  // value (["None"]), not as none: three then reads every UV as NaN (no texture, and a normal map
+  // turns the mesh black). Indices that are not all numbers are none
+  const asIndices = (v: any) => (ArrayBuffer.isView(v) || (Array.isArray(v) && v.every((n) => typeof n === 'number' && Number.isFinite(n))) ? v : undefined);
+  const shippedUv = composer._findUVPrimvar;
+  composer._findUVPrimvar = function findUVPrimvar(this: any, fields: any) {
+    const found = shippedUv.call(this, fields);
+    return { ...found, uvIndices: asIndices(found.uvIndices) };
+  };
+  const shippedUv2 = composer._findUV2Primvar;
+  composer._findUV2Primvar = function findUV2Primvar(this: any, fields: any) {
+    const found = shippedUv2.call(this, fields);
+    return { ...found, uv2Indices: asIndices(found.uv2Indices) };
+  };
   const shippedApply = composer._applyMaterial;
   composer._applyMaterial = function applyMaterial(this: any, material: any, materialPath: string) {
     shippedApply.call(this, material, materialPath);

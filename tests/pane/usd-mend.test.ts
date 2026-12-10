@@ -204,3 +204,22 @@ test('a UsdPreviewSurface material is left to three', () => {
   assert.deepEqual(linear(m.color), [0, 1, 0]);
   assert.equal(m.roughness, 0.25);
 });
+
+test('a blocked primvars:st:indices (= None) is no indices: the UVs are read, not NaN', () => {
+  mendUsd();
+  const layer = `#usda 1.0
+def Mesh "M"
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (
+        interpolation = "faceVarying"
+    )
+    int[] primvars:st:indices = None
+}
+`;
+  let uv: number[] = [];
+  new USDLoader().parse(layer).traverse((o: any) => { if (o.isMesh) uv = Array.from(o.geometry.attributes.uv.array); });
+  assert.deepEqual(uv, [0, 0, 1, 0, 0, 1]);
+});
