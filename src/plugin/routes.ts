@@ -24,6 +24,7 @@ import {
 } from '../core/machines.js';
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
+import { mediaKind } from '../core/background-kind.js';
 import { Busy, type Hub } from './hub.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
 
@@ -128,17 +129,8 @@ export function jsonBody(req: any, res: any, next: () => void): void {
   }, () => res.status(400).json({ error: WORDS.notJson, message: PLAIN.notJson, reason: 'not-json' }));
 }
 
-/** What a picture or a video is, by its first bytes: PNG, JPEG, WebP, MP4, QuickTime or WebM. */
-export function mediaKind(bytes: Buffer): { kind: 'still' | 'video'; type: string } | null {
-  const ascii = (from: number, to: number) => bytes.subarray(from, to).toString('latin1');
-  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { kind: 'still', type: 'image/png' };
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: 'still', type: 'image/jpeg' };
-  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return { kind: 'still', type: 'image/webp' };
-  if (bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return { kind: 'video', type: 'video/webm' };
-  if (bytes.length >= 12 && ascii(4, 8) === 'ftyp') return { kind: 'video', type: ascii(8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4' };
-  if (bytes.length >= 8 && ['moov', 'mdat', 'wide', 'free', 'skip'].includes(ascii(4, 8))) return { kind: 'video', type: 'video/quicktime' };
-  return null;
-}
+// What a picture or a video is: in core/background-kind.ts with the 3DGS and USD kinds, given here as before
+export { mediaKind };
 
 /** A file name's most bytes in UTF-8: file systems allow 255, and Japanese takes 3 a character. */
 export const NAME_MAX_BYTES = 200;
