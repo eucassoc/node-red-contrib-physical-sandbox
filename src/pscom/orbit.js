@@ -1,5 +1,5 @@
-// Copied from app/src/orbit.js of ps-com (commit e00f84e).
-// Copied 2026-12-08, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/orbit.js of ps-com (commit 4393291).
+// Copied 2026-12-10, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * An orbit camera's numbers: where it looks (`target`), which way round and how high (`azimuth`,
@@ -76,6 +76,16 @@ export function panOrbit(orbit, dx, dy) {
       z: orbit.target.z + sin * dx * k - cos * dy * k,
     },
   };
+}
+
+/**
+ * What a drag on nothing does: `'pan'` slides the ground, `'turn'` turns the view (dragOrbit). On a
+ * public background (`wide`, a town) **a plain drag moves over the ground and Shift-drag turns**, as
+ * on PLATEAU VIEW and Google Earth (2026-12-10; it was the other way round before). The empty
+ * stage, a tabletop, has no panning: a drag turns it, Shift held or not.
+ */
+export function dragKind({ wide, shift }) {
+  return wide && !shift ? 'pan' : 'turn';
 }
 
 /** The factor one wheel event zooms by: away from you (deltaY < 0) comes closer. */

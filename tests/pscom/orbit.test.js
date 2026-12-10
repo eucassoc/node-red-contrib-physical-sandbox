@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DISTANCE_LIMITS, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../../src/pscom/orbit.js';
+import { DISTANCE_LIMITS, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../../src/pscom/orbit.js';
 
 const close = (a, b) => Math.abs(a - b) < 1e-9;
 
@@ -59,4 +59,12 @@ test('panning slides the point looked at over the ground, as if the ground were 
   // turned a quarter round (the eye on +x): the screen's right is -z
   const turned = panOrbit({ ...start, azimuth: Math.PI / 2 }, 100, 0);
   assert.ok(turned.target.z > 0 && Math.abs(turned.target.x) < 1e-9);
+});
+
+// 2026-12-10: on a public background the drags are as on PLATEAU VIEW and Google Earth
+test('on a public background a drag slides the ground and Shift-drag turns; elsewhere a drag turns', () => {
+  assert.equal(dragKind({ wide: true, shift: false }), 'pan', 'a plain drag on a town moves over it');
+  assert.equal(dragKind({ wide: true, shift: true }), 'turn', 'Shift-drag on a town turns the view');
+  assert.equal(dragKind({ wide: false, shift: false }), 'turn', 'the empty stage turns as before');
+  assert.equal(dragKind({ wide: false, shift: true }), 'turn', 'Shift changes nothing on the empty stage');
 });

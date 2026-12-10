@@ -29,7 +29,7 @@ export const WORDS = {
   geoNotFound: { ja: 'この住所は見つかりませんでした。市町村名から入力するか、緯度と経度を入力してください', en: 'The address was not found. Try starting from the municipality, or enter the latitude and longitude' },
   geoSearchFailed: { ja: '住所を検索できませんでした。時間をおいてもう一度お試しいただくか、緯度と経度を入力してください', en: 'The address could not be searched. Please try again later, or enter the latitude and longitude' },
   geoLoading: { ja: '背景を読み込んでいます', en: 'Loading the background' },
-  geoShown: { ja: '{town}の背景を表示しました。ドラッグで回し、Shift を押しながらドラッグで地面を動かし、ホイールで近づきます', en: 'Showing {town}. Drag to turn, Shift-drag to slide the ground, wheel to come closer' },
+  geoShown: { ja: '{town}の背景を表示しました。ドラッグで地面を動かし、Shift を押しながらドラッグで向きを変え、ホイールで近づきます', en: 'Showing {town}. Drag to slide the ground, Shift-drag to turn, wheel to come closer' },
   geoNoPlateau: { ja: 'この場所には PLATEAU の建物や道路のデータがありません。航空写真の地面だけを表示しました', en: 'PLATEAU has no buildings or roads for this place. Only the aerial photo ground is shown' },
   geoNoTown: { ja: 'この場所の市町村が分かりません。航空写真の地面だけを表示します（日本の外や海の上では表示されません）', en: 'The municipality of this place is not known. Only the aerial photo ground is shown (nothing outside Japan or at sea)' },
   geoLookupFailed: { ja: '建物や道路のデータを取得できませんでした。航空写真の地面だけを表示します。時間をおいて、もう一度お試しください', en: 'The buildings and roads could not be fetched. Only the aerial photo ground is shown. Please try again later' },

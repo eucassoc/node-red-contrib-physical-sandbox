@@ -68,8 +68,8 @@ was put on).
   Registry, to the house number, block or land lot number where the data has it, else by GSI's address search;
   the pane says how fine the place found is, and credits the data): the town
   round it is drawn from open data (the aerial photo of GSI, the Geospatial Information Authority of Japan, with
-  the buildings, street furniture and roads of MLIT PLATEAU), in Japan. Drag to turn, Shift-drag to slide the
-  ground, wheel to come closer. The source is shown on the stage while it is. A record saved on it carries the
+  the buildings, street furniture and roads of MLIT PLATEAU), in Japan. Drag to slide the ground, Shift-drag to
+  turn, wheel to come closer (as on PLATEAU VIEW and Google Earth). The source is shown on the stage while it is. A record saved on it carries the
   place (`anchor`: latitude, longitude and bearing; never the address), and a record with one brings this background when it is
   opened. "Remove the background" takes it away.
 - **Floor.** Click the four corners of a rectangle on the ground in the picture (1 to 4, going round), enter

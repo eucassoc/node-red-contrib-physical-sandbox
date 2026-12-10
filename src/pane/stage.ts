@@ -21,7 +21,7 @@ import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/cam
 import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
 import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
-import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { DISTANCE_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
@@ -1012,11 +1012,11 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   // ---- the orbit camera: dragged to turn, wheeled to zoom ----
 
-  // On a public background, Shift held slides the ground instead (a town is wider than one look)
+  // On a public background a drag slides the ground and Shift-drag turns, as on PLATEAU VIEW (dragKind)
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (event: any) => {
     if (solved || !canOrbit() || event.button > 0) return;
-    drag = { x: event.clientX, y: event.clientY, pan: Boolean(geo) && Boolean(event.shiftKey) };
+    drag = { x: event.clientX, y: event.clientY, pan: dragKind({ wide: Boolean(geo), shift: Boolean(event.shiftKey) }) === 'pan' };
   };
   const onMove = (event: any) => {
     if (!drag) return;

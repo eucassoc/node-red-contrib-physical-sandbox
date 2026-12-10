@@ -17,7 +17,7 @@ the same text as its source. Four exceptions, all marked:
 | --- | --- |
 | camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
 | geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-09, from commit `418b2b2`: its buildings and street furniture as shapes, an unseen camera over the robots) | the same name |
-| orbit.js (copied again on 2026-12-08, from commit `e00f84e`: focusOrbit) | the same name |
+| orbit.js (copied again on 2026-12-10, from commit `4393291`: dragKind, a drag on a town slides the ground and Shift-drag turns) | the same name |
 | geo-lookup.js (copied again on 2026-12-08, from commit `25505cc`: a lookup that does not answer is given up on, PLATEAU's own search of the towns near) | the same name |
 | collision.js (copied again on 2026-12-09, from commit `418b2b2`: the stop gate also asks about shapes, and says what kind stopped a robot) | the same name |
 | solids.js (copied on 2026-12-09, from commit `418b2b2`: a robot's box against buildings and street furniture, three-mesh-bvh) | the same name |
