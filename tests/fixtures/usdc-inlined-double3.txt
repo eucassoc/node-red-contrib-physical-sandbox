@@ -1,0 +1,15 @@
+usdc-inlined-double3.usdc: 1047 bytes, written by usd-core 26.11 from this stage:
+
+  def Xform "Root" {
+    double3 xformOp:scale = (1, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+    def Mesh "Tri" { points = [(0,0,0),(1,0,0),(0,1,0)] faceVertexCounts = [3] faceVertexIndices = [0,1,2] }
+  }
+
+USDC stores a double3 whose components are small integers "inlined", as three int8 bytes. three.js r187's
+USDCParser reads Vec3d's inlined form as the raw 32-bit payload: (1, 1, 1) comes out as 65793 (0x010101).
+src/pane/usd-mend.ts mends that before a .usdc is read.
+
+usdc-inlined-translate.usdc: 995 bytes, written by usd-core 26.11: the same triangle under
+  def Xform "Root" { double3 xformOp:translate = (1, 2, 3)  uniform token[] xformOpOrder = ["xformOp:translate"] }
+Unmended, three r187 stops reading it ("Cannot read properties of undefined (reading 'isVector3')").
