@@ -67,7 +67,7 @@ const MESSAGES = z.array(z.unknown()).describe(
 
 export function registerStreamTools(server: McpServer, hub: Hub, actions: Actions, fetchImpl: FetchLike = globalThis.fetch.bind(globalThis)): void {
   server.registerTool('ps_scene_get', {
-    description: 'The scene the pane shows: its site (the <site> of every topic), siteFrameId, floor, camera, background, the placed devices '
+    description: 'The scene the pane shows: its site (the <site> of every topic), siteFrameId, floor, camera, background (kind still or video: a photo or a video; splat: a 3DGS .ply or .spz; usd: a USD; geo: a public background at a place), the placed devices '
       + '(id, product, parent, pose: xyz in metres and rpy in radians, site frame, z up) and names (outside name in a topic -> device id).',
   }, async () => text(hub.scene()));
 
@@ -98,7 +98,7 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
       + 'from GSI\'s aerial photo and MLIT PLATEAU\'s buildings, street furniture and roads (the pane shows their credit). The site\'s origin is at '
       + 'the place, +x to the east and +y to the north (bearingDeg 90). place is an address or a place name (searched by GSI\'s address search, '
       + 'from this Node-RED: the words go to GSI, and the first answer is taken; found says what was found) or "latitude, longitude" (not searched); '
-      + 'or give lat and lon. off: true takes a public background away (the person\'s own photo or video stays). A record saved while it is shown '
+      + 'or give lat and lon. off: true takes a public background away (the person\'s own photo, video, 3DGS or USD stays). A record saved while it is shown '
       + 'keeps the place as its anchor (latitude, longitude, bearing; never the address), and opening that record brings the background back. '
       + 'The robots and the camera stay; the person can turn the view in the pane. A town PLATEAU has not made shows the photo ground only.',
     inputSchema: z.object({

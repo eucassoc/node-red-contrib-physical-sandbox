@@ -35,7 +35,7 @@ type Xyz = [number, number, number];
 export interface PaneScene {
   site: string;
   siteFrameId?: string | null;
-  background?: { kind: 'still' | 'video'; name: string } | GeoPlace | null;
+  background?: { kind: 'still' | 'video' | 'splat' | 'usd'; name: string } | GeoPlace | null;
   camera?: SolvedCamera | null;
   floor?: { corners: { x: number; y: number; z: number }[]; edgesM: [number, number] } | null;
   devices: Json[];

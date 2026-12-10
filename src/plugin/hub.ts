@@ -386,7 +386,7 @@ export function normalizeScene(raw: unknown, site: string): Scene {
   return {
     site: isTopicName(s.site) ? s.site : site,
     siteFrameId: typeof s.siteFrameId === 'string' && s.siteFrameId ? s.siteFrameId : null,
-    background: isObject(bg) && (bg.kind === 'still' || bg.kind === 'video') && isFileName(bg.name)
+    background: isObject(bg) && ['still', 'video', 'splat', 'usd'].includes(bg.kind) && isFileName(bg.name)
       ? { kind: bg.kind, name: bg.name }
       : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg) : null,
     camera: isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null,

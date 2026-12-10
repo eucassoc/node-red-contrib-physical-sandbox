@@ -63,10 +63,11 @@ export interface Scene {
   site: string;
   siteFrameId: string | null;
   /**
-   * A picture of this computer (`still`, `video`), or a public background at a place (`geo`,
-   * PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26).
+   * A picture of this computer (`still`, `video`), a 3D background file of this computer (`splat`:
+   * a 3DGS .ply or .spz; `usd`: a USD made into one file; 2026-12-10), or a public background at
+   * a place (`geo`, PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26).
    */
-  background: { kind: 'still' | 'video'; name: string } | GeoBackground | null;
+  background: { kind: 'still' | 'video' | 'splat' | 'usd'; name: string } | GeoBackground | null;
   camera: { intr: unknown; extr: unknown } | null;
   /**
    * The floor's four corners in the site frame (y up, metres): corner 1 at the origin and 1→2

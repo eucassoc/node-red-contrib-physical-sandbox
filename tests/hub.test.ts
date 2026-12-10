@@ -1,7 +1,7 @@
 // The hub: the scene, the stream and the panes. Tests for src/plugin/hub.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHub, normalizeScene, SNAPSHOT_MS } from '../src/plugin/hub.js';
@@ -172,6 +172,24 @@ test('a background whose file is gone is not restored; one whose file is there i
   mkdirSync(join(userDir, 'physical-sandbox', 'backgrounds'), { recursive: true });
   writeFileSync(join(userDir, 'physical-sandbox', 'backgrounds', 'site.png'), 'png');
   assert.deepEqual(setup(userDir).hub.scene().background, { kind: 'still', name: 'site.png' });
+});
+
+test('a scene kept with a splat or usd background comes back after a restart, and is dropped when its file is gone', () => {
+  const userDir = tmp();
+  const dir = join(userDir, 'physical-sandbox', 'backgrounds');
+  mkdirSync(dir, { recursive: true });
+  for (const background of [{ kind: 'splat', name: 'room.spz' }, { kind: 'usd', name: 'aisle.usdz' }] as const) {
+    writeFileSync(join(dir, background.name), 'bytes');
+    setup(userDir).hub.setScene({ background });
+    const again = setup(userDir).hub;
+    assert.deepEqual(again.scene().background, background);
+    assert.deepEqual(again.backgroundsInUse(), [background.name]);
+    rmSync(join(dir, background.name));
+    assert.equal(setup(userDir).hub.scene().background, null);
+  }
+  // A kind the hub does not know is not restored
+  setup(userDir).hub.setScene({ background: { kind: 'mesh', name: 'x.obj' } as any });
+  assert.equal(setup(userDir).hub.scene().background, null);
 });
 
 test('a scene.json that is not one gives an empty scene', () => {

@@ -154,6 +154,8 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   void stage.setGeo(null);
   drawCredit(null);
   if (!bg) { dropBackground(); return; }
+  // A 3DGS or a USD is drawn by the stage itself (not yet): it is never fetched as a picture
+  if (bg.kind === 'splat' || bg.kind === 'usd') { dropBackground(); return; }
   let blob: Blob;
   try {
     const res = await fetchWithAuth(api.url('scene/background'), { cache: 'no-store' });

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
 import { createHub, STREAM_MAX } from '../src/plugin/hub.js';
-import { registerRoutes, safeName, WORDS } from '../src/plugin/routes.js';
+import { BACKGROUND_LIMIT, registerRoutes, safeName, SCENE_FILE_LIMIT, WORDS } from '../src/plugin/routes.js';
 import { WORDS as PANE_WORDS, setLang } from '../src/pane/words.js';
 import { PLAIN } from '../src/plugin/actions.js';
 
@@ -22,6 +22,9 @@ const tmp = (): string => mkdtempSync(join(tmpdir(), 'ps-routes-'));
 const UNREACHABLE = 'http://127.0.0.1:9';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rest of a png')]);
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)]);
+// A 3DGS (.spz, version 4: NGSP bare) and a USD (.usda) as their first bytes and a little more
+const SPZ = Buffer.concat([Buffer.from('NGSP'), Buffer.from([4, 0, 0, 0, 2, 0, 0, 0]), Buffer.alloc(32, 7)]);
+const USDA = Buffer.from('#usda 1.0\n(\n    metersPerUnit = 0.01\n    upAxis = "Z"\n)\n\ndef Xform "World" {}\n');
 
 function makeBundle(dir: string, id: string, extra: Record<string, unknown> = {}): void {
   mkdirSync(join(dir, 'assets'), { recursive: true });
@@ -52,13 +55,13 @@ function catalogFetch(calls: string[] = [], hold?: () => Promise<void>) {
   };
 }
 
-async function setup(o: { catalogBase?: string; localDirs?: string[]; cacheRoot?: string; paneDir?: string; calls?: string[]; userDir?: string; hold?: () => Promise<void> } = {}) {
+async function setup(o: { catalogBase?: string; localDirs?: string[]; cacheRoot?: string; paneDir?: string; calls?: string[]; userDir?: string; hold?: () => Promise<void>; limits?: { media: number; scene: number } } = {}) {
   const userDir = o.userDir ?? tmp();
   const settings = readSettings({ catalogBase: o.catalogBase ?? UNREACHABLE, localMachineDirs: o.localDirs ?? [] }, { userDir, env: {} });
   const red = fakeRed({ userDir });
   const clock = fakeClock();
   const hub = createHub(red.RED, { userDir, settings, clock, pollMs: 0 });
-  registerRoutes(red.RED, hub, { paneDir: o.paneDir ?? tmp(), cacheRoot: o.cacheRoot ?? tmp(), fetchImpl: catalogFetch(o.calls, o.hold) as any });
+  registerRoutes(red.RED, hub, { paneDir: o.paneDir ?? tmp(), cacheRoot: o.cacheRoot ?? tmp(), fetchImpl: catalogFetch(o.calls, o.hold) as any, backgroundLimits: o.limits });
   const base = await red.listen();
   // The pane's header goes with every call unless `pane: false`
   const call = async (method: string, path: string, body?: unknown, init: { type?: string; raw?: Buffer; pane?: boolean; headers?: Record<string, string> } = {}) => {
@@ -202,6 +205,87 @@ test('a background that is not a picture or a video, or is over 50 MB, is refuse
     assert.equal(r.json.error, WORDS.backgroundTooLarge);
     assert.equal(s.hub.scene().background, null);
     assert.equal((await s.call('GET', '/physical-sandbox/scene/background')).status, 404);
+  } finally { await s.close(); }
+});
+
+test('a 3DGS or USD background is kept, set on the scene with kind splat or usd, and served back', async () => {
+  const s = await setup();
+  try {
+    const dir = join(s.userDir, 'physical-sandbox', 'backgrounds');
+    for (const [bytes, name, kind] of [[SPZ, 'living room.spz', 'splat'], [USDA, 'aisle.usda', 'usd']] as const) {
+      const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: bytes, headers: { 'X-PS-Name': encodeURIComponent(name), 'X-PS-Want': kind } });
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual(r.json.background, { kind, name });
+      assert.deepEqual(s.hub.scene().background, { kind, name });
+      assert.deepEqual(readdirSync(dir), [name], 'only the background in use is kept, and no temporary file is left');
+      const got = await fetch(`${s.base}/physical-sandbox/scene/background`);
+      assert.equal(got.headers.get('content-type'), 'application/octet-stream');
+      assert.deepEqual(Buffer.from(await got.arrayBuffer()), bytes);
+    }
+    // The bytes say what it is, not the menu it came from
+    const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz' } });
+    assert.deepEqual(r.json.background, { kind: 'splat', name: 'room.spz' });
+  } finally { await s.close(); }
+});
+
+test('choosing a 3DGS or USD takes the solved camera away', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    let r = await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
+    assert.equal(r.status, 200, r.text);
+    assert.ok(s.hub.scene().camera);
+    r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(s.hub.scene().camera, null);
+    assert.equal(s.hub.scene().floor, null, 'a floor decided on a picture does not stand in a 3DGS');
+  } finally { await s.close(); }
+});
+
+test('a picture or a video over 50 MB is still refused; a 3DGS or USD may be up to 1 GB', async () => {
+  assert.equal(BACKGROUND_LIMIT, 50 * 1024 * 1024);
+  assert.equal(SCENE_FILE_LIMIT, 1024 * 1024 * 1024);
+  const s = await setup({ limits: { media: 1000, scene: 4000 } });
+  try {
+    const call = (raw: Buffer, want?: string) => s.call('POST', '/physical-sandbox/scene/background', undefined, { raw, headers: { 'X-PS-Name': 'x', ...(want ? { 'X-PS-Want': want } : {}) } });
+    let r = await call(Buffer.concat([PNG, Buffer.alloc(1200)]));
+    assert.equal(r.status, 413);
+    assert.equal(r.json.error, WORDS.backgroundTooLarge);
+    r = await call(Buffer.concat([PNG, Buffer.alloc(1200)]), 'splat');
+    assert.equal(r.status, 413, 'a picture is held to the picture limit whatever menu it came from');
+    assert.equal(r.json.error, WORDS.backgroundTooLarge);
+    r = await call(Buffer.concat([SPZ, Buffer.alloc(3000)]), 'splat');
+    assert.equal(r.status, 200, r.text);
+    r = await call(Buffer.concat([USDA, Buffer.alloc(3000, 0x20)]), 'usd');
+    assert.equal(r.status, 200, r.text);
+    r = await call(Buffer.concat([SPZ, Buffer.alloc(5000)]), 'splat');
+    assert.equal(r.status, 413);
+    assert.equal(r.json.error, WORDS.sceneFileTooLarge);
+    assert.equal(r.json.message.en, 'A 3DGS or USD file can be 1 GB at most');
+    assert.deepEqual(s.hub.scene().background, { kind: 'usd', name: 'x' }, 'a refused file leaves the background as it was');
+    assert.deepEqual(readdirSync(join(s.userDir, 'physical-sandbox', 'backgrounds')), ['x'], 'and leaves no temporary file');
+  } finally { await s.close(); }
+});
+
+test('the refusal names what was wanted: notSplat, notUsd, notPicture', async () => {
+  const s = await setup();
+  try {
+    const text = Buffer.from('just some text, not a background');
+    for (const [want, error, en] of [
+      ['splat', WORDS.notSplat, 'Choose a .ply or .spz file for a 3DGS'],
+      ['usd', WORDS.notUsd, 'Choose a .usd, .usda, .usdc or .usdz file for a USD'],
+      ['media', WORDS.notPicture, null],
+      [null, WORDS.notPicture, null],
+    ] as const) {
+      const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: text, headers: want ? { 'X-PS-Want': want } : {} });
+      assert.equal(r.status, 415, String(want));
+      assert.equal(r.json.error, error);
+      if (en) assert.equal(r.json.message.en, en);
+    }
+    assert.equal(WORDS.notSplat, '3DGS には .ply か .spz のファイルを選択してください');
+    assert.equal(WORDS.notUsd, 'USD には .usd・.usda・.usdc・.usdz のファイルを選択してください');
+    assert.equal(WORDS.sceneFileTooLarge, '3DGS と USD のファイルは 1 GB までです');
+    assert.equal(s.hub.scene().background, null);
   } finally { await s.close(); }
 });
 
@@ -843,6 +927,50 @@ test('a body over the limit is answered 413 at once and no more of it is read', 
     assert.equal(r.closed, true);
     assert.ok(sent < 200, `the server stopped reading (${sent} MB offered)`);
   } finally { await s.close(); clearInterval(alive); }
+});
+
+test('a body over 1 GB by Content-Length is refused at once', { timeout: 20_000 }, async () => {
+  const alive = setInterval(() => {}, 100);
+  const s = await setup();
+  try {
+    for (const want of ['splat', 'usd']) {
+      const r = await rawPost(s.base, '/physical-sandbox/scene/background', { 'Content-Type': 'application/octet-stream', 'X-PS-Pane': '1', 'X-PS-Want': want, 'Content-Length': 1024 * 1024 * 1024 + 1 }, () => null);
+      assert.equal(r.status, 413);
+      assert.equal(JSON.parse(r.body).error, WORDS.sceneFileTooLarge);
+      assert.equal(r.closed, true);
+    }
+  } finally { await s.close(); clearInterval(alive); }
+});
+
+test('the upload is written to a temporary file as it comes, not held whole', { timeout: 20_000 }, async () => {
+  const s = await setup();
+  try {
+    const dir = join(s.userDir, 'physical-sandbox', 'backgrounds');
+    const piece = Buffer.alloc(256 * 1024, 1);
+    const seen: number[] = [];
+    let sent = 0;
+    const { hostname, port } = new URL(s.base);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request({ hostname, port, path: '/physical-sandbox/scene/background', method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-PS-Pane': '1', 'X-PS-Want': 'splat', 'X-PS-Name': 'big.spz', 'Transfer-Encoding': 'chunked' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
+      req.on('error', reject);
+      const next = () => {
+        if (sent === 8) { req.end(); return; }
+        req.write(sent === 0 ? Buffer.concat([SPZ, piece]) : piece);
+        sent++;
+        setTimeout(() => {
+          const partial = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.upload')) : [];
+          seen.push(partial.length ? readFileSync(join(dir, partial[0])).length : 0);
+          next();
+        }, 60);
+      };
+      next();
+    });
+    assert.equal(status, 200);
+    assert.ok(seen.some((n) => n > 0), `a temporary file grew while the upload came: ${seen}`);
+    assert.ok(seen.filter((n) => n > 0).some((n, i, all) => i > 0 && n > all[i - 1]), `and it grew more than once: ${seen}`);
+    assert.deepEqual(readdirSync(dir), ['big.spz']);
+    assert.equal(readFileSync(join(dir, 'big.spz')).length, SPZ.length + 8 * piece.length);
+  } finally { await s.close(); }
 });
 
 test('a background name keeps no .. in it, and at most 200 bytes of UTF-8', () => {

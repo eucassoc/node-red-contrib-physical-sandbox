@@ -119,7 +119,7 @@ const TIMES = z.any().optional().meta({
 
 export function registerFrameTools(server: McpServer, hub: Hub, link: EditorLink | undefined): void {
   server.registerTool('ps_pane_frames', {
-    description: 'Look at the Physical Sandbox pane: its picture (the background photo or video with the robots drawn over it) as PNG images, '
+    description: 'Look at the Physical Sandbox pane: its picture (the background photo, video, 3DGS or USD with the robots drawn over it) as PNG images, '
       + `at most ${FRAMES_MAX} per call, at most ${FRAME_MAX_SIDE} px on the longest side (JPEG instead of PNG when a PNG would be too large), `
       + 'with a text part giving each frame\'s time and size and the stream\'s duration [s] (its longest device trace). '
       + 'Only while the person has turned on 「エージェントに映像を渡す」 (Share the pane\'s frames with the agent) in a ps account node (PS.com account) and deployed it (off without one; see ps_status agentFrames); '

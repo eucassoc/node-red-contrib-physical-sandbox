@@ -15,7 +15,7 @@
  * the picture, no body). A page on another site can send neither without the browser asking
  * first, so with no adminAuth a page the person happens to open cannot change the scene or save.
  */
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import * as poseSolve from '../pscom/pose-solve.js';
 import { parseAnchor, parseLatLon } from '../pscom/geo-frame.js';
@@ -24,7 +24,7 @@ import {
 } from '../core/machines.js';
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
-import { mediaKind } from '../core/background-kind.js';
+import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
 import { Busy, type Hub } from './hub.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
 
@@ -40,10 +40,14 @@ export interface RouteOptions {
   fetchImpl?: FetchLike;
   /** What the routes do to the scene, the stream and the records (shared with the MCP tools); made here when not given. */
   actions?: Actions;
+  /** The most bytes of a background: a picture or a video (`media`), a 3DGS or a USD (`scene`). Tests make them small. */
+  backgroundLimits?: { media: number; scene: number };
 }
 
 export const JSON_LIMIT = 20 * 1024 * 1024;
 export const BACKGROUND_LIMIT = 50 * 1024 * 1024;
+/** A 3DGS or a USD background may be this large (the owner, 2026-12-10); a picture or a video stays at BACKGROUND_LIMIT. */
+export const SCENE_FILE_LIMIT = 1024 * 1024 * 1024;
 
 // TypeScript reads the copied JS's options and answers too narrowly (its defaults are null): typed loosely here
 const { floorFromClicks, floorScaleFromEdge, poseFromFloorQuad } = poseSolve as unknown as Record<string, (...args: any[]) => any>;
@@ -90,6 +94,11 @@ export const REFUSED_GRACE_MS = 1000;
  * `body` is the answer (the MCP route answers in JSON-RPC).
  */
 export function refuseTooLarge(req: any, res: any, error: string, body: Json = { error, message: wordsFor(error), reason: 'too-large' }): void {
+  refuseUnread(req, res, 413, body);
+}
+
+/** Answer `status` with `body` and read none of the rest of the body: refuseTooLarge's way, for any refusal. */
+function refuseUnread(req: any, res: any, status: number, body: Json): void {
   req.pause();
   const socket = req.socket;
   res.on('finish', () => {
@@ -97,7 +106,82 @@ export function refuseTooLarge(req: any, res: any, error: string, body: Json = {
     const cut = setTimeout(() => req.destroy(), REFUSED_GRACE_MS);
     cut.unref?.(); // never keeps Node-RED from stopping
   });
-  res.status(413).json(body);
+  res.status(status).json(body);
+}
+
+let uploads = 0;
+
+type Received = { ok: true; kind: BackgroundKind; tmp: string; bytes: number } | { ok: false; status: 413 | 415; kind: BackgroundKind | null };
+
+/**
+ * A background file as it comes, written to a temporary file in `dir` (never held whole: a 3DGS
+ * or a USD may be 1 GB). Its first bytes (KIND_HEAD_BYTES) say what it is (backgroundKind), and
+ * that decides its limit: `media` for a picture or a video, `scene` for a 3DGS or a USD. Refused
+ * (415 for what is none of them, 413 past the limit), reading stops and the temporary file goes.
+ */
+function receiveBackground(req: any, dir: string, limits: { media: number; scene: number }): Promise<Received> {
+  return new Promise((resolve, reject) => {
+    const tmp = join(dir, `.${process.pid}-${++uploads}.upload`);
+    let head: Buffer[] = [];
+    let headBytes = 0;
+    let kind: BackgroundKind | null = null;
+    let limit = 0;
+    let size = 0;
+    let out: ReturnType<typeof createWriteStream> | null = null;
+    let settled = false;
+    const stop = () => { req.off('data', onData); req.off('end', onEnd); };
+    const fail = (status: 413 | 415) => {
+      if (settled) return;
+      settled = true;
+      stop();
+      req.pause();
+      const gone = () => rmSync(tmp, { force: true });
+      if (out) { out.once('close', gone); out.destroy(); } else gone();
+      resolve({ ok: false, status, kind });
+    };
+    const broke = (e: Error) => {
+      if (settled) return;
+      settled = true;
+      stop();
+      out?.destroy();
+      rmSync(tmp, { force: true });
+      reject(e);
+    };
+    const decide = (): boolean => {
+      kind = backgroundKind(Buffer.concat(head));
+      if (!kind) { fail(415); return false; }
+      limit = kind.kind === 'still' || kind.kind === 'video' ? limits.media : limits.scene;
+      if (size > limit) { fail(413); return false; }
+      mkdirSync(dir, { recursive: true });
+      out = createWriteStream(tmp);
+      out.on('error', broke);
+      for (const chunk of head) out.write(chunk);
+      head = [];
+      return true;
+    };
+    function onData(chunk: Buffer): void {
+      size += chunk.length;
+      if (!kind) {
+        head.push(chunk);
+        headBytes += chunk.length;
+        if (headBytes < KIND_HEAD_BYTES || !decide()) return;
+        if (size > limit) fail(413);
+        return;
+      }
+      if (size > limit) { fail(413); return; }
+      if (!out!.write(chunk)) { req.pause(); out!.once('drain', () => { if (!settled) req.resume(); }); }
+    }
+    function onEnd(): void {
+      if (settled) return;
+      if (!kind && !decide()) return;
+      settled = true;
+      stop();
+      out!.end(() => resolve({ ok: true, kind: kind!, tmp, bytes: size }));
+    }
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', broke);
+  });
 }
 
 /** The words of a refusal in both languages (`message: {ja, en}`), for the pane to pick one; `error` stays Japanese. */
@@ -164,6 +248,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   const P = '/physical-sandbox';
   const actions = opts.actions ?? createActions(hub, { cacheRoot: opts.cacheRoot, fetchImpl: opts.fetchImpl });
   const { roots, catalog } = actions;
+  const limits = opts.backgroundLimits ?? { media: BACKGROUND_LIMIT, scene: SCENE_FILE_LIMIT };
 
   const handle = (fn: (req: any, res: any) => Promise<void> | void) => async (req: any, res: any) => {
     try {
@@ -215,21 +300,39 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.get(`${P}/scene`, read, handle((req, res) => { res.json(hub.scene()); }));
 
   app.post(`${P}/scene/background`, write, handle(async (req, res) => {
-    if (req._body) throw new Answer(415, WORDS.notPicture, 'not-picture'); // a form or JSON is not a picture
-    const bytes = await readBody(req, BACKGROUND_LIMIT);
-    if (!bytes) { refuseTooLarge(req, res, WORDS.backgroundTooLarge); return; }
-    const media = mediaKind(bytes);
-    if (!media) throw new Answer(415, WORDS.notPicture, 'not-picture');
+    // What the pane asked for (X-PS-Want: media, splat, usd) picks the words of a refusal and the
+    // limit a Content-Length is held to before anything is read; what the file is, its bytes say
+    const want = String(req.headers?.['x-ps-want'] ?? '');
+    const wantsScene = want === 'splat' || want === 'usd';
+    const notIt = want === 'splat' ? WORDS.notSplat : want === 'usd' ? WORDS.notUsd : WORDS.notPicture;
+    if (req._body) throw new Answer(415, notIt, 'not-picture'); // a form or JSON is not a background
+    if (Number(req.headers?.['content-length']) > (wantsScene ? limits.scene : limits.media)) {
+      refuseTooLarge(req, res, wantsScene ? WORDS.sceneFileTooLarge : WORDS.backgroundTooLarge);
+      return;
+    }
+    const got = await receiveBackground(req, hub.dirs.backgrounds, limits);
+    if (!got.ok) {
+      const media = !got.kind || got.kind.kind === 'still' || got.kind.kind === 'video';
+      const error = got.status === 415 ? notIt : media ? WORDS.backgroundTooLarge : WORDS.sceneFileTooLarge;
+      const body = { error, message: wordsFor(error), reason: got.status === 415 ? 'not-picture' : 'too-large' };
+      if (req.complete) res.status(got.status).json(body);
+      else refuseUnread(req, res, got.status, body);
+      return;
+    }
+    const kind = got.kind.kind;
     const name = safeName(headerName(req));
-    mkdirSync(hub.dirs.backgrounds, { recursive: true });
-    const tmp = join(hub.dirs.backgrounds, `.${process.pid}.upload`);
-    writeFileSync(tmp, bytes);
-    renameSync(tmp, join(hub.dirs.backgrounds, name));
-    // Only the picture in use is kept
-    const scene = hub.setScene({ background: { kind: media.kind, name } });
-    // Only the pictures in use are kept: this one, and those of the other flow tabs' scenes
+    renameSync(got.tmp, join(hub.dirs.backgrounds, name));
+    // A 3DGS or a USD is no picture: a camera solved on one does not look into it, and a floor
+    // decided on one does not stand in it. A record's floor (opened) stays
+    const scene = kind === 'splat' || kind === 'usd'
+      ? hub.setScene({ background: { kind, name }, camera: null, floor: hub.floorIsKnown() ? hub.scene().floor : null })
+      : hub.setScene({ background: { kind, name } });
+    // Only the backgrounds in use are kept: this one, and those of the other flow tabs' scenes
+    // (an upload still coming in is a dot file, and is left to its own request)
     const used = new Set(hub.backgroundsInUse());
-    for (const other of readdirSync(hub.dirs.backgrounds)) if (!used.has(other)) rmSync(join(hub.dirs.backgrounds, other), { force: true });
+    for (const other of readdirSync(hub.dirs.backgrounds)) {
+      if (!used.has(other) && !other.endsWith('.upload')) rmSync(join(hub.dirs.backgrounds, other), { force: true });
+    }
     res.json({ background: scene.background });
   }));
 
