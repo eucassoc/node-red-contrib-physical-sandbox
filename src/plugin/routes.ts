@@ -377,12 +377,13 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
   }));
 
-  // Where the 3D background stands on the site (its .frame.json), when its floor was decided on it
+  // Where the 3D background stands on the site (its .frame.json), when its floor was decided on it; 204 when not
   app.get(`${P}/scene/background-frame`, read, handle((req, res) => {
     const bg = hub.scene().background;
     const frame = bg && (bg.kind === 'splat' || bg.kind === 'usd') && bg.sha256 && finite(bg.bytes)
       ? readFrame(hub.dirs.backgrounds, bg.name, { sha256: bg.sha256, bytes: bg.bytes as number }, warn) : null;
-    if (!frame) throw new Answer(404, WORDS.noBackground, 'no-frame');
+    // None is no fault (a floor not decided yet): nothing, so the browser logs no failed load
+    if (!frame) { res.set('Cache-Control', 'no-store').status(204).end(); return; }
     res.set('Cache-Control', 'no-store').json(frame);
   }));
 

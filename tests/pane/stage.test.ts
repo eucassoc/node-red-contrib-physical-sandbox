@@ -785,6 +785,7 @@ test('on a 3D background with no frame yet, Shift-drag can turn the view under i
   // With its frame, up is the site's: as everywhere else, the eye stays above the floor (at most a little under)
   stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   stage.fit();
+  assert.ok(stage.camera.position.y > 0.5, `standing on the site, the eye looks down on it again: ${stage.camera.position.y}`);
   turnDown();
   assert.ok(stage.camera.position.y > -1, `above: ${stage.camera.position.y}`);
 });

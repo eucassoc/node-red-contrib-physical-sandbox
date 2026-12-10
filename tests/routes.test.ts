@@ -262,7 +262,7 @@ test('POST scene/floor with points sets the floor, writes the frame and answers 
     assert.equal(r.json.error, WORDS.badFloor);
 
     await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
-    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 404, 'no frame yet');
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 204, 'no frame yet: nothing (no error in the browser)');
     r = await s.call('POST', '/physical-sandbox/scene/floor', { points: [SPLAT_POINTS[0], SPLAT_POINTS[3], SPLAT_POINTS[2], SPLAT_POINTS[1]], edgesM: [3, 2], eye: SPLAT_EYE });
     assert.deepEqual([r.status, r.json.error, r.json.reason], [422, WORDS.newReversed, 'mirrored']);
     const off = [...SPLAT_POINTS]; off[2] = { x: 1, y: 0.4, z: 1.5 };
@@ -311,7 +311,7 @@ test('uploading another background keeps the frame files, and the same file open
     r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: other, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
     assert.equal(r.status, 200, r.text);
     assert.equal(s.hub.scene().floor, null);
-    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 404);
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 204);
   } finally { await s.close(); }
 });
 

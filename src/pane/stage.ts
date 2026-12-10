@@ -943,8 +943,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     bg3d.framed = Boolean(matrix && matrix.length === 16 && matrix.every(isNumber));
     if (bg3d.framed) bg3d.holder.matrix.fromArray(matrix!);
     else bg3d.holder.matrix.identity();
-    // Standing on the site, up is the site's: the eye comes back above its floor, as everywhere
-    if (bg3d.framed) orbit = { ...orbit, elevation: Math.min(ELEVATION_LIMITS.max, Math.max(ELEVATION_LIMITS.min, orbit.elevation)) };
+    // Standing on the site, up is the site's: the eye comes back to look down on its floor (as the
+    // stage first does) when it was under or level with it
+    if (bg3d.framed) orbit = { ...orbit, elevation: orbit.elevation < defaultOrbit().elevation ? defaultOrbit().elevation : Math.min(ELEVATION_LIMITS.max, orbit.elevation) };
     bg3d.holder.matrixWorldNeedsUpdate = true;
     bg3d.holder.updateWorldMatrix(true, true);
   }
