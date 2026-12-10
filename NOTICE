@@ -12,6 +12,10 @@ This product bundles third-party code in the files it builds into dist/, for the
 - @mapbox/vector-tile 1.3.1 and pbf 3.2.1 (BSD 3-Clause License, Copyright Mapbox), to read PLATEAU's
   road tiles.
 - The Draco geometry decoder (Apache License 2.0, Copyright Google LLC), copied into dist/pane/draco/.
+- three-mesh-bvh 0.10.0 (MIT License, Copyright Garrett Johnson), to find a robot in a building.
+- Spark 2.4.0 (@sparkjsdev/spark, MIT License, Copyright 2025 World Labs Technologies, Inc.), to draw a 3DGS
+  background, with its own Rust part (spark-rs, the same licence) and fflate (MIT License, Copyright Arjun
+  Barrett) inside it.
 
   The licence texts of the MIT and BSD code are in THIRD_PARTY_LICENSES; the Apache License 2.0 is in LICENSE.
 

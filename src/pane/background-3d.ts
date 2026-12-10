@@ -1,0 +1,24 @@
+/**
+ * A 3D background (a 3DGS or a USD) as the stage holds it: its content in the file's own
+ * coordinates, hung by the stage under a holder that carries the file → site matrix (.frame.json).
+ * Only splat-background.ts knows Spark, and only usd-background.ts knows three's USD loader.
+ */
+export type Background3DKind = 'splat' | 'usd';
+
+export interface Background3D {
+  /** The content, in the file's own coordinates. */
+  readonly group: any;
+  /** Settles once the content is there to draw (rejects when the file cannot be read). */
+  readonly ready: Promise<void>;
+  /**
+   * Where `raycaster` meets the content, in world coordinates (the stage turns it into the file's),
+   * or null when it meets nothing. Asked only after the content was drawn once (Spark needs that).
+   */
+  pointAt(raycaster: any): { x: number; y: number; z: number } | null;
+  /** The content's box in the file's own coordinates, or null when not known yet. */
+  bounds(): any | null;
+  dispose(): void;
+}
+
+/** What makes a 3D background from a file's bytes (the stage's default reads it; tests give a fake). */
+export type MakeBackground3D = (kind: Background3DKind, args: { renderer: any; scene: any; bytes: Uint8Array; fileName: string }) => Background3D;

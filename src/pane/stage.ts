@@ -26,6 +26,7 @@ import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
 import { poseOf } from '../pscom/solids.js';
+import type { Background3D, Background3DKind, MakeBackground3D } from './background-3d.js';
 
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -84,6 +85,8 @@ export interface StageOptions {
    * pane tells the hub (POST scene/solid-hit), by the robot's outside name. Once per change.
    */
   onSolid?: (name: string, kind: string | null, at: number) => void;
+  /** What makes a 3D background (a 3DGS, a USD) from its bytes: Spark and three's USD loader by default; tests give a fake. */
+  make3D?: MakeBackground3D;
 }
 
 export interface FrameOptions { states?: { topic: string; payload: Json }[]; maxSide?: number }
@@ -111,6 +114,21 @@ export interface PaneStage {
    * when another place came meanwhile.
    */
   setGeo(place: GeoPlace | null): Promise<GeoFound | null>;
+  /**
+   * A 3D background (a 3DGS or a USD) from its file's bytes, or none (null). The grid, the picture
+   * and a public background go; the orbit camera looks at it once it is there. Resolves true when
+   * it is shown, false when another background came meanwhile; rejects when the file cannot be read.
+   */
+  setBackground3D(kind: Background3DKind | null, bytes?: Uint8Array, fileName?: string): Promise<boolean>;
+  /** Where the 3D background stands on the site: its .frame.json matrix (file → site, column-major), or none (as the file is). */
+  setBackgroundFrame(matrix: number[] | null): void;
+  /**
+   * The point of the 3D background under a point of the page, in the file's own coordinates (what
+   * 「床を決定」 sends), or null: off it, or before it was drawn once (Spark finds points only then).
+   */
+  backgroundPointAt(clientX: number, clientY: number): { x: number; y: number; z: number } | null;
+  /** Where the eye is, in the 3D background file's own coordinates, or null with none. */
+  backgroundEye(): { x: number; y: number; z: number } | null;
   /**
    * Settles when the public background shown now is drawn enough to stop saying it is loading
    * (PS.com geo-background.js `drawn`; 2026-12-08), at once when there is none.
@@ -219,6 +237,32 @@ const defaultRenderer = (canvas: any) => {
 };
 const defaultNow = () => globalThis.performance?.now?.() ?? Date.now();
 
+/**
+ * The default maker of a 3D background: Spark (a 3DGS) and three's USD loader are loaded only when
+ * one is opened, so a pane that never opens one (and the tests) never loads them.
+ */
+const lazy3D: MakeBackground3D = (kind, args) => {
+  const group = new THREE.Group();
+  let inner: Background3D | null = null;
+  let gone = false;
+  const ready = (kind === 'splat'
+    ? import('./splat-background.js').then((m) => m.createSplatBackground(args))
+    : Promise.reject(new Error('a USD background is not drawn yet'))
+  ).then(async (made: Background3D) => {
+    if (gone) { made.dispose(); return; }
+    inner = made;
+    group.add(made.group);
+    await made.ready;
+  });
+  return {
+    group,
+    ready,
+    pointAt: (raycaster) => inner?.pointAt(raycaster) ?? null,
+    bounds: () => inner?.bounds() ?? null,
+    dispose() { gone = true; inner?.dispose(); group.removeFromParent(); },
+  };
+};
+
 interface Held {
   device: Json;
   /** What the drawing depends on: a change rebuilds it. */
@@ -279,7 +323,10 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   let orbit = defaultOrbit();
   /** The public background shown, if any (geo-background.js). */
   let geo: { place: GeoPlace; made: any } | null = null;
-  const limits = (): { min: number; max: number } => (geo ? WIDE_DISTANCE_LIMITS : DISTANCE_LIMITS);
+  /** The 3D background shown, if any: its content under a holder carrying the file → site matrix. */
+  let bg3d: { kind: Background3DKind; made: Background3D; holder: any; ready: boolean; drawn: boolean } | null = null;
+  const make3D: MakeBackground3D = opts.make3D ?? lazy3D;
+  const limits = (): { min: number; max: number } => (geo || bg3d ? WIDE_DISTANCE_LIMITS : DISTANCE_LIMITS);
 
   // ---- the scene ----
 
@@ -849,9 +896,74 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     media = next;
     mediaSize = next && size && size.width > 0 && size.height > 0 ? size : null;
     // Over a picture: nothing but the 3D is drawn (no sky, no grid). A public background has its own sky
+    if (media) dropBackground3D();
     if (!geo) scene.background = media ? null : new THREE.Color(COLOURS.sky);
-    grid.visible = !media && !geo;
+    grid.visible = !media && !geo && !bg3d;
     layout();
+  }
+
+  function dropBackground3D(): void {
+    if (!bg3d) return;
+    bg3d.made.dispose();
+    bg3d.holder.removeFromParent();
+    bg3d = null;
+    grid.visible = !media && !geo;
+  }
+
+  async function setBackground3D(kind: Background3DKind | null, bytes?: Uint8Array, fileName = ''): Promise<boolean> {
+    dropBackground3D();
+    if (!kind || !bytes) { layout(); return false; }
+    // Nothing else under it: no picture (its camera does not look into it), no town, no grid
+    dropGeo();
+    solved = null;
+    media = null;
+    mediaSize = null;
+    scene.background = new THREE.Color(COLOURS.sky);
+    grid.visible = false;
+    const holder = new THREE.Group();
+    holder.name = 'background-3d';
+    holder.matrixAutoUpdate = false;
+    const made = make3D(kind, { renderer, scene, bytes, fileName });
+    holder.add(made.group);
+    scene.add(holder);
+    const mine = { kind, made, holder, ready: false, drawn: false };
+    bg3d = mine;
+    layout();
+    await made.ready;
+    if (bg3d !== mine) return false;
+    mine.ready = true;
+    fit();
+    return true;
+  }
+
+  function setBackgroundFrame(matrix: number[] | null): void {
+    if (!bg3d) return;
+    if (matrix && matrix.length === 16 && matrix.every(isNumber)) bg3d.holder.matrix.fromArray(matrix);
+    else bg3d.holder.matrix.identity();
+    bg3d.holder.matrixWorldNeedsUpdate = true;
+    bg3d.holder.updateWorldMatrix(true, true);
+  }
+
+  /** World → the 3D background file's own coordinates. */
+  function toFile(world: any): { x: number; y: number; z: number } {
+    bg3d!.holder.updateWorldMatrix(true, false);
+    const p = world.clone().applyMatrix4(bg3d!.holder.matrixWorld.clone().invert());
+    return { x: p.x, y: p.y, z: p.z };
+  }
+
+  function backgroundPointAt(clientX: number, clientY: number): { x: number; y: number; z: number } | null {
+    if (!bg3d?.drawn) return null;
+    const p = canvasPoint(clientX, clientY);
+    if (p.x < 0 || p.y < 0 || p.x > rect.w || p.y > rect.h) return null;
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2((p.x / rect.w) * 2 - 1, -(p.y / rect.h) * 2 + 1), camera);
+    scene.updateMatrixWorld(true);
+    const hit = bg3d.made.pointAt(caster);
+    return hit ? toFile(new THREE.Vector3(hit.x, hit.y, hit.z)) : null;
+  }
+
+  function backgroundEye(): { x: number; y: number; z: number } | null {
+    return bg3d ? toFile(camera.position) : null;
   }
 
   function dropGeo(): void {
@@ -867,6 +979,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (same) return geo!.made.ready;
     dropGeo();
     if (!place) { layout(); return null; }
+    dropBackground3D();
     // The picture's camera does not look at a town: the orbit camera, from above the origin
     solved = null;
     scene.background = null;
@@ -901,6 +1014,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (solved) return;
     scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(site);
+    // A 3D background is what there is to see: its box, where it stands on the site
+    const own = bg3d?.ready ? bg3d.made.bounds() : null;
+    if (own && !own.isEmpty()) box.union(own.clone().applyMatrix4(bg3d!.holder.matrixWorld));
     if (box.isEmpty()) box.set(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1));
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const fov = THREE.MathUtils.degToRad(50);
@@ -1043,6 +1159,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const tS = now() / 1000;
     for (const h of held.values()) if (h.robot && h.legs) h.legs.frame(h.robot, tS, store.get(h.device.id)?.joints);
     renderer.render(scene, camera);
+    if (bg3d?.ready) bg3d.drawn = true;
   });
 
   return {
@@ -1053,6 +1170,10 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setCamera,
     setBackground,
     setGeo,
+    setBackground3D,
+    setBackgroundFrame,
+    backgroundPointAt,
+    backgroundEye,
     whenGeoDrawn: () => (geo?.made as { drawn?: Promise<void> } | undefined)?.drawn ?? Promise.resolve(),
     fit,
     layout,
@@ -1083,6 +1204,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     dispose() {
       renderer.setAnimationLoop(null);
       dropGeo();
+      dropBackground3D();
       for (const [type, fn] of handlers) canvas.removeEventListener?.(type, fn);
       observer?.disconnect();
       for (const h of held.values()) unmark(h);

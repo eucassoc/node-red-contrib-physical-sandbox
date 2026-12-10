@@ -673,3 +673,96 @@ test('the shapes are asked to stay loaded round the robots (the unseen camera), 
   stage.applyState({ topic: 'ps/local/right/state', payload: { at: 3, position: [0, 4, 0], yaw: 0 } });
   assert.equal(watched.length, 2);
 });
+
+// ---- a 3D background (a 3DGS or a USD; 2026-12-10) ----
+
+/** A 3D background of one 1 m box standing on the file's origin, as the stage's maker would give. */
+function fake3D() {
+  const made: any[] = [];
+  const make = (kind: string, args: { bytes: Uint8Array; fileName: string }) => {
+    const group = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    box.position.set(0, 0.5, 0);
+    group.add(box);
+    let disposed = 0;
+    const one = {
+      kind, args, group, get disposed() { return disposed; },
+      ready: Promise.resolve(),
+      pointAt(raycaster: any) { const p = raycaster.intersectObject(group, true)[0]?.point; return p ? { x: p.x, y: p.y, z: p.z } : null; },
+      bounds: () => new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5)),
+      dispose() { disposed += 1; group.removeFromParent(); },
+    };
+    made.push(one);
+    return one;
+  };
+  return { made, make };
+}
+const gridOf = (stage: any) => stage.scene.children.find((c: any) => c.type === 'GridHelper');
+const drawOnce = (renderer: any) => renderer.calls.loop.at(-1)?.();
+
+test('a 3D background is added with its frame, hides the grid and the picture, and goes when another background comes', async () => {
+  const three = fake3D();
+  const { stage } = makeStage({ make3D: three.make });
+  stage.setBackground({ style: {} }, { width: 800, height: 600 });
+  assert.ok(stage.pixelAt(320, 240), 'a picture is shown');
+  const bytes = new Uint8Array([1, 2, 3]);
+  await stage.setBackground3D('splat', bytes, 'room.spz');
+  assert.equal(three.made.length, 1);
+  assert.deepEqual([three.made[0].kind, three.made[0].args.bytes, three.made[0].args.fileName], ['splat', bytes, 'room.spz']);
+  let found = false;
+  stage.scene.traverse((o: any) => { if (o === three.made[0].group) found = true; });
+  assert.ok(found, 'the content is in the scene');
+  assert.equal(gridOf(stage).visible, false);
+  assert.equal(stage.pixelAt(320, 240), null, 'no picture under it');
+
+  // Its frame: file → site, twice as large and moved 1 m along +x
+  const matrix = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 1, 0, 0, 1];
+  stage.setBackgroundFrame(matrix);
+  three.made[0].group.updateWorldMatrix(true, false);
+  const corner = new THREE.Vector3(0.5, 0, 0.5).applyMatrix4(three.made[0].group.matrixWorld);
+  assert.deepEqual(corner.toArray(), [2, 0, 1]);
+  stage.setBackgroundFrame(null);
+  three.made[0].group.updateWorldMatrix(true, false);
+  assert.deepEqual(new THREE.Vector3(0.5, 0, 0.5).applyMatrix4(three.made[0].group.matrixWorld).toArray(), [0.5, 0, 0.5], 'no frame: as the file is');
+
+  // Another 3D background takes its place; a picture takes it away
+  await stage.setBackground3D('usd', new Uint8Array([4]), 'aisle.usdz');
+  assert.equal(three.made[0].disposed, 1);
+  stage.setBackground({ style: {} }, { width: 800, height: 600 });
+  assert.equal(three.made[1].disposed, 1);
+  assert.equal(three.made[1].group.parent, null);
+  assert.equal(gridOf(stage).visible, false, 'over a picture the grid stays hidden as before');
+  await stage.setBackground3D('splat', bytes, 'room.spz');
+  await stage.setBackground3D(null);
+  assert.equal(three.made[2].disposed, 1);
+  stage.setBackground(null, null);
+  assert.equal(gridOf(stage).visible, true, 'nothing at all: the grid again');
+});
+
+test('a point is read only after one frame is drawn, in the file\'s own coordinates', async () => {
+  const three = fake3D();
+  const { stage, renderer } = makeStage({ make3D: three.make });
+  const shown = stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
+  assert.equal(stage.backgroundPointAt(320, 240), null, 'not there yet');
+  await shown;
+  assert.equal(stage.backgroundPointAt(320, 240), null, 'there, but not drawn yet');
+  drawOnce(renderer);
+  // The view was fitted to it: the middle of the canvas looks at the box
+  const p = stage.backgroundPointAt(320, 240);
+  assert.ok(p, 'drawn: the point is read');
+  const inBox = (q: any) => q.x >= -0.5 - 1e-6 && q.x <= 0.5 + 1e-6 && q.y >= -1e-6 && q.y <= 1 + 1e-6 && q.z >= -0.5 - 1e-6 && q.z <= 0.5 + 1e-6;
+  assert.ok(inBox(p), JSON.stringify(p));
+  // With a frame the same click is still a point of the file (not of the site)
+  stage.setBackgroundFrame([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 1, 0, 0, 1]);
+  stage.fit();
+  drawOnce(renderer);
+  const q = stage.backgroundPointAt(320, 240);
+  assert.ok(q && inBox(q), JSON.stringify(q));
+  // The eye, in the file's coordinates: above the box's floor
+  const eye = stage.backgroundEye();
+  assert.ok(eye && eye.y > 0, JSON.stringify(eye));
+  const world = new THREE.Vector3(eye!.x, eye!.y, eye!.z).applyMatrix4(new THREE.Matrix4().fromArray([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 1, 0, 0, 1]));
+  assert.ok(world.distanceTo(stage.camera.position) < 1e-9);
+  // Off the content: nothing
+  assert.equal(stage.backgroundPointAt(2, 2), null);
+});
