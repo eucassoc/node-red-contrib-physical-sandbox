@@ -1,12 +1,13 @@
-// Copied from app/src/orbit.js of ps-com (commit 448d51b).
+// Copied from app/src/orbit.js of ps-com (commit 7397fe7).
 // Copied 2026-12-10, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * An orbit camera's numbers: where it looks (`target`), which way round and how high (`azimuth`,
  * `elevation` in radians) and how far off (`distance` in metres). **Touches neither three nor the
- * DOM**: the stage's empty background (video-view.js) drives its camera from it. The catalog's
- * machine viewer (lp/assets/catalog/viewer.js) keeps the same numbers of its own, so a drag and a
- * wheel feel the same on both.
+ * DOM**: the stage's empty background (video-view.js) drives its camera from it, and the catalog's
+ * pages do too: the machine and object viewer (lp/assets/catalog/viewer.js) and the record's replay
+ * (lp/assets/catalog/stage-replay.js), from the copy under /assets/catalog/app/. So a drag and a
+ * wheel feel the same everywhere.
  */
 
 /** How far the eye may sit from the target [m]: close enough for a tabletop arm, far enough for a yard. */
