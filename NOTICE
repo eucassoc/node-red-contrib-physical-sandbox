@@ -5,7 +5,7 @@ This product is licensed under the Apache License, Version 2.0.
 
 This product bundles third-party code in the files it builds into dist/, for the pane in the Node-RED editor:
 
-- three.js r180 (MIT License, Copyright 2010-2025 three.js authors), to draw the robots and the site,
+- three.js r187 (MIT License, Copyright 2010-2026 three.js authors), to draw the robots and the site,
   with its GLTFLoader and DRACOLoader.
 - 3d-tiles-renderer 0.4.28 (Apache License 2.0, Copyright California Institute of Technology), to draw
   a public background's buildings (PLATEAU 3D Tiles).

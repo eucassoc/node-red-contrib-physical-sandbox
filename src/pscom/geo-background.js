@@ -1,5 +1,5 @@
-// Copied from app/src/geo-background.js of ps-com (commit 418b2b2).
-// Copied 2026-12-09, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/geo-background.js of ps-com (commit 786a455).
+// Copied 2026-12-10, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * A public background under a record: the place at a latitude and longitude, drawn from open
@@ -54,6 +54,26 @@ export function roadKind(fn) {
 
 /** `{z}/{x}/{y}` filled in. */
 export const tileUrl = (template, z, x, y) => template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+/**
+ * The material, taking no light from `scene.environment` (the stage's room light for the machines).
+ * three r187 lights MeshLambertMaterial with the scene's environment too (r180 did not) and sets
+ * its `envMapIntensity` from `scene.environmentIntensity`, so that cannot be turned down on the
+ * material: the image-based light is taken out of its shader instead. Without it the ground and
+ * the buildings look as they did under r180 (held back for three lights and no tone mapping).
+ * Call it after the material's own `onBeforeCompile` is set: that is kept and run first.
+ */
+export function withoutEnvironmentLight(material) {
+  // The material's own shader changes (the buildings' roofs) run first; give it them before this
+  const own = material.onBeforeCompile;
+  const key = `${own.toString()}|without-environment-light`;
+  material.onBeforeCompile = (shader, renderer) => {
+    own.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', '');
+  };
+  material.customProgramCacheKey = () => key;
+  return material;
+}
 
 /**
  * @param {object} options
@@ -112,7 +132,8 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
     scene.background = on ? sky : before.background;
     scene.fog = on ? fog : before.fog;
     renderer.shadowMap.enabled = on ? true : before.shadows;
-    renderer.shadowMap.type = on ? THREE.PCFSoftShadowMap : before.shadowType;
+    // PCFShadowMap is soft since three r182 (PCFSoftShadowMap is gone in r187 and falls back to it)
+    renderer.shadowMap.type = on ? THREE.PCFShadowMap : before.shadowType;
     renderer.shadowMap.needsUpdate = true;
   }
   show(true);
@@ -185,11 +206,11 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
   }
   // Without tone mapping the three lights of the stage would wash the photo out: it is held back
   const groundTint = new THREE.Color(0.62, 0.62, 0.62);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshLambertMaterial({ map: farTex, color: groundTint }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), withoutEnvironmentLight(new THREE.MeshLambertMaterial({ map: farTex, color: groundTint })));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(WEST + SIZE / 2, -0.02, NORTH_Z + SIZE / 2);
   ground.receiveShadow = true;
-  const patch = new THREE.Mesh(new THREE.PlaneGeometry(NEAR_M, NEAR_M), new THREE.MeshLambertMaterial({ map: nearTex, color: groundTint, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(NEAR_M, NEAR_M), withoutEnvironmentLight(new THREE.MeshLambertMaterial({ map: nearTex, color: groundTint, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   patch.rotation.x = -Math.PI / 2;
   patch.position.set(0, -0.01, 0);
   patch.receiveShadow = true;
@@ -249,6 +270,7 @@ export function createGeoBackground({ renderer, camera, scene, anchor, fetchImpl
         if (abs(fn.y) > 0.5 && ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) diffuseColor.rgb = texture2D(roofMap, ruv).rgb * 0.7;
         else diffuseColor.rgb *= tint * (0.9 + 0.1 * smoothstep(0.0, 6.0, vEnu.y));`);
   };
+  withoutEnvironmentLight(wall);
   function dress(mesh) {
     const geometry = mesh.geometry;
     if (!geometry.attributes._batchid) geometry.setAttribute('_batchid', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));

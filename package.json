@@ -58,7 +58,7 @@
     "node-red": "4.1.17",
     "node-red-5": "npm:node-red@5.0.9",
     "node-red-node-test-helper": "0.3.6",
-    "three": "0.180.0",
+    "three": "0.187.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
   },

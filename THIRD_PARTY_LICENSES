@@ -1,11 +1,11 @@
 Third-party code bundled into dist/ by node-red-contrib-physical-sandbox
 ======================================================================
 
-dist/pane/main.js bundles three.js r180 (https://threejs.org), under this licence:
+dist/pane/main.js bundles three.js r187 (https://threejs.org), under this licence:
 
 The MIT License
 
-Copyright © 2010-2025 three.js authors
+Copyright © 2010-2026 three.js authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
