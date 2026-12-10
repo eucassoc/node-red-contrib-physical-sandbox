@@ -1,0 +1,78 @@
+// A USD background (src/pane/usd-background.ts) read by three r187's USDLoader, in Node.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import * as robotBuild from '../../src/pscom/robot-build.js';
+import { createPaneStage } from '../../src/pane/stage.js';
+import { createUsdBackground } from '../../src/pane/usd-background.js';
+
+// A box 100 × 100 × 200 units (centimetres: metersPerUnit 0.01), standing on z = 0 with Z up
+const BOX = `#usda 1.0
+(
+    metersPerUnit = 0.01
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Mesh "Box"
+    {
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 0, 4, 5, 1, 2, 3, 7, 6, 0, 2, 6, 4, 1, 5, 7, 3]
+        point3f[] points = [(-50, -50, 0), (50, -50, 0), (-50, 50, 0), (50, 50, 0), (-50, -50, 200), (50, -50, 200), (-50, 50, 200), (50, 50, 200)]
+    }
+}
+`;
+const bytes = new TextEncoder().encode(BOX);
+const round = (v: any) => v.toArray().map((n: number) => Math.round(n * 1e6) / 1e6 + 0);
+
+test('metersPerUnit 0.01 and upAxis Z give a box of the right size standing on +Y', async () => {
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes, fileName: 'box.usda' });
+  await made.ready;
+  const box = made.bounds();
+  assert.deepEqual(round(box.getSize(new THREE.Vector3())), [1, 2, 1]);
+  assert.equal(Math.round(box.min.y * 1e6) / 1e6 + 0, 0, 'standing on the floor');
+  made.dispose();
+  assert.equal(made.group.parent, null);
+});
+
+test('a .usdc with an inlined double3 scale is read mended', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const usdc = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'usdc-inlined-double3.usdc'));
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new Uint8Array(usdc), fileName: 'tri.usdc' });
+  await made.ready;
+  assert.ok(made.bounds().getSize(new THREE.Vector3()).length() < 10, 'not 65793 times too large');
+});
+
+function fakeRenderer() {
+  const calls = { loop: [] as any[] };
+  return { calls, setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, setViewport() {}, setAnimationLoop(fn: any) { calls.loop.push(fn); }, render() {}, dispose() {} };
+}
+const fakeCanvas = () => ({ clientWidth: 640, clientHeight: 480, getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 480 }), addEventListener() {}, removeEventListener() {} });
+
+test('a frame moves it onto the site, and a point on the box is read in the file\'s own coordinates', async () => {
+  const renderer = fakeRenderer();
+  const stage = createPaneStage(fakeCanvas(), {
+    resolveBundle: async () => { throw new Error('no robots here'); },
+    robotBuild: robotBuild as any,
+    renderer: () => renderer,
+    now: () => 0,
+    make3D: (_kind, args) => createUsdBackground(args),
+  });
+  assert.equal(await stage.setBackground3D('usd', bytes, 'box.usda'), true);
+  // file → site: moved 3 m along +x
+  stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1]);
+  let content: any = null;
+  stage.scene.traverse((o: any) => { if (o.name === 'background-3d') content = o; });
+  content.updateMatrixWorld(true);
+  const world = new THREE.Box3().setFromObject(content);
+  assert.deepEqual(round(world.min), [2.5, 0, -0.5]);
+  assert.deepEqual(round(world.max), [3.5, 2, 0.5]);
+  stage.fit();
+  renderer.calls.loop.at(-1)();
+  const p = stage.backgroundPointAt(320, 240);
+  assert.ok(p, 'the middle of the view meets the box');
+  assert.ok(p!.x >= -0.5 - 1e-6 && p!.x <= 0.5 + 1e-6 && p!.y >= -1e-6 && p!.y <= 2 + 1e-6, `in the file's coordinates: ${JSON.stringify(p)}`);
+  stage.dispose();
+});

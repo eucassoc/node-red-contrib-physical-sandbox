@@ -247,7 +247,7 @@ const lazy3D: MakeBackground3D = (kind, args) => {
   let gone = false;
   const ready = (kind === 'splat'
     ? import('./splat-background.js').then((m) => m.createSplatBackground(args))
-    : Promise.reject(new Error('a USD background is not drawn yet'))
+    : import('./usd-background.js').then((m) => m.createUsdBackground(args))
   ).then(async (made: Background3D) => {
     if (gone) { made.dispose(); return; }
     inner = made;
