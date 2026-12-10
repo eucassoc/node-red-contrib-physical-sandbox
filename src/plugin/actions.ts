@@ -31,6 +31,7 @@ export const PLAIN = {
   sceneFileTooLarge: { ja: '3DGS と USD のファイルは 1 GB までです', en: 'A 3DGS or USD file can be 1 GB at most' },
   notSplat: { ja: '3DGS には .ply か .spz のファイルを選択してください', en: 'Choose a .ply or .spz file for a 3DGS' },
   notUsd: { ja: 'USD には .usd・.usda・.usdc・.usdz のファイルを選択してください', en: 'Choose a .usd, .usda, .usdc or .usdz file for a USD' },
+  usdRefs: { ja: 'この USD は、ほかのファイル（{files}）を参照しているので開けません。1 つのファイルにまとめて書き出してください', en: 'This USD refers to other files ({files}), so it cannot be opened. Export it as one file' },
   noBackground: { ja: '背景は選択されていません', en: 'No background is chosen' },
   badGeoPlace: { ja: '緯度と経度を「42.65132, 143.18545」の形で指定してください', en: 'Give the latitude and longitude as "42.65132, 143.18545"' },
   geoNotFound: { ja: 'この住所は見つかりませんでした。市町村名から入力するか、緯度と経度を入力してください', en: 'The address was not found. Try starting from the municipality, or enter the latitude and longitude' },

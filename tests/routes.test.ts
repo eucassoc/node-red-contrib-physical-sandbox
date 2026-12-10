@@ -315,6 +315,24 @@ test('uploading another background keeps the frame files, and the same file open
   } finally { await s.close(); }
 });
 
+test('a USD with outside references is refused naming them, and nothing is kept', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: USDA, headers: { 'X-PS-Name': 'aisle.usda', 'X-PS-Want': 'usd' } });
+    const refs = Buffer.from('#usda 1.0\n(\n    subLayers = [@base.usda@, @lights.usda@]\n)\ndef "Rack" (\n    references = @props/rack.usd@\n) {}\ndef "Far" (\n    payload = @omniverse://server/far.usd@\n) {}\n');
+    const r = await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: refs, headers: { 'X-PS-Name': 'refs.usda', 'X-PS-Want': 'usd' } });
+    assert.equal(r.status, 422);
+    assert.equal(r.json.reason, 'usd-refs');
+    assert.equal(r.json.error, 'この USD は、ほかのファイル（base.usda、lights.usda、props/rack.usd ほか 1 つ）を参照しているので開けません。1 つのファイルにまとめて書き出してください');
+    assert.equal(r.json.message.en, 'This USD refers to other files (base.usda, lights.usda, props/rack.usd and 1 more), so it cannot be opened. Export it as one file');
+    assert.deepEqual(r.json.files, ['base.usda', 'lights.usda', 'props/rack.usd', 'omniverse://server/far.usd']);
+    assert.equal((s.hub.scene().background as any).name, 'aisle.usda', 'the background stays');
+    assert.deepEqual(readdirSync(join(s.userDir, 'physical-sandbox', 'backgrounds')), ['aisle.usda'], 'nothing of it is kept');
+    // A 3DGS is not looked through
+    assert.equal((await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'r.spz' } })).status, 200);
+  } finally { await s.close(); }
+});
+
 test('a picture or a video over 50 MB is still refused; a 3DGS or USD may be up to 1 GB', async () => {
   assert.equal(BACKGROUND_LIMIT, 50 * 1024 * 1024);
   assert.equal(SCENE_FILE_LIMIT, 1024 * 1024 * 1024);

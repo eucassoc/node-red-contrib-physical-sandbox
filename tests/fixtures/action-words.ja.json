@@ -6,6 +6,7 @@
   "sceneFileTooLarge": "3DGS と USD のファイルは 1 GB までです",
   "notSplat": "3DGS には .ply か .spz のファイルを選択してください",
   "notUsd": "USD には .usd・.usda・.usdc・.usdz のファイルを選択してください",
+  "usdRefs": "この USD は、ほかのファイル（{files}）を参照しているので開けません。1 つのファイルにまとめて書き出してください",
   "noBackground": "背景は選択されていません",
   "geoNotFound": "この住所は見つかりませんでした。市町村名から入力するか、緯度と経度を入力してください",
   "geoSearchFailed": "住所を検索できませんでした。時間をおいてもう一度お試しいただくか、緯度と経度を入力してください",

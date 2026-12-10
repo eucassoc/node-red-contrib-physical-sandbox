@@ -26,6 +26,7 @@ import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
 import { floorFromPoints, type Point3 } from '../core/floor-points.js';
+import { usdOutsideRefsOfFile } from '../core/usd-refs.js';
 import { floorOfFrame, isFrameFile, readFrame, writeFrame } from './background-frame.js';
 import { createHash } from 'node:crypto';
 import { Busy, type Hub } from './hub.js';
@@ -189,6 +190,15 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
   });
 }
 
+/** The refusal of a USD naming other files: the first 3 named, how many more. */
+function usdRefsAnswer(files: string[]): Answer {
+  const shown = files.slice(0, 3);
+  const more = files.length - shown.length;
+  const ja = shown.join('、') + (more ? ` ほか ${more} つ` : '');
+  const en = shown.join(', ') + (more ? ` and ${more} more` : '');
+  return new Answer(422, { ja: PLAIN.usdRefs.ja.replace('{files}', ja), en: PLAIN.usdRefs.en.replace('{files}', en) }, 'usd-refs', { files });
+}
+
 /** The words of a refusal in both languages (`message: {ja, en}`), for the pane to pick one; `error` stays Japanese. */
 const wordsFor = (japanese: string): { ja: string; en: string } => plainOf(japanese);
 
@@ -326,6 +336,12 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
       return;
     }
     const kind = got.kind.kind;
+    // A USD must be one file: one naming files outside it is refused, naming them, and goes
+    if (kind === 'usd') {
+      let files: string[];
+      try { files = usdOutsideRefsOfFile(got.tmp); } catch { files = []; }
+      if (files.length) { rmSync(got.tmp, { force: true }); throw usdRefsAnswer(files); }
+    }
     const name = safeName(headerName(req));
     renameSync(got.tmp, join(hub.dirs.backgrounds, name));
     // A 3DGS or a USD is no picture: a camera solved on one does not look into it, and a floor

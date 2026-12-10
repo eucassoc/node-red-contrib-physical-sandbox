@@ -13,3 +13,7 @@ src/pane/usd-mend.ts mends that before a .usdc is read.
 usdc-inlined-translate.usdc: 995 bytes, written by usd-core 26.11: the same triangle under
   def Xform "Root" { double3 xformOp:translate = (1, 2, 3)  uniform token[] xformOpOrder = ["xformOp:translate"] }
 Unmended, three r187 stops reading it ("Cannot read properties of undefined (reading 'isVector3')").
+
+usdc-with-reference.usdc: 1207 bytes, written by usd-core 26.11: a sublayer @base_layer.usda@, /World/Rack with
+a reference @props/rack.usd@ and a payload @omniverse://server/props/heavy.usd@, a UsdUVTexture whose
+inputs:file is @textures/floor.png@, and a shader whose info:mdl:sourceAsset is @OmniPBR.mdl@.
