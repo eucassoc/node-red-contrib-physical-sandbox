@@ -935,16 +935,6 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (bg3d !== mine) return false;
     mine.ready = true;
     fit();
-    // A 3DGS is mostly a room scanned from within: from outside its walls and floaters hide it.
-    // The eye starts inside it, a seventh of its box's diagonal from its middle
-    if (kind === 'splat') {
-      const own = made.bounds();
-      if (own && !own.isEmpty()) {
-        const diagonal = own.getSize(new THREE.Vector3()).length();
-        orbit = { ...orbit, distance: Math.max(limits().min, diagonal / 7) };
-        applyCamera();
-      }
-    }
     return true;
   }
 
@@ -1039,7 +1029,10 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const across = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * (rect.w / rect.h)));
     const distance = Math.max(1, (Math.max(sphere.radius, 0.4) / Math.sin(across / 2)) * 1.1);
     const { min, max } = limits();
-    orbit = { ...orbit, target: { x: sphere.center.x, y: sphere.center.y, z: sphere.center.z }, distance: Math.min(max, Math.max(min, distance)) };
+    // A 3DGS is mostly a room scanned from within: from outside, its walls and floaters hide it.
+    // The eye is put inside it, a seventh of its box's diagonal from its middle
+    const inside = bg3d?.kind === 'splat' && own && !own.isEmpty() ? own.getSize(new THREE.Vector3()).length() / 7 : null;
+    orbit = { ...orbit, target: { x: sphere.center.x, y: sphere.center.y, z: sphere.center.z }, distance: Math.min(max, Math.max(min, inside ?? distance)) };
     applyCamera();
   }
 

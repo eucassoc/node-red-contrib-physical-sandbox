@@ -742,7 +742,8 @@ test('a 3D background is added with its frame, hides the grid and the picture, a
 test('a point is read only after one frame is drawn, in the file\'s own coordinates', async () => {
   const three = fake3D();
   const { stage, renderer } = makeStage({ make3D: three.make });
-  const shown = stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
+  // (a USD: fitted from outside, so the middle of the view meets the box; a 3DGS is looked at from within)
+  const shown = stage.setBackground3D('usd', new Uint8Array([1]), 'box.usda');
   assert.equal(stage.backgroundPointAt(320, 240), null, 'not there yet');
   await shown;
   assert.equal(stage.backgroundPointAt(320, 240), null, 'there, but not drawn yet');
