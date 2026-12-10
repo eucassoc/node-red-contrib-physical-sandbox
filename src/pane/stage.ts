@@ -1012,11 +1012,11 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   // ---- the orbit camera: dragged to turn, wheeled to zoom ----
 
-  // On a public background a drag slides the ground and Shift-drag turns, as on PLATEAU VIEW (dragKind)
+  // A drag slides the ground and Shift-drag turns, as on PLATEAU VIEW, with a public background or without (dragKind)
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (event: any) => {
     if (solved || !canOrbit() || event.button > 0) return;
-    drag = { x: event.clientX, y: event.clientY, pan: dragKind({ wide: Boolean(geo), shift: Boolean(event.shiftKey) }) === 'pan' };
+    drag = { x: event.clientX, y: event.clientY, pan: dragKind({ shift: Boolean(event.shiftKey) }) === 'pan' };
   };
   const onMove = (event: any) => {
     if (!drag) return;

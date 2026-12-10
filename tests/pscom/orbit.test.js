@@ -61,10 +61,8 @@ test('panning slides the point looked at over the ground, as if the ground were 
   assert.ok(turned.target.z > 0 && Math.abs(turned.target.x) < 1e-9);
 });
 
-// 2026-12-10: on a public background the drags are as on PLATEAU VIEW and Google Earth
-test('on a public background a drag slides the ground and Shift-drag turns; elsewhere a drag turns', () => {
-  assert.equal(dragKind({ wide: true, shift: false }), 'pan', 'a plain drag on a town moves over it');
-  assert.equal(dragKind({ wide: true, shift: true }), 'turn', 'Shift-drag on a town turns the view');
-  assert.equal(dragKind({ wide: false, shift: false }), 'turn', 'the empty stage turns as before');
-  assert.equal(dragKind({ wide: false, shift: true }), 'turn', 'Shift changes nothing on the empty stage');
+// 2026-12-10: the drags are as on PLATEAU VIEW and Google Earth, on a public background and on the bare floor alike
+test('a drag slides the ground and Shift-drag turns, with a public background or without one', () => {
+  assert.equal(dragKind({ shift: false }), 'pan', 'a plain drag moves over the ground, a town or the bare floor');
+  assert.equal(dragKind({ shift: true }), 'turn', 'Shift-drag turns the view');
 });
