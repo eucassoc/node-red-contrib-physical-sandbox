@@ -20,6 +20,23 @@ import type { Background3D } from './background-3d.js';
 
 /** How far beyond the splats' box (a share of its size) a mesh's middle may stand. */
 const MATCH_MARGIN = 0.1;
+/**
+ * A robot stands on the splats, and the mesh is fatter (5–7.5 cm, more where a frame stands it up
+ * larger): its box is checked from the mesh's surface under it, when one is within this much above
+ * its feet [m, the robot's own]. A surface higher than that is a thing it meets, not its floor.
+ */
+const FAT_FLOOR_M = 0.3;
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+/** Where a robot standing at `at` (world) stands on the mesh under `holder`: lifted onto its surface within FAT_FLOOR_M. */
+function onMesh(holder: any, at: any, scale: number): any {
+  const reach = FAT_FLOOR_M * (scale > 0 ? scale : 1);
+  // From a little above the reach, so a surface right at it is met; one above it is not taken
+  const above = reach * 1.05;
+  const caster = new THREE.Raycaster(at.clone().add(new THREE.Vector3(0, above, 0)), DOWN, 0, above);
+  const hit = caster.intersectObject(holder, true).find((h: any) => h.point.y <= at.y + reach * 1.01);
+  return hit && hit.point.y > at.y ? new THREE.Vector3(at.x, hit.point.y, at.z) : at;
+}
 
 export interface SplatCollision {
   /** Read a .collision.glb and take it (replacing one taken before). Rejects 'not-glb' or 'mismatch'. */
@@ -100,7 +117,15 @@ export function createSplatCollision(group: any, splatBox: () => any | null, spl
       taken = { holder, shapes };
       return { triangles: Math.round(triangles) };
     },
-    get shapes() { return taken?.shapes.shapes; },
+    get shapes() {
+      const mine = taken;
+      if (!mine) return undefined;
+      const { solidOf, tend } = mine.shapes.shapes;
+      return {
+        solidOf: (size: unknown, pose: { at: any; forward: any }) => solidOf(size, { at: onMesh(mine.holder, pose.at, pose.forward.length()), forward: pose.forward }),
+        tend,
+      };
+    },
     get surfaceAt() {
       const shapes = taken?.shapes;
       if (!shapes) return undefined;

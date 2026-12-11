@@ -28,13 +28,13 @@ export function glbOf(positions: number[], indices: number[]): Uint8Array {
 }
 
 /**
- * A table in a 3DGS's own coordinates (+Y up: a 10 m floor at 0, a 2 m top at 0.74), written as
+ * A table in a 3DGS's own coordinates (+Y up: a 10 m floor at `floor`, a 2 m top at `top`), written as
  * splat-transform writes it: the file's coordinates turned 180° about Z (x → -x, y → -y).
  */
-export function tableCollisionGlb(top = 0.74): Uint8Array {
+export function tableCollisionGlb(top = 0.74, floor = 0): Uint8Array {
   const file = [
-    [-5, 0, -5], [5, 0, -5], [5, 0, 5], [-5, 0, 5],
-    [-1, 0, 1], [1, 0, 1], [1, 0, -1], [-1, 0, -1], [-1, top, 1], [1, top, 1], [1, top, -1], [-1, top, -1],
+    [-5, floor, -5], [5, floor, -5], [5, floor, 5], [-5, floor, 5],
+    [-1, floor, 1], [1, floor, 1], [1, floor, -1], [-1, floor, -1], [-1, top, 1], [1, top, 1], [1, top, -1], [-1, top, -1],
   ];
   // Faces wound to face out (up for the floor and the top) in the file's coordinates
   const quads = [[0, 3, 2, 1], [8, 9, 10, 11], [4, 5, 9, 8], [5, 6, 10, 9], [6, 7, 11, 10], [7, 4, 8, 11]];

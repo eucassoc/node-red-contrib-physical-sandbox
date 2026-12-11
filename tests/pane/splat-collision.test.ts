@@ -143,3 +143,18 @@ test('given its splats, a 3DGS\'s table top is put at the splats\' height, not t
   collision.standAgain();
   assert.equal(r2(collision.surfaceAt!(down(0.2, 0.3), 0.3)!.point.y), 1.7);
 });
+
+test('a fat floor of the mesh is no hit: the box is checked from the mesh\'s surface under the robot, the table\'s side still is', async () => {
+  // A mesh as splat-transform makes one, its floor 0.3 m above the splats' (a fat voxel floor stood
+  // up larger by its frame, say), its table top at 1.04: the robot's own lift (0.15) is not enough
+  const group = new THREE.Group();
+  const collision = createSplatCollision(group, () => new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 1, 5)));
+  await collision.use(tableCollisionGlb(1.04, 0.3));
+  group.updateWorldMatrix(true, true);
+  for (let i = 0; i < 20; i++) collision.shapes!.tend(1000);
+  const size = { lengthM: 0.6, widthM: 0.4, heightM: 0.5 };
+  const at = (x: number, y = 0) => ({ at: new THREE.Vector3(x, y, 0), forward: new THREE.Vector3(1, 0, 0) });
+  assert.equal(collision.shapes!.solidOf(size, at(-3)), null, 'on the floor, clear of the table');
+  assert.equal(collision.shapes!.solidOf(size, at(-1.1)), 'furniture', 'its front edge in the table');
+  assert.equal(collision.shapes!.solidOf(size, at(0.2, 0.74)), null, 'on the table top (the splats\' height), under the mesh\'s fat top');
+});
