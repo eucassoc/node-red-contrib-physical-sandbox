@@ -261,6 +261,9 @@ const lazy3D: MakeBackground3D = (kind, args) => {
     ready,
     pointAt: (raycaster) => inner?.pointAt(raycaster) ?? null,
     bounds: () => inner?.bounds() ?? null,
+    // What the made background offers, handed on (a USD's shapes to hit)
+    get shapes() { return inner?.shapes; },
+    standAgain: () => inner?.standAgain?.(),
     dispose() { gone = true; inner?.dispose(); group.removeFromParent(); },
   };
 };

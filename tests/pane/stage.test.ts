@@ -849,3 +849,40 @@ test('a USD background offers its meshes as shapes to hit, kind object; a 3DGS o
   move(1, 3);
   assert.deepEqual(told, [], 'a 3DGS is not asked (as with no background)');
 });
+
+test('the default maker (USD read when opened) hands on the USD\'s shapes and their new frame', async () => {
+  const usda = `#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Mesh "Shelf"
+{
+    int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+    int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 0, 4, 5, 1, 2, 3, 7, 6, 0, 2, 6, 4, 1, 5, 7, 3]
+    point3f[] points = [(2, 0, -1), (3, 0, -1), (2, 2, -1), (3, 2, -1), (2, 0, 1), (3, 0, 1), (2, 2, 1), (3, 2, 1)]
+}
+`;
+  const told: any[] = [];
+  // A robot with a size (the shapes are asked only about one)
+  const { stage, renderer } = makeStage({
+    fetchImpl: catalogFetch({ bundle: { ...armBundle(), dimensions: { lengthM: 0.6, widthM: 0.4, heightM: 0.5 } } as any }),
+    onSolid: (name: string, kind: string | null, at: number) => told.push([name, kind, at]),
+  });
+  await stage.setScene({ site: 'local', devices: [arm()], names: { left: 'arm-1' } });
+  assert.equal(await stage.setBackground3D('usd', new TextEncoder().encode(usda), 'shelf.usda'), true);
+  for (let i = 0; i < 5; i++) renderer.calls.loop.at(-1)(); // tended a little a frame
+  const move = (x: number, at: number) => stage.applyState({ topic: 'ps/local/left/state', payload: { at, position: [x, 0, 0], yaw: 0 } });
+  move(0, 1);
+  assert.deepEqual(told, []);
+  // Its front going through the shelf's face at x 2 (a box wholly inside a closed shape touches no face)
+  move(1.8, 2);
+  assert.deepEqual(told.at(-1), ['left', 'object', 2]);
+  // The shelf stood 10 m along +x by a frame: x 1.8 is clear of it, 11.8 goes into it
+  stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 0, 0, 1]);
+  move(1.8, 3);
+  assert.deepEqual(told.at(-1), ['left', null, 3]);
+  move(11.8, 4);
+  assert.deepEqual(told.at(-1), ['left', 'object', 4]);
+});
