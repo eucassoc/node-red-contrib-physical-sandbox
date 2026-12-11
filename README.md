@@ -86,8 +86,9 @@ was put on).
   "Background ▾": robots are then checked for hits in it (as "Things of a USD background") and can be put on its
   table tops (as on a USD's). It is not drawn. It is checked against the splats first (one made from another
   3DGS is refused), then kept by this computer's Node-RED by the 3DGS file itself (its sha256), so the same 3DGS
-  opened again has it. Its surfaces stand where its voxels end, which can be a few centimetres above what is seen
-  (seen at 12–15 cm on a synthetic room; a real capture not yet measured).
+  opened again has it. The mesh is a little fatter than what is seen (the splats' spread and a voxel), so a robot
+  is put a few centimetres high: 7.5 cm on a synthetic table with the default 5 cm voxels, 5 cm with
+  `--voxel-size 0.02` (a real capture not yet measured).
 - **Placing on a table top of a USD.** On a USD background, a robot chosen in "Place" or carried (a drag, or
   "Move") is put on the level surface under the pointer, which is shown lit: the floor, a table top, a shelf board
   (faces that tilt 10° or less, joined where they meet within 2 cm). It is lit yellow when a robot being carried

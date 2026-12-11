@@ -110,3 +110,14 @@ test('on the stage, a 3DGS places on the floor until its collision mesh is there
   assert.equal(r2(stage.surfaceAt(320, 240, 0.3)!.xyz![2]), 0.74, 'the mesh taken before stays');
   stage.dispose();
 });
+
+test('a robot driving into the table of a 3DGS hits it through its collision mesh', async () => {
+  const group = new THREE.Group();
+  const collision = createSplatCollision(group, () => new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 1, 5)));
+  await collision.use(tableCollisionGlb());
+  for (let i = 0; i < 20; i++) collision.shapes!.tend(1000);
+  const size = { lengthM: 0.6, widthM: 0.4, heightM: 0.5 };
+  const at = (x: number) => ({ at: new THREE.Vector3(x, 0, 0), forward: new THREE.Vector3(1, 0, 0) });
+  assert.equal(collision.shapes!.solidOf(size, at(-3)), null, 'on the floor, clear of the table (the floor is no hit)');
+  assert.equal(collision.shapes!.solidOf(size, at(-1.1)), 'furniture', 'its front edge in the table');
+});
