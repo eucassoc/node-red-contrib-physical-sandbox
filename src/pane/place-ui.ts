@@ -60,16 +60,18 @@ export function placedRows(scene: PaneScene | null, missing: { deviceId: string;
   });
 }
 
-/** What `POST scene/place` is sent for a product put at a floor point (ROS x, y). */
-export const placeRequest = (product: string, point: [number, number]) => ({ product, xyz: [point[0], point[1], 0], yaw: 0 });
+/** What `POST scene/place` is sent for a product put at a floor point (ROS x, y), at a height (a surface's; the floor 0). */
+export const placeRequest = (product: string, point: [number, number], height = 0) => ({ product, xyz: [point[0], point[1], height], yaw: 0 });
 
 /**
  * A placed robot put somewhere else (`xy`) or turned (`yawDeg`): `POST scene/place` under its own
  * id, which moves it (src/plugin/actions.ts). What is not given stays as the row has it.
  */
-export function moveRequest(row: PlacedRow, to: { xy?: [number, number]; yawDeg?: number }) {
+export function moveRequest(row: PlacedRow, to: { xy?: [number, number]; yawDeg?: number; height?: number }) {
   const xy = to.xy ?? row.xy;
-  return { id: row.id, product: row.product, xyz: [xy[0], xy[1], 0], yaw: ((to.yawDeg ?? row.yawDeg) * Math.PI) / 180 };
+  // No height: the hub keeps the one it stands at
+  const xyz = to.height === undefined ? [xy[0], xy[1]] : [xy[0], xy[1], to.height];
+  return { id: row.id, product: row.product, xyz, yaw: ((to.yawDeg ?? row.yawDeg) * Math.PI) / 180 };
 }
 
 /** How near a click has to be to where a robot stands, on the page [px]. */

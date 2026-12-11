@@ -72,9 +72,10 @@ test('a placed robot is re-placed and turned under its own id, keeping what the 
   assert.deepEqual(row.xy, [0.08, 0.06]);
   assert.equal(row.yawDeg, 60);
   // Re-placed: where the floor was clicked, facing as it did
-  assert.deepEqual(moveRequest(row, { xy: [0.2, 0.1] }), { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [0.2, 0.1, 0], yaw: Math.PI / 3 });
+  assert.deepEqual(moveRequest(row, { xy: [0.2, 0.1] }), { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [0.2, 0.1], yaw: Math.PI / 3 }, 'no height: the hub keeps its own');
+  assert.deepEqual(moveRequest(row, { xy: [0.2, 0.1], height: 0.74 }).xyz, [0.2, 0.1, 0.74], 'onto a surface 0.74 m up');
   // Turned: where it stands, facing the degrees typed
-  assert.deepEqual(moveRequest(row, { yawDeg: -90 }), { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [0.08, 0.06, 0], yaw: -Math.PI / 2 });
+  assert.deepEqual(moveRequest(row, { yawDeg: -90 }), { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [0.08, 0.06], yaw: -Math.PI / 2 });
   // ← turns it left (counter-clockwise seen from above), → right, 15° a press, kept within -180..180
   assert.equal(turnedBy(60, 'ArrowLeft'), 75);
   assert.equal(turnedBy(60, 'ArrowRight'), 45);

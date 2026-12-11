@@ -511,6 +511,27 @@ test('bundle files: a local file is served, anything outside the bundle is not; 
   } finally { await s.close(); }
 });
 
+test('place takes a height: a robot\'s feet at it, a box half its own height above it; none is 0; a move with one takes it', async () => {
+  const local = tmp();
+  makeBundle(join(local, 'myarm'), 'myarm');
+  makeBundle(join(local, 'crate'), 'crate', { kind: 'object', dimensions: { length: 0.6, width: 0.4, height: 0.3 } });
+  const s = await setup({ localDirs: [local] });
+  try {
+    let r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 2, 0.74] });
+    assert.deepEqual(r.json.device.pose.xyz, [1, 2, 0.74], 'on a table top 0.74 m up');
+    r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'crate', xyz: [3, 0, 0.74] });
+    assert.deepEqual(r.json.device.pose.xyz, [3, 0, 0.89]);
+    r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [0, 0] });
+    assert.deepEqual(r.json.device.pose.xyz, [0, 0, 0], 'no height: on the floor');
+    r = await s.call('POST', '/physical-sandbox/scene/place', { id: 'myarm-1', product: 'myarm', xyz: [5, 5] });
+    assert.deepEqual(r.json.device.pose.xyz, [5, 5, 0.74], 'moved with none: kept');
+    r = await s.call('POST', '/physical-sandbox/scene/place', { id: 'myarm-1', product: 'myarm', xyz: [6, 5, 0] });
+    assert.deepEqual(r.json.device.pose.xyz, [6, 5, 0], 'moved down onto the floor');
+    r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [0, 0, Number.NaN] });
+    assert.equal(r.status, 400);
+  } finally { await s.close(); }
+});
+
 test('place adds robots and boxes with ids <name>-<n>; placing an id again moves it; remove takes it away', async () => {
   const local = tmp();
   makeBundle(join(local, 'myarm'), 'myarm');
@@ -520,7 +541,7 @@ test('place adds robots and boxes with ids <name>-<n>; placing an id again moves
   try {
     let r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 2, 5], yaw: 0.5 });
     assert.equal(r.status, 200, r.text);
-    assert.deepEqual(r.json.device, { id: 'myarm-1', product: 'myarm', owner: 'viewer', parent: 'site', pose: { xyz: [1, 2, 0], rpy: [0, 0, 0.5] } });
+    assert.deepEqual(r.json.device, { id: 'myarm-1', product: 'myarm', owner: 'viewer', parent: 'site', pose: { xyz: [1, 2, 5], rpy: [0, 0, 0.5] } }, 'a third value is the height its feet stand at (2026-12-11)');
     r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [0, 0] });
     assert.equal(r.json.device.id, 'myarm-2');
     r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'crate', xyz: [3, 0] });
@@ -530,7 +551,7 @@ test('place adds robots and boxes with ids <name>-<n>; placing an id again moves
     }, 'a box stands on the floor: its middle half its height up');
     r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'pallet', xyz: [4, 0, 9] });
     assert.deepEqual(r.json.device.shape, { sizeM: [0.2, 0.2, 0.2] });
-    assert.deepEqual(r.json.device.pose.xyz, [4, 0, 0.1]);
+    assert.deepEqual(r.json.device.pose.xyz, [4, 0, 9.1], 'a box on a surface 9 m up: its middle half its height above it');
     // a catalog robot the listing called a machine is placed without fetching anything
     await s.call('GET', '/physical-sandbox/machines');
     r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'physical-sandbox/so101:1', xyz: [5, 0], id: 'left' });
@@ -538,7 +559,7 @@ test('place adds robots and boxes with ids <name>-<n>; placing an id again moves
     assert.equal(r.json.device.type, undefined);
 
     r = await s.call('POST', '/physical-sandbox/scene/place', { id: 'myarm-1', product: 'myarm', xyz: [7, 8], yaw: 1 });
-    assert.deepEqual(r.json.device.pose, { xyz: [7, 8, 0], rpy: [0, 0, 1] });
+    assert.deepEqual(r.json.device.pose, { xyz: [7, 8, 5], rpy: [0, 0, 1] }, 'moved with no height: its height kept');
     const scene = s.hub.scene();
     assert.deepEqual(scene.devices.map((d) => d.id), ['myarm-1', 'myarm-2', 'crate-1', 'pallet-1', 'left']);
     assert.deepEqual(scene.names, { 'myarm-1': 'myarm-1', 'myarm-2': 'myarm-2', 'crate-1': 'crate-1', 'pallet-1': 'pallet-1', left: 'left' });

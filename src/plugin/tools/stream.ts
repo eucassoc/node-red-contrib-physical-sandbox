@@ -73,12 +73,12 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
 
   server.registerTool('ps_scene_place', {
     description: 'Place a robot (or a catalog object, as a box) on the scene, as the pane does: product is a ref from ps_machines_list. '
-      + 'A new device gets id <name>-<n> unless id is given; giving the id of a placed device moves and turns it instead (keeping its height, roll and pitch). '
-      + 'xyz is where it stands in the site frame [x, y] (metres; a robot stands on the floor), yaw its turn about z (radians). '
+      + 'A new device gets id <name>-<n> unless id is given; giving the id of a placed device moves and turns it instead (keeping its height unless a third value is given, and its roll and pitch). '
+      + 'xyz is where it stands in the site frame [x, y] or [x, y, z] (metres; z the height its feet stand at, as on a table top of a USD background: 0, the floor, when left out), yaw its turn about z (radians). '
       + 'Answers the device; its id is the outside name its state messages use (ps/<site>/<id>/state).',
     inputSchema: z.object({
       product: z.string().min(1).describe('A ref from ps_machines_list (handle/name:version, or a bare local name).'),
-      xyz: z.array(z.number()).min(2).max(3).describe('[x, y] in metres (a third value is not used).'),
+      xyz: z.array(z.number()).min(2).max(3).describe('[x, y] or [x, y, z] in metres (z: the height its feet stand at; the floor when left out).'),
       yaw: z.number().optional().describe('Turn about z [rad] (0 when left out).'),
       id: z.string().optional().describe('The device id: a new one, or a placed device to move.'),
     }),

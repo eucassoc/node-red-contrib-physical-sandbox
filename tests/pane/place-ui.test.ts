@@ -127,7 +127,7 @@ test('a drag on a robot carries it see-through under the pointer and puts it dow
     ev('pointerup', 400, 300);
     ev('click', 400, 300);
     await settle();
-    assert.deepEqual(posts, [['scene/place', { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [2, -1, 0], yaw: Math.PI / 2 }]]);
+    assert.deepEqual(posts, [['scene/place', { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [2, -1], yaw: Math.PI / 2 }]]);
     assert.deepEqual(calls.carried.at(-1), ['so101-1', null]);
     assert.equal(said.at(-1), WORDS.replaced.ja.replace('{name}', 'so101-1'));
     assert.equal(place.holding(), false);
@@ -156,7 +156,7 @@ test('置き直す carries the picked robot under the pointer; the next click pu
     assert.deepEqual(calls.carried.at(-1), ['scout-1', [0.5, 0.5]]);
     click(250, 150);
     await settle();
-    assert.deepEqual(posts, [['scene/place', { id: 'scout-1', product: 'physical-sandbox/scout:1', xyz: [0.5, 0.5, 0], yaw: 0 }]]);
+    assert.deepEqual(posts, [['scene/place', { id: 'scout-1', product: 'physical-sandbox/scout:1', xyz: [0.5, 0.5], yaw: 0 }]]);
   });
 });
 
@@ -166,7 +166,7 @@ test('← → turn the picked robot 15° where it is drawn now; Delete takes it 
     click(230, 160);
     key('ArrowLeft');
     await settle();
-    assert.deepEqual(posts.at(-1), ['scene/place', { id: 'scout-1', product: 'physical-sandbox/scout:1', xyz: [0.3, 0.4, 0], yaw: Math.PI / 12 }]);
+    assert.deepEqual(posts.at(-1), ['scene/place', { id: 'scout-1', product: 'physical-sandbox/scout:1', xyz: [0.3, 0.4], yaw: Math.PI / 12 }]);
     key('Delete');
     await settle();
     assert.deepEqual(posts.at(-1), ['scene/remove', { id: 'scout-1' }]);

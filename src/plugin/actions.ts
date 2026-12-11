@@ -212,6 +212,10 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
       throw new Answer(400, WORDS.badPlace, 'bad-place');
     }
     if (id !== undefined && !isTopicName(id)) throw new Answer(400, WORDS.badPlace, 'bad-place');
+    // A third value is the height its feet stand at (a table top; 2026-12-11): it must be a number
+    const given = xyz.length >= 3 && xyz[2] !== undefined;
+    if (given && !finite(xyz[2])) throw new Answer(400, WORDS.badPlace, 'bad-place');
+    const height = given ? xyz[2] as number : null;
     const turn = finite(yaw) ? yaw : 0;
 
     // An object of the catalog is an item: a box of its own size (bundle.json's dimensions), else
@@ -234,9 +238,10 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
 
     const at = id === undefined ? -1 : devices.findIndex((d) => d.id === id);
     if (at >= 0) {
-      // Placed again: moved and turned, keeping its height, roll and pitch
+      // Placed again: moved and turned, keeping its height (unless one is given), roll and pitch
       const held = devices[at];
-      const z = finite(held.pose?.xyz?.[2]) ? held.pose!.xyz[2] : 0;
+      const box = held.type === 'item' && Array.isArray((held as Json).shape?.sizeM) ? (held as Json).shape.sizeM[2] / 2 : 0;
+      const z = height !== null ? height + box : finite(held.pose?.xyz?.[2]) ? held.pose!.xyz[2] : 0;
       const rpy = held.pose?.rpy ?? [0, 0, 0];
       devices[at] = { ...held, pose: { xyz: [xyz[0], xyz[1], z], rpy: [rpy[0], rpy[1], turn] } };
       hub.setScene({ devices });
@@ -261,7 +266,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     const sizeM = kind === 'object' ? dimensionsOf(bundle) ?? [0.2, 0.2, 0.2] : null;
     const device: Device = {
       id: newId, product, owner: 'viewer', parent: 'site',
-      pose: { xyz: [xyz[0], xyz[1], sizeM ? sizeM[2] / 2 : 0], rpy: [0, 0, turn] },
+      pose: { xyz: [xyz[0], xyz[1], (height ?? 0) + (sizeM ? sizeM[2] / 2 : 0)], rpy: [0, 0, turn] },
       ...(sizeM ? { type: 'item', shape: { sizeM } } : {}),
     };
     devices.push(device);
