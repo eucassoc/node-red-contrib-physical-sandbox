@@ -255,3 +255,17 @@ test('a diverging start is damped, not NaN', () => {
   assert.ok(result.extr.R.every(Number.isFinite) && result.extr.t.every(Number.isFinite), 'a finite pose');
   for (const p of result.perPoint) assert.ok(Number.isFinite(p.errPx), `${p.id} ${p.errPx}`);
 });
+
+// 2026-11-17: a sheet of paper on a desk. Its two lengths are known, and corners clicked a few
+// pixels off left the picture's own depth 18% short; the typed depth is the person's word
+test('a depth the person typed is kept even where the picture could tell one, and the lens follows from it', () => {
+  const { intr, extr } = truth();
+  const slips = [[3, -2], [-3, 2], [2, 3], [-2, -3]];
+  const pixels = pixelsOf(intr, extr, TURNED_FLOOR).map((p, i) => ({ u: p.u + slips[i][0], v: p.v + slips[i][1] }));
+  const read = floorFromClicks(pixels, 4, { width: WIDTH, height: HEIGHT });
+  assert.equal(read?.derived, true);
+  const typed = floorFromClicks(pixels, 4, { width: WIDTH, height: HEIGHT, edge23M: 3 });
+  assert.equal(typed?.derived, false);
+  assert.equal(typed.edge23M, 3);
+  near(vfovDeg(typed.intr), TRUTH_POSE.fovDeg, 6, 'vertical fov (deg)');
+});

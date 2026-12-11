@@ -1,5 +1,5 @@
-// Copied from app/src/pose-solve.js of ps-com (commit 615120e).
-// Copied 2026-11-11, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/pose-solve.js of ps-com (commit 533b010).
+// Copied 2026-12-11, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * Where a fixed camera is, solved from fixed points: points whose place in the world is known
@@ -350,6 +350,8 @@ const fovAllowed = (fov) => fov >= FOV_RANGE_DEG[0] && fov <= FOV_RANGE_DEG[1];
  * the lens when none is given), and in the ratio of the two edges (the depth). A floor seen
  * straight on (one vanishing point) leaves the lens and the depth trading off: then the typed
  * `edge23M` fixes the depth and the lens follows from the norms, still through the clicks.
+ * **A typed `edge23M` is used wherever it gives a steady lens**, also where the picture could
+ * have told a depth of its own: the person measured it.
  *
  * @returns {{ intr: object, edge23M: number, derived: boolean } | { reason: 'depth-needed' } | null}
  *   `derived`: the depth came from the picture. `depth-needed`: ask for `edge23M` and call again.
@@ -384,15 +386,20 @@ export function floorFromClicks(pixels4, edge12M, { width, height, intr = null, 
     return Number.isFinite(ratio) && ratio > 0 ? { intr: lens, edge23M: derived ? edge12M * ratio : edge23M, derived } : null;
   };
 
+  // A typed depth sets the columns' lengths in ratio. **It is the person's word, so it comes
+  // first** (2026-11-17: a sheet of paper has two known lengths, and corners clicked a few pixels
+  // off left the picture's own depth 18% short)
+  const typed = Number.isFinite(edge23M) && edge23M > 0;
+  const k2 = typed ? (edge23M / edge12M) ** 2 : 1;
+  const byDepth = ([[a1, b1, c1], [a2, b2, c2]]) => (c2 * c2 / k2 - c1 * c1) / ((a1 * a1 + b1 * b1) - (a2 * a2 + b2 * b2) / k2);
+  if (typed && steadyWith(byDepth)) return answer(byDepth, false);
+
   // From the picture alone: the two columns are orthogonal
   const byOrthogonality = ([[a1, b1, c1], [a2, b2, c2]]) => -(c1 * c2) / (a1 * a2 + b1 * b2);
   if (steadyWith(byOrthogonality)) return answer(byOrthogonality, true);
 
-  // The picture cannot tell: the typed depth sets the columns' lengths in ratio
-  if (!(Number.isFinite(edge23M) && edge23M > 0)) return { reason: 'depth-needed' };
-  const k2 = (edge23M / edge12M) ** 2;
-  const byDepth = ([[a1, b1, c1], [a2, b2, c2]]) => (c2 * c2 / k2 - c1 * c1) / ((a1 * a1 + b1 * b1) - (a2 * a2 + b2 * b2) / k2);
-  return steadyWith(byDepth) ? answer(byDepth, false) : null;
+  // The picture cannot tell, and no depth was typed: ask for it. Typed and still no lens: null
+  return typed ? null : { reason: 'depth-needed' };
 
   // A way of fixing 1/f², checked the way poseFromFloorQuad checks: in range, and steady under a slipped click
   function steadyWith(wOf) {

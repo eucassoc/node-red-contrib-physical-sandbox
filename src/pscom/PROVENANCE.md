@@ -24,7 +24,8 @@ the same text as its source. Four exceptions, all marked:
 
 | Here | PS.com (app/src/) |
 | --- | --- |
-| camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
+| pose-solve.js (copied again on 2026-12-11, from commit `533b010`: a length typed for edge 2→3 is used first wherever it gives a steady lens, also where the picture could tell a depth of its own; its test with it) | the same name |
+| camera-model.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
 | geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-10, from commit `786a455`: three.js r187, the ground and the buildings take no light from the scene's environment, PCFShadowMap; before, on 2026-12-09, from `418b2b2`: its buildings and street furniture as shapes, an unseen camera over the robots) | the same name |
 | orbit.js (copied again on 2026-12-10, from commit `7397fe7`: only its opening note, the catalog's pages drive their views from it too; before, from `448d51b`, dragKind, a drag slides the ground and Shift-drag turns, on a town and on the bare floor alike; before that, from `4393291`, on a town only) | the same name |
 | geo-lookup.js (copied again on 2026-12-08, from commit `25505cc`: a lookup that does not answer is given up on, PLATEAU's own search of the towns near) | the same name |
