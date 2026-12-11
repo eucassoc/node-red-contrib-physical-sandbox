@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import type { Background3D } from './background-3d.js';
 import { centralBox } from './central-box.js';
+import { createSplatCollision } from './splat-collision.js';
 
 // The view is fitted to the central 90 % of the splats, from at most this many of them
 const BOX_SAMPLES = 50_000;
@@ -21,13 +22,20 @@ export function createSplatBackground({ renderer, scene, bytes, fileName }: { re
   group.name = 'splat-background';
   group.add(mesh);
   let box: any = null;
+  // Where all the splats are (a collision mesh is checked against it: splat-collision.ts)
+  let all: any = null;
+  const collision = createSplatCollision(group, () => all);
   const ready = mesh.initialized.then(() => {
     // A 3DGS carries floaters far off its room: the box of all of them puts the eye far outside
     let count = 0;
     mesh.forEachSplat(() => { count += 1; });
     const step = Math.max(1, Math.ceil(count / BOX_SAMPLES));
     const xyz: number[] = [];
-    mesh.forEachSplat((index, center) => { if (index % step === 0) xyz.push(center.x, center.y, center.z); });
+    all = new THREE.Box3();
+    mesh.forEachSplat((index, center) => {
+      all.expandByPoint(center);
+      if (index % step === 0) xyz.push(center.x, center.y, center.z);
+    });
     const central = centralBox(xyz, BOX_SHARE);
     box = central ? new THREE.Box3(new THREE.Vector3(...central.min), new THREE.Vector3(...central.max)) : null;
   });
@@ -43,7 +51,12 @@ export function createSplatBackground({ renderer, scene, bytes, fileName }: { re
       if (box) return box;
       try { return mesh.getBoundingBox(true); } catch { return null; }
     },
+    get shapes() { return collision.shapes; },
+    get surfaceAt() { return collision.surfaceAt; },
+    standAgain: () => collision.standAgain(),
+    useCollision: (bytes) => collision.use(bytes),
     dispose() {
+      collision.dispose();
       group.removeFromParent();
       scene.remove(spark);
       mesh.dispose?.();

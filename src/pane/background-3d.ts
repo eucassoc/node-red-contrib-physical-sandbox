@@ -18,7 +18,8 @@ export interface Background3D {
   /** The content's box in the file's own coordinates, or null when not known yet. */
   bounds(): any | null;
   /**
-   * The shapes a robot can hit (pscom/solids.js), a USD's meshes; none for a 3DGS (it has no faces).
+   * The shapes a robot can hit (pscom/solids.js), a USD's meshes; a 3DGS's only once its collision
+   * mesh is there (it has no faces of its own).
    * `tend` builds a few of them a frame.
    */
   readonly shapes?: { solidOf(size: unknown, pose: { at: any; forward: any }): string | null; tend(budgetMs?: number): void };
@@ -31,6 +32,11 @@ export interface Background3D {
    * Null when the ray meets nothing of it.
    */
   surfaceAt?(raycaster: any, radiusM: number | null): { point: { x: number; y: number; z: number }; level: boolean; fits: boolean; overlay: any | null } | null;
+  /**
+   * A 3DGS's collision mesh (splat-transform's .collision.glb, splat-collision.ts) taken: from then
+   * on it has `shapes` and `surfaceAt`. Rejects 'not-glb', or 'mismatch' for one made from another 3DGS.
+   */
+  useCollision?(bytes: Uint8Array): Promise<{ triangles: number }>;
   dispose(): void;
 }
 

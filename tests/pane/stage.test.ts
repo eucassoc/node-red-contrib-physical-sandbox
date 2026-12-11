@@ -811,24 +811,25 @@ test('a 3DGS is first seen from inside its box (a room is looked round from with
 // ---- collision with a USD background (2026-12-11) ----
 
 /** A 3D background whose shapes answer `hit()`, counting how often they are tended and stood again. */
-function shaped3D(hit: () => string | null) {
+function shaped3D(hit: () => string | null, has: () => boolean = () => true) {
   const counts = { tend: 0, standAgain: 0 };
   const make = () => {
     const group = new THREE.Group();
     return {
       group, ready: Promise.resolve(), pointAt: () => null, bounds: () => new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1)),
       dispose() { group.removeFromParent(); },
-      shapes: { solidOf: () => hit(), tend: () => { counts.tend += 1; } },
+      get shapes() { return has() ? { solidOf: () => hit(), tend: () => { counts.tend += 1; } } : undefined; },
       standAgain: () => { counts.standAgain += 1; },
     };
   };
   return { make, counts };
 }
 
-test('a USD background offers its meshes as shapes to hit, kind object; a 3DGS offers none', async () => {
+test('a USD background offers its meshes as shapes to hit, kind object; a 3DGS only once its collision mesh is there', async () => {
   let answer: string | null = null;
+  let meshThere = true;
   const told: any[] = [];
-  const three = shaped3D(() => answer);
+  const three = shaped3D(() => answer, () => meshThere);
   const { stage, renderer } = makeStage({ make3D: three.make, onSolid: (name: string, kind: string | null, at: number) => told.push([name, kind, at]) });
   await stage.setScene({ site: 'local', devices: [arm()], names: { left: 'arm-1' } });
   const move = (x: number, at: number) => stage.applyState({ topic: 'ps/local/left/state', payload: { at, position: [x, 0, 0], yaw: 0 } });
@@ -846,12 +847,16 @@ test('a USD background offers its meshes as shapes to hit, kind object; a 3DGS o
   stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]);
   assert.equal(three.counts.standAgain, 1);
 
-  // A 3DGS: no shapes, whatever it carries
+  // A 3DGS: no shapes until its collision mesh is there (splat-collision.ts), then the same
   told.length = 0;
+  meshThere = false;
   await stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
   answer = 'furniture';
   move(1, 3);
-  assert.deepEqual(told, [], 'a 3DGS is not asked (as with no background)');
+  assert.deepEqual(told, [], 'a 3DGS alone is not asked (as with no background)');
+  meshThere = true;
+  move(1, 4);
+  assert.deepEqual(told.at(-1), ['left', 'object', 4]);
 });
 
 test('the default maker (USD read when opened) hands on the USD\'s shapes and their new frame', async () => {

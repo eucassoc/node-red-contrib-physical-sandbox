@@ -120,6 +120,8 @@ export interface PaneStage {
    * it is shown, false when another background came meanwhile; rejects when the file cannot be read.
    */
   setBackground3D(kind: Background3DKind | null, bytes?: Uint8Array, fileName?: string): Promise<boolean>;
+  /** Give the 3DGS shown its collision mesh (.collision.glb); null when no 3DGS is shown. */
+  setBackgroundCollision(bytes: Uint8Array): Promise<{ triangles: number } | 'not-glb' | 'mismatch' | null>;
   /** Where the 3D background stands on the site: its .frame.json matrix (file → site, column-major), or none (as the file is). */
   setBackgroundFrame(matrix: number[] | null): void;
   /**
@@ -272,10 +274,14 @@ const lazy3D: MakeBackground3D = (kind, args) => {
     ready,
     pointAt: (raycaster) => inner?.pointAt(raycaster) ?? null,
     bounds: () => inner?.bounds() ?? null,
-    // What the made background offers, handed on (a USD's shapes to hit)
+    // What the made background offers, handed on (a USD's shapes to hit, a 3DGS's once its mesh is there)
     get shapes() { return inner?.shapes; },
-    surfaceAt: (raycaster, radiusM) => inner?.surfaceAt?.(raycaster, radiusM) ?? null,
+    get surfaceAt() {
+      const surfaceAt = inner?.surfaceAt;
+      return surfaceAt ? (raycaster: any, radiusM: number | null) => surfaceAt(raycaster, radiusM) : undefined;
+    },
     standAgain: () => inner?.standAgain?.(),
+    useCollision: (bytes) => (inner?.useCollision ? inner.useCollision(bytes) : Promise.reject(new Error('not-splat'))),
     dispose() { gone = true; inner?.dispose(); group.removeFromParent(); },
   };
 };
@@ -534,9 +540,9 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   let solidStops = new Set<string>();
   /** The shape each robot was last found in, by outside name (one that is in none is not in here). */
   const inSolid = new Map<string, string>();
-  /** A USD background's meshes as shapes (2026-12-11): told as `object`; a 3DGS has none. */
+  /** A USD background's meshes, or a 3DGS's collision mesh, as shapes (2026-12-11): told as `object`. */
   const usdShapes = () => {
-    const shapes = bg3d?.kind === 'usd' && bg3d.ready ? bg3d.made.shapes : undefined;
+    const shapes = bg3d?.ready ? bg3d.made.shapes : undefined;
     return shapes ? { solidOf: (size: unknown, pose: { at: any; forward: any }) => (shapes.solidOf(size, pose) ? 'object' : null) } : null;
   };
   const solidSource = opts.solidSource ?? (() => geo?.made ?? usdShapes());
@@ -968,6 +974,24 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     return true;
   }
 
+  /**
+   * Give the 3DGS shown its collision mesh (splat-transform's .collision.glb): what a robot hits in
+   * it and the surfaces it is put on. Null when no 3DGS is shown; 'not-glb' or 'mismatch' when the
+   * file is refused (the mesh taken before, if any, stays).
+   */
+  async function setBackgroundCollision(bytes: Uint8Array): Promise<{ triangles: number } | 'not-glb' | 'mismatch' | null> {
+    const mine = bg3d;
+    if (!mine || mine.kind !== 'splat' || !mine.ready || !mine.made.useCollision) return null;
+    try {
+      const got = await mine.made.useCollision(bytes);
+      clearSurface();
+      return bg3d === mine ? got : null;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : '';
+      return why === 'mismatch' ? 'mismatch' : 'not-glb';
+    }
+  }
+
   function setBackgroundFrame(matrix: number[] | null): void {
     if (!bg3d) return;
     bg3d.framed = Boolean(matrix && matrix.length === 16 && matrix.every(isNumber));
@@ -1007,7 +1031,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     shownSurface = null;
   }
   function surfaceAt(clientX: number, clientY: number, radiusM: number | null = null): { level: boolean; xyz?: [number, number, number]; fits?: boolean } | null {
-    const made = bg3d?.kind === 'usd' && bg3d.drawn ? bg3d.made : null;
+    const made = bg3d?.drawn ? bg3d.made : null;
     if (!made?.surfaceAt) { clearSurface(); return null; }
     const p = canvasPoint(clientX, clientY);
     if (p.x < 0 || p.y < 0 || p.x > rect.w || p.y > rect.h) { clearSurface(); return { level: false }; }
@@ -1243,6 +1267,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setBackground,
     setGeo,
     setBackground3D,
+    setBackgroundCollision,
     setBackgroundFrame,
     backgroundPointAt,
     backgroundEye,
