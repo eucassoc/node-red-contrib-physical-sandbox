@@ -92,6 +92,8 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/records/recent', 'flows.write'],
       ['GET', '/physical-sandbox/scene', 'flows.read'],
       ['GET', '/physical-sandbox/scene/background', 'flows.read'],
+      ['GET', '/physical-sandbox/scene/background-collision', 'flows.read'],
+      ['POST', '/physical-sandbox/scene/background-collision', 'flows.write'],
       ['GET', '/physical-sandbox/machines', 'flows.read'],
       ['GET', '/physical-sandbox/bundles/resolve', 'flows.read'],
       ['GET', '/physical-sandbox/bundles/local/0/x/bundle.json', 'flows.read'],
@@ -312,6 +314,68 @@ test('uploading another background keeps the frame files, and the same file open
     assert.equal(r.status, 200, r.text);
     assert.equal(s.hub.scene().floor, null);
     assert.equal((await s.call('GET', '/physical-sandbox/scene/background-frame')).status, 204);
+  } finally { await s.close(); }
+});
+
+/** A binary glTF (what splat-transform's --collision-mesh writes): its header and a JSON chunk. */
+function glb(json: object = { asset: { version: '2.0' } }): Buffer {
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const head = Buffer.alloc(20);
+  head.write('glTF', 0, 'latin1');
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(20 + text.length, 8);
+  head.writeUInt32LE(text.length, 12);
+  head.write('JSON', 16, 'latin1');
+  return Buffer.concat([head, text]);
+}
+
+test('a 3DGS takes its collision mesh, kept by the 3DGS file itself, and handed back when it is opened again', async () => {
+  const s = await setup();
+  try {
+    const dir = join(s.userDir, 'physical-sandbox', 'backgrounds');
+    const mesh = glb();
+    let r = await s.call('GET', '/physical-sandbox/scene/background-collision');
+    assert.equal(r.status, 204, 'no background: nothing');
+    // Not while the background is no 3DGS
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    r = await s.call('POST', '/physical-sandbox/scene/background-collision', undefined, { raw: mesh });
+    assert.deepEqual([r.status, r.json.error, r.json.reason], [409, WORDS.collisionNeedsSplat, 'not-splat']);
+    assert.equal(r.json.message.en, 'Open a 3DGS background first');
+
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-collision')).status, 204);
+    // What is not a binary glTF is refused, and nothing is kept
+    r = await s.call('POST', '/physical-sandbox/scene/background-collision', undefined, { raw: PNG });
+    assert.deepEqual([r.status, r.json.error, r.json.reason], [415, WORDS.notCollisionMesh, 'not-collision-mesh']);
+    assert.equal(r.json.message.en, 'Choose a .collision.glb (binary glTF)');
+    r = await s.call('POST', '/physical-sandbox/scene/background-collision', undefined, { raw: mesh });
+    assert.equal(r.status, 200, r.text);
+    const sha = createHash('sha256').update(SPZ).digest('hex');
+    assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.glb')), [`${sha}.collision.glb`]);
+    r = await s.call('GET', '/physical-sandbox/scene/background-collision');
+    assert.equal(r.status, 200);
+    assert.ok(r.text.startsWith('glTF'));
+    assert.equal(r.type, 'model/gltf-binary');
+
+    // Another background, then the same 3DGS again (under another name): its mesh is there still
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    assert.ok(existsSync(join(dir, `${sha}.collision.glb`)), 'kept as frames are');
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-collision')).status, 204);
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'same-room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-collision')).status, 200);
+    // Another 3DGS has none
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: Buffer.concat([SPZ, Buffer.from('x')]), headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    assert.equal((await s.call('GET', '/physical-sandbox/scene/background-collision')).status, 204);
+  } finally { await s.close(); }
+});
+
+test('a collision mesh past its limit is refused before it is read', async () => {
+  const s = await setup({ limits: { media: 1000, scene: 1000 } });
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: SPZ, headers: { 'X-PS-Name': 'room.spz', 'X-PS-Want': 'splat' } });
+    const r = await s.call('POST', '/physical-sandbox/scene/background-collision', undefined, { raw: glb({ asset: { version: '2.0' }, pad: 'x'.repeat(2000) }) });
+    assert.deepEqual([r.status, r.json.error], [413, WORDS.collisionTooLarge]);
   } finally { await s.close(); }
 });
 

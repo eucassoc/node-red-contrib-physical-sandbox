@@ -37,5 +37,8 @@
   "badPlayCommand": "操作は start・stop・toggle のどれかを指定してください",
   "noFlow": "そのフローのタブはありません",
   "noPlay": "その ps play ノードはありません。フローをデプロイしてください",
-  "badRecent": "記録は handle/name で指定してください"
+  "badRecent": "記録は handle/name で指定してください",
+  "collisionNeedsSplat": "先に 3DGS の背景を開いてください",
+  "notCollisionMesh": ".collision.glb（glTF のバイナリ）を選んでください",
+  "collisionTooLarge": "当たりの形のファイルは 200 MB までです"
 }

@@ -117,13 +117,28 @@ let uploads = 0;
 
 type Received = { ok: true; kind: BackgroundKind; tmp: string; bytes: number; sha256: string } | { ok: false; status: 413 | 415; kind: BackgroundKind | null };
 
+/** What an upload is by its first bytes, and how large it may be; null for what is not taken. */
+type Classify = (head: Buffer) => { kind: BackgroundKind; limit: number } | null;
+const classifyBackground = (limits: { media: number; scene: number }): Classify => (head) => {
+  const kind = backgroundKind(head);
+  return kind ? { kind, limit: kind.kind === 'still' || kind.kind === 'video' ? limits.media : limits.scene } : null;
+};
+
+/** A collision mesh (splat-transform's .collision.glb) may be this large. */
+export const COLLISION_FILE_LIMIT = 200 * 1024 * 1024;
+/** Whether the first bytes are a binary glTF 2 (its 12-byte header: "glTF", version 2). */
+const isGlb = (head: Buffer): boolean => head.length >= 12 && head.toString('latin1', 0, 4) === 'glTF' && head.readUInt32LE(4) === 2;
+/** A 3DGS's collision mesh is kept by the 3DGS file itself (its sha256), not its name, as a frame is. */
+const collisionFileName = (splatSha256: string): string => `${splatSha256}.collision.glb`;
+const isCollisionFile = (file: string): boolean => file.endsWith('.collision.glb');
+
 /**
  * A background file as it comes, written to a temporary file in `dir` (never held whole: a 3DGS
  * or a USD may be 1 GB). Its first bytes (KIND_HEAD_BYTES) say what it is (backgroundKind), and
  * that decides its limit: `media` for a picture or a video, `scene` for a 3DGS or a USD. Refused
  * (415 for what is none of them, 413 past the limit), reading stops and the temporary file goes.
  */
-function receiveBackground(req: any, dir: string, limits: { media: number; scene: number }): Promise<Received> {
+function receiveBackground(req: any, dir: string, classify: Classify): Promise<Received> {
   return new Promise((resolve, reject) => {
     const tmp = join(dir, `.${process.pid}-${++uploads}.upload`);
     let head: Buffer[] = [];
@@ -153,9 +168,10 @@ function receiveBackground(req: any, dir: string, limits: { media: number; scene
       reject(e);
     };
     const decide = (): boolean => {
-      kind = backgroundKind(Buffer.concat(head));
-      if (!kind) { fail(415); return false; }
-      limit = kind.kind === 'still' || kind.kind === 'video' ? limits.media : limits.scene;
+      const what = classify(Buffer.concat(head));
+      if (!what) { fail(415); return false; }
+      kind = what.kind;
+      limit = what.limit;
       if (size > limit) { fail(413); return false; }
       mkdirSync(dir, { recursive: true });
       out = createWriteStream(tmp);
@@ -326,7 +342,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
       refuseTooLarge(req, res, wantsScene ? WORDS.sceneFileTooLarge : WORDS.backgroundTooLarge);
       return;
     }
-    const got = await receiveBackground(req, hub.dirs.backgrounds, limits);
+    const got = await receiveBackground(req, hub.dirs.backgrounds, classifyBackground(limits));
     if (!got.ok) {
       const media = !got.kind || got.kind.kind === 'still' || got.kind.kind === 'video';
       const error = got.status === 415 ? notIt : media ? WORDS.backgroundTooLarge : WORDS.sceneFileTooLarge;
@@ -360,9 +376,41 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     // (an upload still coming in is a dot file, and is left to its own request; the frames stay)
     const used = new Set(hub.backgroundsInUse());
     for (const other of readdirSync(hub.dirs.backgrounds)) {
-      if (!used.has(other) && !other.endsWith('.upload') && !isFrameFile(other)) rmSync(join(hub.dirs.backgrounds, other), { force: true });
+      if (!used.has(other) && !other.endsWith('.upload') && !isFrameFile(other) && !isCollisionFile(other)) rmSync(join(hub.dirs.backgrounds, other), { force: true });
     }
     res.json({ background: scene.background });
+  }));
+
+  // A 3DGS's collision mesh (splat-transform --collision-mesh, 2026-12-11): what a robot hits in it
+  // and the surfaces it can be put on. Kept beside the backgrounds by the 3DGS's own sha256, kept
+  // when the background changes (as frames are), never in a record. The pane checks it matches first
+  const collisionLimit = opts.backgroundLimits ? Math.min(COLLISION_FILE_LIMIT, opts.backgroundLimits.scene) : COLLISION_FILE_LIMIT;
+  const splatShown = () => {
+    const bg = hub.scene().background;
+    return bg?.kind === 'splat' && typeof bg.sha256 === 'string' ? bg.sha256 : null;
+  };
+  app.post(`${P}/scene/background-collision`, write, handle(async (req, res) => {
+    const sha = splatShown();
+    if (!sha) throw new Answer(409, WORDS.collisionNeedsSplat, 'not-splat');
+    if (req._body) throw new Answer(415, WORDS.notCollisionMesh, 'not-collision-mesh');
+    if (Number(req.headers?.['content-length']) > collisionLimit) { refuseTooLarge(req, res, WORDS.collisionTooLarge); return; }
+    const got = await receiveBackground(req, hub.dirs.backgrounds, (head) => (isGlb(head) ? { kind: { kind: 'collision' } as any, limit: collisionLimit } : null));
+    if (!got.ok) {
+      const error = got.status === 415 ? WORDS.notCollisionMesh : WORDS.collisionTooLarge;
+      const body = { error, message: wordsFor(error), reason: got.status === 415 ? 'not-collision-mesh' : 'too-large' };
+      if (req.complete) res.status(got.status).json(body);
+      else refuseUnread(req, res, got.status, body);
+      return;
+    }
+    renameSync(got.tmp, join(hub.dirs.backgrounds, collisionFileName(sha)));
+    res.json({ bytes: got.bytes });
+  }));
+  app.get(`${P}/scene/background-collision`, read, handle((req, res) => {
+    const sha = splatShown();
+    const file = sha ? join(hub.dirs.backgrounds, collisionFileName(sha)) : null;
+    if (!file || !existsSync(file)) { res.status(204).end(); return; }
+    res.type('model/gltf-binary');
+    res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-store' } });
   }));
 
   app.get(`${P}/scene/background`, read, handle((req, res) => {
