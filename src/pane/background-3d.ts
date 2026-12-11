@@ -24,6 +24,13 @@ export interface Background3D {
   readonly shapes?: { solidOf(size: unknown, pose: { at: any; forward: any }): string | null; tend(budgetMs?: number): void };
   /** Its holder's matrix changed (a new frame): the shapes stand where it now stands, not built again. */
   standAgain?(): void;
+  /**
+   * The surface a robot could be put on where `raycaster` meets the content (a USD's; 2026-12-11):
+   * the point in the world at the surface's height, whether it is level (a table top, the floor),
+   * whether a footprint of `radiusM` fits on it, and what to draw over it (world coordinates).
+   * Null when the ray meets nothing of it.
+   */
+  surfaceAt?(raycaster: any, radiusM: number | null): { point: { x: number; y: number; z: number }; level: boolean; fits: boolean; overlay: any | null } | null;
   dispose(): void;
 }
 

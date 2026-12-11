@@ -118,3 +118,76 @@ def Xform "World"
   assert.equal(made.shapes!.solidOf(size, at(6.8)), 'furniture');
   made.dispose();
 });
+
+// ---- the surface under the pointer (2026-12-11) ----
+
+// A floor 10 m square and a table 2 m square, its top 0.74 m up (no legs: its sides down to the floor)
+const TABLE = `#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 3, 2, 1]
+        point3f[] points = [(-5, 0, -5), (5, 0, -5), (5, 0, 5), (-5, 0, 5)]
+    }
+    def Mesh "Table"
+    {
+        int[] faceVertexCounts = [4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
+        point3f[] points = [(-1, 0, 1), (1, 0, 1), (1, 0, -1), (-1, 0, -1), (-1, 0.74, 1), (1, 0.74, 1), (1, 0.74, -1), (-1, 0.74, -1)]
+    }
+}
+`;
+
+function tableStage() {
+  const renderer = fakeRenderer();
+  const stage = createPaneStage(fakeCanvas(), {
+    resolveBundle: async () => { throw new Error('no robots here'); },
+    robotBuild: robotBuild as any,
+    renderer: () => renderer,
+    now: () => 0,
+    make3D: (_kind, args) => createUsdBackground(args),
+  });
+  return { stage, renderer };
+}
+const highlight = (stage: any) => stage.scene.getObjectByName('surface-highlight');
+
+test('the surface under the pointer is drawn and its height given; a table top and the floor are told apart', async () => {
+  const { stage, renderer } = tableStage();
+  await stage.setBackground3D('usd', new TextEncoder().encode(TABLE), 'table.usda');
+  renderer.calls.loop.at(-1)();
+  // The view looks at the middle of the table from above
+  const top = stage.surfaceAt(320, 240, 0.3);
+  assert.ok(top && top.level, JSON.stringify(top));
+  assert.equal(Math.round(top!.xyz![2] * 1000) / 1000, 0.74, 'ROS z: the table top');
+  assert.equal(top!.fits, true);
+  assert.ok(highlight(stage)?.visible, 'drawn');
+  // Too big a robot for the table: still level, but it does not fit (drawn yellow)
+  assert.equal(stage.surfaceAt(320, 240, 1.5)!.fits, false);
+  // Somewhere the floor shows (near the bottom of the view)
+  let floor: any = null;
+  for (let y = 470; y > 240 && !floor; y -= 10) for (let x = 10; x < 640 && !floor; x += 30) { const s = stage.surfaceAt(x, y, 0.3); if (s?.level && Math.abs(s.xyz![2]) < 1e-3) floor = s; }
+  assert.ok(floor, 'the floor is a surface too, at 0');
+  stage.clearSurface();
+  assert.ok(!highlight(stage)?.visible, 'gone');
+  stage.dispose();
+});
+
+test('a side of the table is no surface: nothing drawn; a picture or a 3DGS has no surfaces (null: place on the floor)', async () => {
+  const { stage, renderer } = tableStage();
+  await stage.setBackground3D('usd', new TextEncoder().encode(TABLE), 'table.usda');
+  renderer.calls.loop.at(-1)();
+  let side: any = null;
+  for (let y = 250; y < 480 && !side; y += 5) { const s = stage.surfaceAt(320, y, 0.3); if (s && !s.level) side = s; }
+  assert.ok(side, 'a point on a side: not level');
+  assert.ok(!highlight(stage)?.visible);
+  await stage.setBackground3D(null);
+  assert.equal(stage.surfaceAt(320, 240, 0.3), null);
+  stage.dispose();
+});

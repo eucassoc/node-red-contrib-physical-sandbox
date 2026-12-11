@@ -130,6 +130,15 @@ export interface PaneStage {
   /** Where the eye is, in the 3D background file's own coordinates, or null with none. */
   backgroundEye(): { x: number; y: number; z: number } | null;
   /**
+   * The surface to put a robot on under a point of the page, on a USD background (2026-12-11):
+   * `level` with where (ROS [x, y, z], z its height) and whether a footprint of `radiusM` fits; it
+   * is drawn (orange, yellow when it does not fit). Not level (a wall, a side, nothing of it): drawn
+   * nothing. Null when the background has no surfaces (a picture, a 3DGS, a town): the floor then.
+   */
+  surfaceAt(clientX: number, clientY: number, radiusM?: number | null): { level: boolean; xyz?: [number, number, number]; fits?: boolean } | null;
+  /** Take the drawn surface away. */
+  clearSurface(): void;
+  /**
    * Settles when the public background shown now is drawn enough to stop saying it is loading
    * (PS.com geo-background.js `drawn`; 2026-12-08), at once when there is none.
    */
@@ -263,6 +272,7 @@ const lazy3D: MakeBackground3D = (kind, args) => {
     bounds: () => inner?.bounds() ?? null,
     // What the made background offers, handed on (a USD's shapes to hit)
     get shapes() { return inner?.shapes; },
+    surfaceAt: (raycaster, radiusM) => inner?.surfaceAt?.(raycaster, radiusM) ?? null,
     standAgain: () => inner?.standAgain?.(),
     dispose() { gone = true; inner?.dispose(); group.removeFromParent(); },
   };
@@ -913,6 +923,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   }
 
   function dropBackground3D(): void {
+    clearSurface();
     if (!bg3d) return;
     bg3d.made.dispose();
     bg3d.holder.removeFromParent();
@@ -975,6 +986,31 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     scene.updateMatrixWorld(true);
     const hit = bg3d.made.pointAt(caster);
     return hit ? toFile(new THREE.Vector3(hit.x, hit.y, hit.z)) : null;
+  }
+
+  /** The surface drawn now, if any (one of the background's overlays). */
+  let shownSurface: any = null;
+  const SURFACE_COLOURS = { fits: HAND_COLOUR, over: 0xffd400 };
+  function clearSurface(): void {
+    if (shownSurface) { shownSurface.visible = false; shownSurface.removeFromParent(); }
+    shownSurface = null;
+  }
+  function surfaceAt(clientX: number, clientY: number, radiusM: number | null = null): { level: boolean; xyz?: [number, number, number]; fits?: boolean } | null {
+    const made = bg3d?.kind === 'usd' && bg3d.drawn ? bg3d.made : null;
+    if (!made?.surfaceAt) { clearSurface(); return null; }
+    const p = canvasPoint(clientX, clientY);
+    if (p.x < 0 || p.y < 0 || p.x > rect.w || p.y > rect.h) { clearSurface(); return { level: false }; }
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2((p.x / rect.w) * 2 - 1, -(p.y / rect.h) * 2 + 1), camera);
+    scene.updateMatrixWorld(true);
+    const found = made.surfaceAt(caster, radiusM);
+    if (!found || !found.level || !found.overlay) { clearSurface(); return { level: false }; }
+    if (shownSurface !== found.overlay) { clearSurface(); shownSurface = found.overlay; scene.add(shownSurface); }
+    shownSurface.visible = true;
+    const colour = found.fits || !radiusM ? SURFACE_COLOURS.fits : SURFACE_COLOURS.over;
+    shownSurface.traverse((o: any) => { if (o.material) o.material.color?.setHex(colour); });
+    const ros = site.worldToLocal(new THREE.Vector3(found.point.x, found.point.y, found.point.z));
+    return { level: true, xyz: [ros.x, ros.y, ros.z], fits: found.fits || !radiusM };
   }
 
   function backgroundEye(): { x: number; y: number; z: number } | null {
@@ -1199,6 +1235,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setBackgroundFrame,
     backgroundPointAt,
     backgroundEye,
+    surfaceAt,
+    clearSurface,
     whenGeoDrawn: () => (geo?.made as { drawn?: Promise<void> } | undefined)?.drawn ?? Promise.resolve(),
     fit,
     layout,
