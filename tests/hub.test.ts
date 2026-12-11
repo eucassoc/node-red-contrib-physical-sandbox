@@ -1371,3 +1371,17 @@ test('a new scene (another record opened) clears the building hits there were', 
   assert.equal(events.at(-1).payload.event, 'clear');
   assert.deepEqual(hub.status().collision.solid, []);
 });
+
+test('object (a thing of a USD background) is a solid kind: told with kind object, and stopRobot holds the robot', async () => {
+  const { red, hub, clock, events } = await threeRobots([-3, 0, 0], [0, 50, 0]);
+  hub.play(crossingRecord(hub.scene()));
+  clock.advance(1000);
+  const at = lastX(red.published, 'a');
+  assert.deepEqual(hub.solidHit({ name: 'a', kind: 'object', at: clock.now() }), { accepted: true, held: true });
+  assert.deepEqual(events.at(-1), { topic: 'ps/local/a/event', payload: { at: clock.now(), event: 'hit', with: 'object', kind: 'object', stopped: true } });
+  assert.deepEqual(hub.status().collision.stopped, [{ name: 'a', with: 'object', kind: 'object' }]);
+  clock.advance(2000);
+  assert.equal(lastX(red.published, 'a'), at, 'a stays where it hit');
+  // Anything else is still refused
+  assert.deepEqual(hub.solidHit({ name: 'b', kind: 'shelf' as any, at: clock.now() }), { accepted: false, held: false });
+});

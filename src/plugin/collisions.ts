@@ -17,9 +17,10 @@ import { boxesOverlap, boxOf, createPairTracker, createStopGate, MODES, overlapp
 
 export type CollisionMode = 'off' | 'notify' | 'stopRobot' | 'stopAll';
 /** What a robot hit: another robot, or a shape a pane found (a building, street furniture). */
-export type HitKind = 'robot' | 'building' | 'furniture';
+export type HitKind = 'robot' | 'building' | 'furniture' | 'object';
 /** The shapes a pane can tell of (solids.js of PS.com; 'real', AR's room, is never in a pane). */
-export const SOLID_KINDS = ['building', 'furniture'] as const;
+// object: a thing of a USD background (2026-12-11)
+export const SOLID_KINDS = ['building', 'furniture', 'object'] as const;
 export type SolidKind = typeof SOLID_KINDS[number];
 export const isSolidKind = (value: unknown): value is SolidKind => (SOLID_KINDS as readonly unknown[]).includes(value);
 export interface CollisionEvent { topic: string; payload: { at: number; event: 'hit' | 'clear'; with: string; kind: HitKind; stopped?: true } }

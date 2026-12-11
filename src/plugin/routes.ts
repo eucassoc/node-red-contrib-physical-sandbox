@@ -471,7 +471,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.post(`${P}/scene/place`, write, jsonBody, handle(async (req, res) => { res.json(await actions.place(req.body)); }));
   app.post(`${P}/scene/remove`, write, jsonBody, handle((req, res) => { res.json(actions.remove(req.body)); }));
   // A pane found a robot in a building or street furniture of the background (it has the shapes;
-  // the hub has none): `{name, kind: 'building' | 'furniture' | null, at}`. Only these three facts
+  // the hub has none): `{name, kind: 'building' | 'furniture' | 'object' | null, at}` (object: a thing of a USD background). Only these three facts
   // come: nothing of the map or the picture
   app.post(`${P}/scene/solid-hit`, write, jsonBody, handle((req, res) => {
     const { name, kind, at } = req.body ?? {};

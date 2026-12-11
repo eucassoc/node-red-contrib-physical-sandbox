@@ -21,7 +21,7 @@
         <dt>topic <span class="property-type">string</span></dt>
         <dd><code>ps/&lt;site&gt;/&lt;id&gt;/event</code>（当たった、または離れたロボット）</dd>
         <dt>payload <span class="property-type">object</span></dt>
-        <dd><code>{ at, event: "hit" | "clear", with, kind, stopped? }</code>。<code>with</code> は相手のロボットの id、建物なら <code>"building"</code>、街の設置物なら <code>"furniture"</code>（建物と街の設置物は、ペインが背景を出しているときだけ調べます）。<code>kind</code> は <code>"robot"</code>・<code>"building"</code>・<code>"furniture"</code> のどれかです。<code>at</code> はきっかけになった state の <code>at</code> です（止まったロボットが動けるようになったときの <code>clear</code> は、その時刻）。止まったロボットへの知らせには <code>stopped: true</code> が入ります。</dd>
+        <dd><code>{ at, event: "hit" | "clear", with, kind, stopped? }</code>。<code>with</code> は相手のロボットの id、建物なら <code>"building"</code>、街の設置物なら <code>"furniture"</code>、USD の背景の物なら <code>"object"</code>（どれも、ペインが背景を出しているときだけ調べます。3DGS は調べません）。<code>kind</code> は <code>"robot"</code>・<code>"building"</code>・<code>"furniture"</code>・<code>"object"</code> のどれかです。<code>at</code> はきっかけになった state の <code>at</code> です（止まったロボットが動けるようになったときの <code>clear</code> は、その時刻）。止まったロボットへの知らせには <code>stopped: true</code> が入ります。</dd>
       </dl>
     </li>
   </ol>

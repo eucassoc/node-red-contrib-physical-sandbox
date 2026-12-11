@@ -1577,6 +1577,8 @@ test('POST scene/solid-hit: a pane tells the hub a robot is in a building, or in
     assert.deepEqual(events, [{ topic: 'ps/local/a/event', payload: { at: 5, event: 'hit', with: 'building', kind: 'building' } }]);
     r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: null, at: 6 });
     assert.equal(events.at(-1)?.payload.event, 'clear');
+    r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: 'object', at: 6.5 });
+    assert.deepEqual([r.json, events.at(-1)?.payload], [{ accepted: true, held: false }, { at: 6.5, event: 'hit', with: 'object', kind: 'object' }]);
     r = await s.call('POST', '/physical-sandbox/scene/solid-hit', { name: 'a', kind: 'robot', at: 7 });
     assert.equal(r.status, 200);
     assert.deepEqual(r.json, { accepted: false, held: false });
