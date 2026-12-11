@@ -22,6 +22,9 @@ const files = {
   'drive-defaults.js': 'drive-defaults.js', 'drive-geometry.js': 'drive-geometry.js', 'drive-speed.js': 'drive-speed.js',
   'drive-poses.js': 'drive-poses.js', 'drive-path.js': 'drive-path.js', 'mover-drive.js': 'devices/mover-drive.js',
   'gait.js': 'gait.js', 'drive.js': 'drive.js', 'path-band.js': 'path-band.js',
+  // A 3DGS or a USD as the background (2026-12-11): tried in the pane first, then made PS.com's own
+  ...Object.fromEntries(['floor-points', 'central-box', 'surfaces', 'splat-heights', 'usd-mend', 'mesh-shapes',
+    'splat-collision', 'usd-background', 'splat-background'].map((n) => [`bg3d/${n}.js`, `bg3d/${n}.js`])),
 };
 
 /** The copy as the source would have been: header off, seam blocks off, seam edits undone. */

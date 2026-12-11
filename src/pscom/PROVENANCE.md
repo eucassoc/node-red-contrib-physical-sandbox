@@ -13,6 +13,15 @@ the same text as its source. Four exceptions, all marked:
 - `state.js` is `app/src/devices/state.js`.
 - `mover-drive.js` is `app/src/devices/mover-drive.js`; its imports of `../drive-path.js` and `../record-upgrade.js` are seams to `./`.
 
+- `bg3d/` (2026-12-11, from commit `533b010`): a 3DGS or a USD as the background. These were
+  written in this package first (TypeScript, 2026-12-10 and 11), then made PS.com's own as
+  JavaScript, and copied back here: `floor-points.js`, `central-box.js`, `surfaces.js`,
+  `splat-heights.js`, `usd-mend.js`, `mesh-shapes.js`, `splat-collision.js`, `usd-background.js`,
+  `splat-background.js`, the same names in `app/src/bg3d/`. `floor-points.d.ts` is not a copy: the
+  types the hub's TypeScript reads it by. They import `../../vendor/usd.js` and `../../vendor/spark.js`
+  (`src/vendor/`, PS.com's `app/vendor/`). Not copied: the hub's own `core/background-kind.ts` and
+  `core/usd-refs.ts` (Node; PS.com's are written for the browser).
+
 | Here | PS.com (app/src/) |
 | --- | --- |
 | camera-model.js, pose-solve.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |

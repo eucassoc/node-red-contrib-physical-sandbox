@@ -1,12 +1,12 @@
-// three r187's USDCParser and the inlined double vectors of a .usdc (src/pane/usd-mend.ts).
+// three r187's USDCParser and the inlined double vectors of a .usdc (src/pscom/bg3d/usd-mend.js, from PS.com).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { USDLoader } from 'three/examples/jsm/loaders/USDLoader.js';
-import { USDCParser } from 'three/examples/jsm/loaders/usd/USDCParser.js';
-import { mendUsd } from '../../src/pane/usd-mend.js';
+// The loader the pane uses (src/vendor/usd.js, PS.com's): the mend is made to its own classes
+import { USDLoader, USDCParser } from '../../src/vendor/usd.js';
+import { mendUsd } from '../../src/pscom/bg3d/usd-mend.js';
 
 const fixture = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'usdc-inlined-double3.usdc'));
 const parse = (bytes: Buffer) => new USDLoader().parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));

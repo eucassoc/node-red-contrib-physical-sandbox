@@ -10,5 +10,9 @@ rest of the pane; `three` inside them resolves to this package's own three.js.
 - `bvh.js`: three-mesh-bvh 0.10.0 (MIT, Garrett Johnson), the same file as PS.com's `app/vendor/bvh.js`
   (commit c05567c): a robot's box against the buildings and street furniture of a public background.
 
+- `usd.js` and `spark.js` (2026-12-11, commit 533b010, built there by `tools/vendor-3d.mjs`): three.js r187's
+  USDLoader, USDCParser, USDComposer and GLTFLoader with fflate's inflateSync (MIT); Spark 2.4.0 (MIT, World
+  Labs Technologies). A 3D background (`src/pscom/bg3d/`); loaded with it, only when one is opened.
+
 The Draco decoder (Apache-2.0, Google) is copied by `tools/build.mjs` from three's
 `examples/jsm/libs/draco/gltf` into `dist/pane/draco/`.

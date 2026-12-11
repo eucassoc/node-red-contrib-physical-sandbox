@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findSurfaces } from '../../src/pane/surfaces.js';
+import { findSurfaces } from '../../src/pscom/bg3d/surfaces.js';
 
 type V = [number, number, number];
 /** Two triangles (not indexed, as three's USD loader gives them) making the quad a b c d, counter-clockwise seen from where its normal points. */

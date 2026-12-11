@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorFromPoints, OFF_PLANE_RATIO, type Point3 } from '../src/core/floor-points.js';
+import { floorFromPoints, OFF_PLANE_RATIO, type Point3 } from '../src/pscom/bg3d/floor-points.js';
 
 /** A column-major 4×4 (three.js Matrix4.elements) applied to a point. */
 const apply = (m: number[], p: Point3): Point3 => ({

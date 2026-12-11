@@ -25,7 +25,7 @@ import {
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
-import { floorFromPoints, type Point3 } from '../core/floor-points.js';
+import { floorFromPoints, type Point3 } from '../pscom/bg3d/floor-points.js';
 import { usdOutsideRefsOfFile } from '../core/usd-refs.js';
 import { floorOfFrame, isFrameFile, readFrame, writeFrame } from './background-frame.js';
 import { createHash } from 'node:crypto';

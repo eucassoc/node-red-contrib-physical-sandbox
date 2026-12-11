@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { centralBox } from '../../src/pane/central-box.js';
+import { centralBox } from '../../src/pscom/bg3d/central-box.js';
 
 test('the box of the central points leaves the floaters out', () => {
   // A room 4 × 3 × 2.5 m of 1000 points, and 20 floaters far off

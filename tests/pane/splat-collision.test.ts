@@ -1,11 +1,11 @@
-// A 3DGS's collision mesh (src/pane/splat-collision.ts): splat-transform's .collision.glb, read back
+// A 3DGS's collision mesh (src/pscom/bg3d/splat-collision.js, from PS.com): splat-transform's .collision.glb, read back
 // into the 3DGS file's own coordinates, checked against its splats, and used as a USD's meshes are.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { createSplatCollision } from '../../src/pane/splat-collision.js';
+import { createSplatCollision } from '../../src/pscom/bg3d/splat-collision.js';
 import * as robotBuild from '../../src/pscom/robot-build.js';
 import { createPaneStage } from '../../src/pane/stage.js';
 import { tableCollisionGlb } from '../helpers/glb.js';
@@ -130,7 +130,7 @@ test('given its splats, a 3DGS\'s table top is put at the splats\' height, not t
   const outer = new THREE.Group();
   const group = new THREE.Group();
   outer.add(group);
-  const collision = createSplatCollision(group, () => new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 1, 5)), () => new Float32Array(centres));
+  const collision = createSplatCollision(group, () => new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 1, 5)), (() => new Float32Array(centres)) as any);
   await collision.use(fat);
   outer.updateWorldMatrix(true, true);
   const down = (x: number, z: number) => new THREE.Raycaster(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0));

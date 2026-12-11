@@ -1,10 +1,10 @@
-// A USD background (src/pane/usd-background.ts) read by three r187's USDLoader, in Node.
+// A USD background (src/pscom/bg3d/usd-background.js, from PS.com) read by three r187's USDLoader, in Node.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as robotBuild from '../../src/pscom/robot-build.js';
 import { createPaneStage } from '../../src/pane/stage.js';
-import { createUsdBackground } from '../../src/pane/usd-background.js';
+import { createUsdBackground } from '../../src/pscom/bg3d/usd-background.js';
 
 // A box 100 × 100 × 200 units (centimetres: metersPerUnit 0.01), standing on z = 0 with Z up
 const BOX = `#usda 1.0
@@ -27,7 +27,7 @@ const bytes = new TextEncoder().encode(BOX);
 const round = (v: any) => v.toArray().map((n: number) => Math.round(n * 1e6) / 1e6 + 0);
 
 test('metersPerUnit 0.01 and upAxis Z give a box of the right size standing on +Y', async () => {
-  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes, fileName: 'box.usda' });
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes, fileName: 'box.usda' } as any);
   await made.ready;
   const box = made.bounds();
   assert.deepEqual(round(box.getSize(new THREE.Vector3())), [1, 2, 1]);
@@ -40,7 +40,7 @@ test('a .usdc with an inlined double3 scale is read mended', async () => {
   const { readFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const usdc = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'usdc-inlined-double3.usdc'));
-  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new Uint8Array(usdc), fileName: 'tri.usdc' });
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new Uint8Array(usdc), fileName: 'tri.usdc' } as any);
   await made.ready;
   assert.ok(made.bounds().getSize(new THREE.Vector3()).length() < 10, 'not 65793 times too large');
 });
@@ -100,7 +100,7 @@ def Xform "World"
     }
 }
 `;
-  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new TextEncoder().encode(layer), fileName: 'aisle.usda' });
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new TextEncoder().encode(layer), fileName: 'aisle.usda' } as any);
   const holder = new THREE.Group();
   holder.add(made.group);
   await made.ready;

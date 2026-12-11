@@ -8,7 +8,7 @@
  */
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Point3 } from '../core/floor-points.js';
+import type { Point3 } from '../pscom/bg3d/floor-points.js';
 
 export type BackgroundFrame = {
   v: 1;

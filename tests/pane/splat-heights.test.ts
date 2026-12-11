@@ -1,8 +1,8 @@
-// The height a robot is put at on a 3DGS (src/pane/splat-heights.ts): the surface is chosen by the
+// The height a robot is put at on a 3DGS (src/pscom/bg3d/splat-heights.js, from PS.com): the surface is chosen by the
 // collision mesh, which is fatter than what is seen, and the height is taken from the splats there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSplatHeights } from '../../src/pane/splat-heights.js';
+import { createSplatHeights } from '../../src/pscom/bg3d/splat-heights.js';
 
 /** World points (x, y up, z): a table top at 0.70 (spread ±1 cm) over x, z in -0.5..0.5, and its underside at 0.67. */
 function tableTop(): number[] {

@@ -261,8 +261,8 @@ const lazy3D: MakeBackground3D = (kind, args) => {
   let inner: Background3D | null = null;
   let gone = false;
   const ready = (kind === 'splat'
-    ? import('./splat-background.js').then((m) => m.createSplatBackground(args))
-    : import('./usd-background.js').then((m) => m.createUsdBackground(args))
+    ? import('../pscom/bg3d/splat-background.js').then((m) => m.createSplatBackground(args))
+    : import('../pscom/bg3d/usd-background.js').then((m) => m.createUsdBackground(args))
   ).then(async (made: Background3D) => {
     if (gone) { made.dispose(); return; }
     inner = made;
