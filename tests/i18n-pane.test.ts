@@ -272,6 +272,26 @@ test('the floor prompt and its note follow a language change; the page language 
   }
 });
 
+test('a 3DGS\'s collision mesh: its item, its hint and what is said of each answer, in both languages', async () => {
+  const { OPEN_COLLISION, collisionWord } = await import('../src/pane/background-menu.js');
+  const { WORDS: PANE } = await import('../src/pane/words.js');
+  assert.deepEqual(OPEN_COLLISION, { word: 'openSplatCollision', accept: '.glb', hint: 'collisionHint' });
+  assert.deepEqual(PANE.openSplatCollision, { ja: '3DGS の当たりの形（.collision.glb）を開く', en: 'Open a 3DGS collision mesh (.collision.glb)' });
+  assert.match(PANE.collisionHint.ja, /splat-transform/);
+  assert.match(PANE.collisionHint.en, /--collision-mesh/);
+  assert.deepEqual(collisionWord(null), { key: 'collisionNeedsSplat' });
+  assert.deepEqual(collisionWord('not-glb'), { key: 'notCollisionMesh' });
+  assert.deepEqual(collisionWord('mismatch'), { key: 'collisionMismatch' });
+  assert.deepEqual(collisionWord({ triangles: 1212 }), { key: 'collisionOpened', vars: { n: '1212' } });
+  assert.deepEqual(PANE.collisionMismatch, {
+    ja: 'この当たりの形は、開いている 3DGS と合いません。splat-transform でこの 3DGS から作った物を選んでください',
+    en: 'This collision mesh does not match the 3DGS that is open. Choose one splat-transform made from this 3DGS',
+  });
+  assert.deepEqual(PANE.collisionOpened, { ja: '当たりの形を開きました（三角形 {n} 個）', en: 'Collision mesh opened ({n} triangles)' });
+  assert.deepEqual(PANE.collisionNeedsSplat, { ja: '先に 3DGS の背景を開いてください', en: 'Open a 3DGS background first' });
+  assert.deepEqual(PANE.notCollisionMesh, { ja: '.collision.glb（glTF のバイナリ）を選んでください', en: 'Choose a .collision.glb (binary glTF)' });
+});
+
 test('the background menu has the two new items, in both languages, after the old ones', async () => {
   const { OPEN_3D } = await import('../src/pane/background-menu.js');
   const { WORDS: PANE } = await import('../src/pane/words.js');

@@ -13,7 +13,7 @@ import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from '.
 import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
 import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
 import { parseLatLon } from '../pscom/geo-frame.js';
-import { OPEN_3D } from './background-menu.js';
+import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
 
 type Json = Record<string, any>;
 
@@ -140,7 +140,15 @@ function show3DLoading(key: string | null): void {
   byId<HTMLSpanElement>('ps-geo-loading-text').textContent = word('geoLoading');
   geoLoading.hidden = !key && !geoLoadingFor;
 }
+/** 背景 ▾'s item for a 3DGS's collision mesh (made with the menu, below): shown only while a 3DGS is. */
+let collisionItems: HTMLElement[] = [];
+let collisionShown = false;
+function showCollisionItem(shown: boolean): void {
+  collisionShown = shown;
+  for (const item of collisionItems) item.hidden = !shown;
+}
 function drop3D(): void {
+  showCollisionItem(false);
   if (!shown3D && !loading3D) return;
   shown3D = null;
   frameFloor = null;
@@ -160,13 +168,23 @@ async function show3D(bg: { kind: 'splat' | 'usd'; name: string }, key: string):
     if (backgroundKey !== key) return; // another came meanwhile
     if (!(await stage.setBackground3D(bg.kind, bytes, bg.name)) || backgroundKey !== key) return;
     shown3D = key;
+    showCollisionItem(bg.kind === 'splat');
     await showFrame();
+    if (bg.kind === 'splat') await loadCollision(key);
   } catch {
     say(word('backgroundLost'));
     if (backgroundKey === key) { backgroundKey = null; void stage.setBackground3D(null); } // the next scene tries again
   } finally {
     if (loading3D === key) show3DLoading(null);
   }
+}
+
+/** A 3DGS's collision mesh kept by the hub (this very 3DGS's), taken quietly when there is one. */
+async function loadCollision(key: string): Promise<void> {
+  const res = await fetchWithAuth(api.url('scene/background-collision'), { cache: 'no-store' }).catch(() => null);
+  if (!res || res.status !== 200 || shown3D !== key) return;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (shown3D === key) await stage.setBackgroundCollision(bytes);
 }
 
 /** The 3D background's frame (where it stands on the site), fetched again when the floor changed. */
@@ -302,6 +320,38 @@ const open3D = OPEN_3D.flatMap((item) => {
   return [label, hint];
 });
 backgroundMenu.items.append(chooseLabel, backgroundHint, geoOpenButton, geoOffButton, ...open3D);
+// A 3DGS's collision mesh (2026-12-11): only while a 3DGS is the background
+const collisionLabel = labelOf(OPEN_COLLISION.word, 'label');
+collisionLabel.className = 'ps-button ps-file ps-menu-item';
+const collisionInput = document.createElement('input');
+collisionInput.type = 'file';
+collisionInput.name = 'collision';
+collisionInput.accept = OPEN_COLLISION.accept;
+collisionLabel.append(collisionInput);
+const collisionHint = labelOf(OPEN_COLLISION.hint, 'p');
+collisionHint.className = 'ps-hint';
+backgroundMenu.items.append(collisionLabel, collisionHint);
+collisionItems = [collisionLabel, collisionHint];
+showCollisionItem(collisionShown);
+collisionInput.addEventListener('change', () => {
+  const file = collisionInput.files?.[0];
+  collisionInput.value = '';
+  void sendCollision(file);
+});
+
+/** A collision mesh chosen: read and checked against the 3DGS here first, then kept by the hub. */
+async function sendCollision(file: File | undefined): Promise<void> {
+  closeMenus();
+  if (!file) return;
+  try {
+    const answer = await stage.setBackgroundCollision(new Uint8Array(await file.arrayBuffer()));
+    if (typeof answer === 'object' && answer) await api.upload('scene/background-collision', file, file.name);
+    const said = collisionWord(answer);
+    say(word(said.key, said.vars));
+  } catch (e) {
+    say(e instanceof PaneError ? e.message : word('failed'));
+  }
+}
 
 // The address, asked for over the picture (PS.com #video-geo)
 const geoDialog = byId<HTMLDialogElement>('ps-geo-dialog');

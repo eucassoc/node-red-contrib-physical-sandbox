@@ -77,8 +77,17 @@ was put on).
   are refused. Edge 2→3 is measured from the corners (the length typed is not used). Where it stands is kept beside
   the file as `<name>.frame.json` (the points clicked, the matrix, the file's sha256 and size): the same file opened
   again stands where it stood, another file of the same name does not. A record saved on it carries neither the file
-  nor its name (its floor, as always). A 3DGS is not checked for hits (a USD is: see "Things of a USD background"),
-  and there is no AR in the pane.
+  nor its name (its floor, as always). A 3DGS alone is not checked for hits (a USD is: see "Things of a USD
+  background"; a 3DGS with its collision mesh is, below), and there is no AR in the pane.
+- **A 3DGS's collision mesh.** A 3DGS has no faces of its own. Make a collision mesh of it with PlayCanvas
+  [splat-transform](https://github.com/playcanvas/splat-transform) (MIT; it needs a GPU):
+  `npx @playcanvas/splat-transform room.spz --collision-mesh room.voxel.json` writes `room.collision.glb`
+  beside it. With the 3DGS as the background, open it by "Open a 3DGS collision mesh (.collision.glb)" in
+  "Background ▾": robots are then checked for hits in it (as "Things of a USD background") and can be put on its
+  table tops (as on a USD's). It is not drawn. It is checked against the splats first (one made from another
+  3DGS is refused), then kept by this computer's Node-RED by the 3DGS file itself (its sha256), so the same 3DGS
+  opened again has it. Its surfaces stand where its voxels end, which can be a few centimetres above what is seen
+  (seen at 12–15 cm on a synthetic room; a real capture not yet measured).
 - **Placing on a table top of a USD.** On a USD background, a robot chosen in "Place" or carried (a drag, or
   "Move") is put on the level surface under the pointer, which is shown lit: the floor, a table top, a shelf board
   (faces that tilt 10° or less, joined where they meet within 2 cm). It is lit yellow when a robot being carried
