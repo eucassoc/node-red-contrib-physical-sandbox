@@ -519,7 +519,12 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   let solidStops = new Set<string>();
   /** The shape each robot was last found in, by outside name (one that is in none is not in here). */
   const inSolid = new Map<string, string>();
-  const solidSource = opts.solidSource ?? (() => geo?.made ?? null);
+  /** A USD background's meshes as shapes (2026-12-11): told as `object`; a 3DGS has none. */
+  const usdShapes = () => {
+    const shapes = bg3d?.kind === 'usd' && bg3d.ready ? bg3d.made.shapes : undefined;
+    return shapes ? { solidOf: (size: unknown, pose: { at: any; forward: any }) => (shapes.solidOf(size, pose) ? 'object' : null) } : null;
+  };
+  const solidSource = opts.solidSource ?? (() => geo?.made ?? usdShapes());
   const solidPoint = new THREE.Vector3();
   const toWorld = ([x, y, z]: number[]) => site.localToWorld(solidPoint.set(x, y, z)).clone();
 
@@ -948,6 +953,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (bg3d.framed) orbit = { ...orbit, elevation: orbit.elevation < defaultOrbit().elevation ? defaultOrbit().elevation : Math.min(ELEVATION_LIMITS.max, orbit.elevation) };
     bg3d.holder.matrixWorldNeedsUpdate = true;
     bg3d.holder.updateWorldMatrix(true, true);
+    bg3d.made.standAgain?.();
   }
 
   /** World → the 3D background file's own coordinates. */
@@ -1171,6 +1177,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   setBackground(null, null);
   renderer.setAnimationLoop((): void => {
     geo?.made.update();
+    if (bg3d?.ready) bg3d.made.shapes?.tend();
     const tS = now() / 1000;
     for (const h of held.values()) if (h.robot && h.legs) h.legs.frame(h.robot, tS, store.get(h.device.id)?.joints);
     renderer.render(scene, camera);

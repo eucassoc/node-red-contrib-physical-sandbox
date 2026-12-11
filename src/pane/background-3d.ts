@@ -17,6 +17,13 @@ export interface Background3D {
   pointAt(raycaster: any): { x: number; y: number; z: number } | null;
   /** The content's box in the file's own coordinates, or null when not known yet. */
   bounds(): any | null;
+  /**
+   * The shapes a robot can hit (pscom/solids.js), a USD's meshes; none for a 3DGS (it has no faces).
+   * `tend` builds a few of them a frame.
+   */
+  readonly shapes?: { solidOf(size: unknown, pose: { at: any; forward: any }): string | null; tend(budgetMs?: number): void };
+  /** Its holder's matrix changed (a new frame): the shapes stand where it now stands, not built again. */
+  standAgain?(): void;
   dispose(): void;
 }
 

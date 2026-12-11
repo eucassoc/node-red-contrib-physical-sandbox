@@ -803,3 +803,49 @@ test('a 3DGS is first seen from inside its box (a room is looked round from with
   await stage.setBackground3D('usd', new Uint8Array([1]), 'room.usdz');
   assert.ok(!inside(stage.camera.position), `outside: ${stage.camera.position.toArray()}`);
 });
+
+// ---- collision with a USD background (2026-12-11) ----
+
+/** A 3D background whose shapes answer `hit()`, counting how often they are tended and stood again. */
+function shaped3D(hit: () => string | null) {
+  const counts = { tend: 0, standAgain: 0 };
+  const make = () => {
+    const group = new THREE.Group();
+    return {
+      group, ready: Promise.resolve(), pointAt: () => null, bounds: () => new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1)),
+      dispose() { group.removeFromParent(); },
+      shapes: { solidOf: () => hit(), tend: () => { counts.tend += 1; } },
+      standAgain: () => { counts.standAgain += 1; },
+    };
+  };
+  return { make, counts };
+}
+
+test('a USD background offers its meshes as shapes to hit, kind object; a 3DGS offers none', async () => {
+  let answer: string | null = null;
+  const told: any[] = [];
+  const three = shaped3D(() => answer);
+  const { stage, renderer } = makeStage({ make3D: three.make, onSolid: (name: string, kind: string | null, at: number) => told.push([name, kind, at]) });
+  await stage.setScene({ site: 'local', devices: [arm()], names: { left: 'arm-1' } });
+  const move = (x: number, at: number) => stage.applyState({ topic: 'ps/local/left/state', payload: { at, position: [x, 0, 0], yaw: 0 } });
+
+  await stage.setBackground3D('usd', new Uint8Array([1]), 'aisle.usdz');
+  answer = 'furniture'; // what solids.js answers for a USD's mesh, inside
+  move(1, 1);
+  assert.deepEqual(told, [['left', 'object', 1]], 'told to the hub as an object');
+  answer = null;
+  move(0, 2);
+  assert.deepEqual(told.at(-1), ['left', null, 2]);
+  // Tended a little every frame, and stood again with its frame (not built again)
+  renderer.calls.loop.at(-1)();
+  assert.ok(three.counts.tend >= 1);
+  stage.setBackgroundFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]);
+  assert.equal(three.counts.standAgain, 1);
+
+  // A 3DGS: no shapes, whatever it carries
+  told.length = 0;
+  await stage.setBackground3D('splat', new Uint8Array([1]), 'room.spz');
+  answer = 'furniture';
+  move(1, 3);
+  assert.deepEqual(told, [], 'a 3DGS is not asked (as with no background)');
+});

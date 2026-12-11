@@ -76,3 +76,45 @@ test('a frame moves it onto the site, and a point on the box is read in the file
   assert.ok(p!.x >= -0.5 - 1e-6 && p!.x <= 0.5 + 1e-6 && p!.y >= -1e-6 && p!.y <= 2 + 1e-6, `in the file's coordinates: ${JSON.stringify(p)}`);
   stage.dispose();
 });
+
+test('a robot\'s box going into a thing of the USD is a hit; standing on its floor is not', async () => {
+  const layer = `#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 3, 2, 1]
+        point3f[] points = [(-10, 0, -10), (10, 0, -10), (10, 0, 10), (-10, 0, 10)]
+    }
+    def Mesh "Shelf"
+    {
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 0, 4, 5, 1, 2, 3, 7, 6, 0, 2, 6, 4, 1, 5, 7, 3]
+        point3f[] points = [(2, 0, -1), (3, 0, -1), (2, 2, -1), (3, 2, -1), (2, 0, 1), (3, 0, 1), (2, 2, 1), (3, 2, 1)]
+    }
+}
+`;
+  const made = createUsdBackground({ renderer: {}, scene: new THREE.Scene(), bytes: new TextEncoder().encode(layer), fileName: 'aisle.usda' });
+  const holder = new THREE.Group();
+  holder.add(made.group);
+  await made.ready;
+  for (let i = 0; i < 20; i++) made.shapes!.tend(1000);
+  const size = { lengthM: 0.8, widthM: 0.6, heightM: 0.4 };
+  const at = (x: number) => ({ at: new THREE.Vector3(x, 0, 0), forward: new THREE.Vector3(1, 0, 0) });
+  assert.equal(made.shapes!.solidOf(size, at(0)), null, 'on the floor, clear of the shelf');
+  assert.equal(made.shapes!.solidOf(size, at(1.8)), 'furniture', 'its front edge in the shelf');
+  // Stood 5 m along +x by its frame: the shelf goes with it
+  holder.matrixAutoUpdate = false;
+  holder.matrix.makeTranslation(5, 0, 0);
+  holder.updateMatrixWorld(true);
+  made.standAgain!();
+  assert.equal(made.shapes!.solidOf(size, at(1.8)), null);
+  assert.equal(made.shapes!.solidOf(size, at(6.8)), 'furniture');
+  made.dispose();
+});
