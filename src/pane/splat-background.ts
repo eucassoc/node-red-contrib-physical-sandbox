@@ -11,6 +11,8 @@ import { createSplatCollision } from './splat-collision.js';
 
 // The view is fitted to the central 90 % of the splats, from at most this many of them
 const BOX_SAMPLES = 50_000;
+// The splats' centres kept for the height a robot is put at (splat-heights.ts), from at most this many
+const CENTRE_SAMPLES = 2_000_000;
 const BOX_SHARE = 0.05;
 
 export function createSplatBackground({ renderer, scene, bytes, fileName }: { renderer: any; scene: any; bytes: Uint8Array; fileName: string }): Background3D {
@@ -24,7 +26,8 @@ export function createSplatBackground({ renderer, scene, bytes, fileName }: { re
   let box: any = null;
   // Where all the splats are (a collision mesh is checked against it: splat-collision.ts)
   let all: any = null;
-  const collision = createSplatCollision(group, () => all);
+  let centres: Float32Array | null = null;
+  const collision = createSplatCollision(group, () => all, () => centres);
   const ready = mesh.initialized.then(() => {
     // A 3DGS carries floaters far off its room: the box of all of them puts the eye far outside
     let count = 0;
@@ -32,10 +35,15 @@ export function createSplatBackground({ renderer, scene, bytes, fileName }: { re
     const step = Math.max(1, Math.ceil(count / BOX_SAMPLES));
     const xyz: number[] = [];
     all = new THREE.Box3();
+    const every = Math.max(1, Math.ceil(count / CENTRE_SAMPLES));
+    const kept = new Float32Array(Math.ceil(count / every) * 3);
+    let n = 0;
     mesh.forEachSplat((index, center) => {
       all.expandByPoint(center);
       if (index % step === 0) xyz.push(center.x, center.y, center.z);
+      if (index % every === 0 && n + 2 < kept.length) { kept[n] = center.x; kept[n + 1] = center.y; kept[n + 2] = center.z; n += 3; }
     });
+    centres = kept.subarray(0, n);
     const central = centralBox(xyz, BOX_SHARE);
     box = central ? new THREE.Box3(new THREE.Vector3(...central.min), new THREE.Vector3(...central.max)) : null;
   });

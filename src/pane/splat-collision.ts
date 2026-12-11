@@ -8,10 +8,14 @@
  * Z (x → -x, y → -y; seen with 3.13.1 on a .ply and the .spz made from it). Spark draws the splats
  * in the file's own coordinates, so the mesh is turned back. One whose middle is not among the
  * splats was made from another 3DGS, and is refused.
+ *
+ * The mesh is fatter than what is seen (5–7.5 cm), so a surface's height is taken from the splats
+ * there when they are given (splat-heights.ts): the robot stands on what is seen.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createMeshShapes, type MeshShapes } from './mesh-shapes.js';
+import { createSplatHeights, type SplatHeights } from './splat-heights.js';
 import type { Background3D } from './background-3d.js';
 
 /** How far beyond the splats' box (a share of its size) a mesh's middle may stand. */
@@ -30,9 +34,30 @@ export interface SplatCollision {
 
 const isGlb = (bytes: Uint8Array): boolean => bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === 'glTF';
 
-/** The meshes of `group`, under it in the 3DGS's own coordinates; `splatBox` is where its splats are. */
-export function createSplatCollision(group: any, splatBox: () => any | null): SplatCollision {
+/**
+ * The meshes of `group`, under it in the 3DGS's own coordinates; `splatBox` is where its splats
+ * are, `splatCentres` the splats' centres in the same coordinates (flat x, y, z), when known.
+ */
+export function createSplatCollision(group: any, splatBox: () => any | null, splatCentres: () => Float32Array | null = () => null): SplatCollision {
   let taken: { holder: any; shapes: MeshShapes } | null = null;
+  // The splats in world coordinates, put in cells when first asked, and again after a new frame
+  let heights: SplatHeights | null | undefined;
+  const heightsNow = (): SplatHeights | null => {
+    if (heights !== undefined) return heights;
+    const centres = splatCentres();
+    if (!centres) { heights = null; return heights; }
+    group.updateWorldMatrix(true, false);
+    const e = group.matrixWorld.elements;
+    const world = new Float32Array(centres.length);
+    for (let p = 0; p + 2 < centres.length; p += 3) {
+      const [x, y, z] = [centres[p], centres[p + 1], centres[p + 2]];
+      world[p] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      world[p + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      world[p + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    heights = createSplatHeights(world);
+    return heights;
+  };
   const drop = () => {
     if (!taken) return;
     taken.shapes.dispose();
@@ -78,9 +103,18 @@ export function createSplatCollision(group: any, splatBox: () => any | null): Sp
     get shapes() { return taken?.shapes.shapes; },
     get surfaceAt() {
       const shapes = taken?.shapes;
-      return shapes ? (raycaster: any, radiusM: number | null) => shapes.surfaceAt(raycaster, radiusM) : undefined;
+      if (!shapes) return undefined;
+      return (raycaster: any, radiusM: number | null) => {
+        const found = shapes.surfaceAt(raycaster, radiusM);
+        if (!found?.level) return found;
+        const seen = heightsNow()?.at(found.point.x, found.point.z, found.point.y) ?? null;
+        return seen === null ? found : { ...found, point: { ...found.point, y: seen } };
+      };
     },
-    standAgain: () => taken?.shapes.standAgain(),
+    standAgain() {
+      heights = undefined;
+      taken?.shapes.standAgain();
+    },
     dispose: drop,
   };
 }

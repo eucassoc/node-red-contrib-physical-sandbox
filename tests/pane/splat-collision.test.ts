@@ -121,3 +121,25 @@ test('a robot driving into the table of a 3DGS hits it through its collision mes
   assert.equal(collision.shapes!.solidOf(size, at(-3)), null, 'on the floor, clear of the table (the floor is no hit)');
   assert.equal(collision.shapes!.solidOf(size, at(-1.1)), 'furniture', 'its front edge in the table');
 });
+
+test('given its splats, a 3DGS\'s table top is put at the splats\' height, not the fatter mesh\'s; stood again with its frame', async () => {
+  // The mesh made 7.5 cm fat, as splat-transform's is: its top at 0.775 over splats at 0.70
+  const fat = tableCollisionGlb(0.775);
+  const centres: number[] = [];
+  for (let x = -0.9; x <= 0.9; x += 0.03) for (let z = -0.9; z <= 0.9; z += 0.03) centres.push(x, 0.70, z);
+  const outer = new THREE.Group();
+  const group = new THREE.Group();
+  outer.add(group);
+  const collision = createSplatCollision(group, () => new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 1, 5)), () => new Float32Array(centres));
+  await collision.use(fat);
+  outer.updateWorldMatrix(true, true);
+  const down = (x: number, z: number) => new THREE.Raycaster(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0));
+  assert.equal(r2(collision.surfaceAt!(down(0.2, 0.3), 0.3)!.point.y), 0.7);
+  // The floor has no splats here: the mesh's height stays
+  assert.equal(r2(collision.surfaceAt!(down(3, 3), 0.3)!.point.y), 0);
+  // Its frame lifts it 1 m: the splats go with it
+  outer.position.y = 1;
+  outer.updateWorldMatrix(true, true);
+  collision.standAgain();
+  assert.equal(r2(collision.surfaceAt!(down(0.2, 0.3), 0.3)!.point.y), 1.7);
+});
