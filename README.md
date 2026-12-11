@@ -194,6 +194,13 @@ messages (0.1–0.2 s at ten a second) may leave `ps play`'s output before the h
 allow for that when the messages stop a real machine. The pane sends the hub the robot's name, the kind and the
 time only: nothing of the map or the picture.
 
+**Things of a USD background**: while the pane shows a USD background, a robot that hits a thing in it (a shelf, a
+box, a pillar: any of its meshes as drawn) is told the same way, with `"with": "object", "kind": "object"`, and the
+"On a hit" settings stop it as they stop one at a building. As for buildings, the box is checked from 0.15 m above
+the floor (the USD's floor is no hit), only while a pane shows it, and the same one or two messages may leave
+`ps play` first. It is checked before the floor is decided too; a USD whose floor is not at the site's floor then
+makes every robot hit it: decide the floor. A 3DGS background is not checked (it has no faces).
+
 ## `ps play`: from a record out to MQTT
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
