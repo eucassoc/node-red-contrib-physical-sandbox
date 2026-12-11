@@ -197,7 +197,9 @@ export interface PaneStage {
   /** The robot under the pointer: an orange dashed ring at its feet, as PS.com's hover ring; null for none. */
   setHovered(id: string | null): void;
   /** A robot carried by hand: drawn see-through (45 %) at `xy` (ROS x, y); null puts it back where it was. */
-  carry(id: string, xy: [number, number] | null): void;
+  carry(id: string, xy: [number, number] | null, height?: number): void;
+  /** How far a robot reaches out from where it stands, over the floor [m] (at least the pick radius); null when not known. */
+  footprintOf(id: string): number | null;
   /** Where a device is drawn now on the floor (ROS x, y): its latest state, else its pose. */
   whereIs(id: string): [number, number] | null;
   /** The way a device faces now [rad about ROS +Z]: its latest state's yaw, else its pose's. */
@@ -734,7 +736,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   /** A carried robot's own materials, put back when it is let go. */
   const carried = new Map<string, Map<any, any>>();
-  function carry(id: string, xy: [number, number] | null): void {
+  function carry(id: string, xy: [number, number] | null, height?: number): void {
     const h = held.get(id);
     if (!h) return;
     if (xy === null) {
@@ -758,6 +760,15 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     }
     h.holder.position.x = xy[0];
     h.holder.position.y = xy[1];
+    // On a drawn USD's table top (place-ui's surfaces); a box stands on it by half its size, as the hub puts it
+    if (height !== undefined) {
+      const size = isXyz(h.device.shape?.sizeM) && h.device.shape.sizeM.every((n: number) => n > 0) ? h.device.shape.sizeM : DEFAULT_BOX;
+      h.holder.position.z = height + (h.isItem ? size[2] / 2 : 0);
+    }
+  }
+
+  function footprintOf(id: string): number | null {
+    return held.get(id)?.size?.radius ?? null;
   }
 
   function headingOf(id: string): number | null {
@@ -1253,6 +1264,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setPicked,
     setHovered,
     carry,
+    footprintOf,
     whereIs,
     headingOf,
     missing: () => missingList.map((m) => ({ ...m })),

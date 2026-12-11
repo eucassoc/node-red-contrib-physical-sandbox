@@ -606,8 +606,12 @@ test('a picked robot has a solid orange ring at its feet, a hovered one a dashed
   const meshes: any[] = [];
   stage.scene.getObjectByName('device:arm-1').traverse((o: any) => { if (o.isMesh && o.name !== 'picked-ring') meshes.push(o); });
   assert.ok(meshes.length > 0 && meshes.every((m) => m.material.opacity === 0.45 && m.material.transparent));
+  // carried over a table top 0.74 m high: drawn standing on it
+  stage.carry('arm-1', [4, 4], 0.74);
+  assert.equal(stage.scene.getObjectByName('device:arm-1').position.z, 0.74);
   stage.carry('arm-1', null);
   assert.deepEqual(stage.whereIs('arm-1'), [2, 3]);
+  assert.equal(stage.scene.getObjectByName('device:arm-1').position.z, 0);
   assert.ok(meshes.every((m) => m.material.opacity !== 0.45));
 });
 

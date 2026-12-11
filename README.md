@@ -77,7 +77,13 @@ was put on).
   are refused. Edge 2→3 is measured from the corners (the length typed is not used). Where it stands is kept beside
   the file as `<name>.frame.json` (the points clicked, the matrix, the file's sha256 and size): the same file opened
   again stands where it stood, another file of the same name does not. A record saved on it carries neither the file
-  nor its name (its floor, as always). A 3DGS or a USD is not checked for hits, and there is no AR in the pane.
+  nor its name (its floor, as always). A 3DGS is not checked for hits (a USD is: see "Things of a USD background"),
+  and there is no AR in the pane.
+- **Placing on a table top of a USD.** On a USD background, a robot chosen in "Place" or carried (a drag, or
+  "Move") is put on the level surface under the pointer, which is shown lit: the floor, a table top, a shelf board
+  (faces that tilt 10° or less, joined where they meet within 2 cm). It is lit yellow when a robot being carried
+  would stick out of it. A click on something that is not level places nothing and says so. The height goes into the scene
+  as the robot's z (a box stands on it by half its size). A picture or a 3DGS places on the floor as before.
 - **Background by address or latitude and longitude.** Enter an address, or a place as `42.65132, 143.18545`, and
   press "Show" (an address is placed by Geolonia's address data, made from the Digital Agency's Address Base
   Registry, to the house number, block or land lot number where the data has it, else by GSI's address search;

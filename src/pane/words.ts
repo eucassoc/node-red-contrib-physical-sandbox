@@ -61,6 +61,7 @@ export const WORDS = {
   robotsOffline: { ja: 'PS.com に接続できないため、このパソコンにあるロボットだけを表示しています', en: 'PS.com cannot be reached: only the robots on this computer are listed' },
   robotsNone: { ja: '置けるロボットがありません', en: 'No robots to place' },
   offFloor: { ja: '床の上に置いてください', en: 'Drop it on the floor' },
+  notLevel: { ja: 'ここには置けません。床や台の上など、水平な面を指してください', en: 'This is not somewhere to place it. Point at the floor or a level surface such as a table top' },
   remove: { ja: '取り除く', en: 'Remove' },
   replace: { ja: '置き直す', en: 'Re-place' },
   removePlaced: { ja: '削除', en: 'Delete' },

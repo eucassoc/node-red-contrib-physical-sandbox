@@ -103,14 +103,28 @@ export interface HandStage {
   headingOf(id: string): number | null;
   setPicked(id: string | null): void;
   setHovered(id: string | null): void;
-  carry(id: string, xy: [number, number] | null): void;
+  /** Draw a robot see-through at `xy` (on a surface `height` m high), or back where it was (null). */
+  carry(id: string, xy: [number, number] | null, height?: number): void;
   /** Bring the eye to a robot (the stage's focusOn); a stage with a fixed camera has none. */
   focusOn?(id: string): boolean;
   /** The device whose body a point of the page is on (the stage's robotAt, PS.com pickMover), or null. */
   robotAt?(clientX: number, clientY: number): string | null;
   /** Where the picked robot would be sent, shown before the click (the stage's setAim); null for none. */
   setAim?(id: string | null, xy: [number, number] | null): void;
+  /**
+   * The level surface under a point of the page, shown lit (the stage's surfaceAt): ROS [x, y, z] when
+   * it is level, `{ level: false }` when it is not; null when the background has no surfaces (it is
+   * not a drawn USD), and the floor is used as before.
+   */
+  surfaceAt?(clientX: number, clientY: number, radiusM?: number | null): { level: boolean; xyz?: [number, number, number]; fits?: boolean } | null;
+  /** Stop showing the surface lit. */
+  clearSurface?(): void;
+  /** How far a robot reaches out from where it stands, over the floor [m]; null when not known. */
+  footprintOf?(id: string): number | null;
 }
+
+/** Where a robot would be put: a floor point, and the height of the surface it is on (none: the floor). */
+type Spot = { xy: [number, number]; height?: number };
 
 export interface PlaceUi {
   setScene(scene: PaneScene, missing: { deviceId: string; product: string }[]): void;
@@ -229,7 +243,7 @@ export function mountPlaceUi(opts: {
   let rows: PlacedRow[] = [];
   let picked: string | null = null;
   /** A robot carried: by a drag (`drag`) or after 置き直す (until the next click). */
-  let carrying: { id: string; by: 'drag' | 'menu'; at: [number, number] | null } | null = null;
+  let carrying: { id: string; by: 'drag' | 'menu'; at: Spot | null } | null = null;
   /** A press on a robot that may become a drag. */
   let pressed: { id: string; x: number; y: number } | null = null;
   let pressedAt: { x: number; y: number } | null = null;
@@ -296,6 +310,7 @@ export function mountPlaceUi(opts: {
 
   /** Put a carried robot back where it was drawn before. */
   function dropCarry(): void {
+    hideSurface();
     if (!carrying) return;
     stage.carry(carrying.id, null);
     carrying = null;
@@ -309,7 +324,31 @@ export function mountPlaceUi(opts: {
     pick(null);
   }
 
-  async function move(row: PlacedRow, to: { xy?: [number, number]; yawDeg?: number }): Promise<boolean> {
+  /**
+   * Where a robot would be put by a point of the page: on a drawn USD the level surface under it (a
+   * table top as well as the floor), shown lit; 'notLevel' when what is there is not level; else the
+   * floor point, or null off the floor.
+   */
+  let surfaceShown = false;
+  function spotAt(x: number, y: number): Spot | 'notLevel' | null {
+    // A robot carried is lit yellow where it would stick out; one not placed yet has no size here
+    const radius = carrying ? stage.footprintOf?.(carrying.id) ?? null : null;
+    const found = stage.surfaceAt?.(x, y, radius) ?? null;
+    if (found === null) {
+      const xy = opts.floorPointAt(x, y);
+      return xy ? { xy } : null;
+    }
+    surfaceShown = true;
+    if (!found.level || !found.xyz) return 'notLevel';
+    return { xy: [found.xyz[0], found.xyz[1]], height: found.xyz[2] };
+  }
+  function hideSurface(): void {
+    if (!surfaceShown) return;
+    surfaceShown = false;
+    stage.clearSurface?.();
+  }
+
+  async function move(row: PlacedRow, to: { xy?: [number, number]; yawDeg?: number; height?: number }): Promise<boolean> {
     try {
       await api.post('scene/place', moveRequest(nowOf(row), to));
       return true;
@@ -319,13 +358,15 @@ export function mountPlaceUi(opts: {
     }
   }
 
-  async function putDown(xy: [number, number]): Promise<void> {
+  async function putDown(spot: Spot): Promise<void> {
     const held = carrying;
     if (!held) return;
     const row = rowOf(held.id);
     carrying = null;
     showArmed();
-    if (row && (await move(row, { xy }))) opts.say(word('replaced', { name: row.id }));
+    hideSurface();
+    const to = spot.height === undefined ? { xy: spot.xy } : { xy: spot.xy, height: spot.height };
+    if (row && (await move(row, to))) opts.say(word('replaced', { name: row.id }));
     // The scene and its state have come (or the move failed): the robot is drawn from them again
     stage.carry(held.id, null);
   }
@@ -393,12 +434,19 @@ export function mountPlaceUi(opts: {
       showArmed();
     }
     if (carrying) {
-      const xy = at();
-      if (xy) { carrying.at = xy; stage.carry(carrying.id, xy); }
+      const spot = spotAt(event.clientX, event.clientY);
+      if (spot && spot !== 'notLevel') {
+        carrying.at = spot;
+        if (spot.height === undefined) stage.carry(carrying.id, spot.xy);
+        else stage.carry(carrying.id, spot.xy, spot.height);
+      }
       stage.setHovered(null);
       aim(null);
       return;
     }
+    // 配置: the surface it would be put on is shown lit
+    if (select.value && !opts.busy?.()) { spotAt(event.clientX, event.clientY); return; }
+    hideSurface();
     if (opts.busy?.()) { aim(null); return; }
     const over = robotAt(event.clientX, event.clientY);
     stage.setHovered(over?.id ?? null);
@@ -406,7 +454,7 @@ export function mountPlaceUi(opts: {
     const sendable = picked !== null && rowOf(picked) !== null && !isItem(picked) && !playing() && !over && !select.value;
     aim(sendable ? at() : null);
   });
-  surface.addEventListener('pointerleave', () => aim(null));
+  surface.addEventListener('pointerleave', () => { aim(null); hideSurface(); });
 
   surface.addEventListener('pointerup', (event: MouseEvent) => {
     const was = pressed;
@@ -414,8 +462,9 @@ export function mountPlaceUi(opts: {
     if (!was) return;
     if (carrying?.by === 'drag') {
       swallowClick = true;
-      const xy = opts.floorPointAt(event.clientX, event.clientY) ?? carrying.at;
-      if (xy) void putDown(xy);
+      const here = spotAt(event.clientX, event.clientY);
+      const spot = here && here !== 'notLevel' ? here : carrying.at;
+      if (spot) void putDown(spot);
       else dropCarry();
     }
   });
@@ -429,17 +478,22 @@ export function mountPlaceUi(opts: {
     // 配置: the chosen robot goes where the floor is clicked
     if (select.value) {
       const product = select.value;
-      if (!point) { opts.say(word('offFloor')); return; }
+      const spot = spotAt(event.clientX, event.clientY);
+      if (spot === 'notLevel') { opts.say(word('notLevel')); return; }
+      if (!spot) { opts.say(word('offFloor')); return; }
       select.value = '';
       showArmed();
+      hideSurface();
       opts.say('');
-      try { await api.post('scene/place', placeRequest(product, point)); } catch (e) { fail(e); }
+      try { await api.post('scene/place', placeRequest(product, spot.xy, spot.height ?? 0)); } catch (e) { fail(e); }
       return;
     }
     // 置き直す: the carried robot is put down here
     if (carrying) {
-      if (!point) { opts.say(word('offFloor')); return; }
-      await putDown(point);
+      const spot = spotAt(event.clientX, event.clientY);
+      if (spot === 'notLevel') { opts.say(word('notLevel')); return; }
+      if (!spot) { opts.say(word('offFloor')); return; }
+      await putDown(spot);
       return;
     }
     const hit = robotAt(event.clientX, event.clientY);

@@ -23,7 +23,7 @@ const scene = (devices: any[]) => ({ site: 'local', devices, names: Object.fromE
 const scout = { id: 'scout-1', product: 'physical-sandbox/scout:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } };
 const arm = { id: 'so101-1', product: 'physical-sandbox/so101:1', pose: { xyz: [1, 0, 0], rpy: [0, 0, Math.PI / 2] } };
 
-async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any } = {}) {
+async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any; surfaceAt?: (x: number, y: number, r?: number | null) => any } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="stage"><canvas id="c"></canvas></div><select id="place"></select><select id="devices"></select></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -34,7 +34,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const said: string[] = [];
     const where = new Map<string, [number, number]>([['scout-1', [0, 0]], ['so101-1', [1, 0]]]);
     const heading = new Map<string, number>([['scout-1', 0], ['so101-1', Math.PI / 2]]);
-    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][] };
+    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][], cleared: 0 };
     /** Where the stage says a robot's body is on the page (PS.com's cylinder): a box of the page per id. */
     const bodies = new Map<string, [number, number, number, number]>();
     const stage = {
@@ -42,10 +42,11 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       headingOf: (id: string) => heading.get(id) ?? null,
       setPicked: (id: string | null) => calls.picked.push(id),
       setHovered: (id: string | null) => calls.hovered.push(id),
-      carry: (id: string, xy: [number, number] | null) => calls.carried.push([id, xy]),
+      carry: (id: string, xy: [number, number] | null, height?: number) => calls.carried.push(height === undefined ? [id, xy] : [id, xy, height] as any),
       focusOn: (id: string) => { calls.focused.push(id); return true; },
       setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
       robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
+      ...(opts.surfaceAt ? { surfaceAt: opts.surfaceAt, clearSurface: () => { calls.cleared += 1; }, footprintOf: (id: string) => (id === 'so101-1' ? 0.2 : null) } : {}),
     };
     const api = {
       get: async () => ({ machines }),
@@ -279,4 +280,85 @@ test('a picked thing that is not sent anywhere (a box) is not aimed', async () =
     ev('pointermove', 100, 300);
     assert.ok(calls.aims.every((a: [string | null, unknown]) => a[0] === null));
   });
+});
+
+// A drawn USD (stage.surfaceAt): a table top 0.74 m high left of x = 300 on the page, the floor right
+// of it, and a slope (not level) above y = 50
+const tableAndFloor = (x: number, y: number) => {
+  if (y < 50) return { level: false };
+  const [fx, fy] = floorAt(x, y);
+  return { level: true, xyz: [fx, fy, x < 300 ? 0.74 : 0], fits: true };
+};
+
+test('on a USD, a robot is placed on the level surface under the pointer, at its height', async () => {
+  await mounted(async ({ select, click, posts, settle }) => {
+    select.value = 'myarm';
+    select.dispatchEvent(new (globalThis as any).window.Event('change'));
+    click(250, 100);
+    await settle();
+    assert.deepEqual(posts, [['scene/place', { product: 'myarm', xyz: [0.5, 1, 0.74], yaw: 0 }]]);
+  }, { surfaceAt: tableAndFloor });
+});
+
+test('on a USD, a click on no level surface places nothing and says so', async () => {
+  await mounted(async ({ select, click, posts, said, settle }) => {
+    select.value = 'myarm';
+    select.dispatchEvent(new (globalThis as any).window.Event('change'));
+    click(250, 20);
+    await settle();
+    assert.deepEqual(posts, []);
+    assert.equal(said.at(-1), WORDS.notLevel.ja);
+    assert.equal(select.value, 'myarm', 'still waiting for its place');
+  }, { surfaceAt: tableAndFloor });
+});
+
+test('the surface is shown while a robot waits for its place, and cleared when it is placed or the pointer leaves', async () => {
+  const asked: [number, number][] = [];
+  await mounted(async ({ select, ev, click, calls, settle }) => {
+    ev('pointermove', 250, 100);
+    assert.deepEqual(asked, [], 'not asked while nothing waits for a place');
+    select.value = 'myarm';
+    select.dispatchEvent(new (globalThis as any).window.Event('change'));
+    ev('pointermove', 250, 100);
+    assert.deepEqual(asked, [[250, 100]]);
+    const before = calls.cleared;
+    ev('pointerleave', 250, 100);
+    assert.ok(calls.cleared > before);
+    click(250, 100);
+    await settle();
+    assert.ok(calls.cleared > before + 1);
+  }, { surfaceAt: (x, y, r) => { asked.push([x, y]); return tableAndFloor(x, y); } });
+});
+
+test('on a USD, a robot carried onto a table top is drawn and put down at the table\'s height', async () => {
+  await mounted(async ({ ev, posts, calls, settle }) => {
+    ev('pointerdown', 300, 200);
+    ev('pointermove', 290, 190);
+    ev('pointermove', 250, 100);
+    assert.deepEqual(calls.carried.at(-1), ['so101-1', [0.5, 1], 0.74]);
+    ev('pointerup', 250, 100);
+    ev('click', 250, 100);
+    await settle();
+    assert.deepEqual(posts, [['scene/place', { id: 'so101-1', product: 'physical-sandbox/so101:1', xyz: [0.5, 1, 0.74], yaw: Math.PI / 2 }]]);
+  }, { surfaceAt: tableAndFloor });
+});
+
+test('a background with no surfaces (a picture, a 3DGS) places on the floor as before', async () => {
+  await mounted(async ({ select, click, posts, settle }) => {
+    select.value = 'myarm';
+    select.dispatchEvent(new (globalThis as any).window.Event('change'));
+    click(250, 100);
+    await settle();
+    assert.deepEqual(posts, [['scene/place', { product: 'myarm', xyz: [0.5, 1, 0], yaw: 0 }]]);
+  }, { surfaceAt: () => null });
+});
+
+test('a robot carried is asked to fit its surface by its own footprint', async () => {
+  const radii: (number | null | undefined)[] = [];
+  await mounted(async ({ ev }) => {
+    ev('pointerdown', 300, 200);
+    ev('pointermove', 290, 190);
+    ev('pointermove', 250, 100);
+    assert.equal(radii.at(-1), 0.2);
+  }, { surfaceAt: (x, y, r) => { radii.push(r); return tableAndFloor(x, y); } });
 });
