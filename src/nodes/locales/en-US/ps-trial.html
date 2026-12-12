@@ -1,0 +1,36 @@
+<script type="text/html" data-help-name="ps trial">
+  <p>Runs a trial of a simulated field (MuJoCo) and sends each episode into the flow as it ends. The physics is computed by psbx on this computer (<code>pip install 'physical-sandbox[sim]'</code>); this node starts psbx and reads what it prints.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">string | object</span></dt>
+    <dd>
+      <ul>
+        <li><code>start</code>: begins a trial. Each start writes a new folder (name-date-time) under the output folder.</li>
+        <li><code>stop</code>: ends the trial that is running.</li>
+        <li><code>{"command": "start", "episodes": 5, "seed": 9, "vary": {...}, "policy": "...", "field": "...", "task": "..."}</code>: for this start only, these win over the node's settings.</li>
+      </ul>
+    </dd>
+  </dl>
+  <h3>Outputs</h3>
+  <ol class="node-ports">
+    <li>Each episode
+      <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>episode</code>, <code>seed</code>, <code>start</code> (where the items started), <code>result</code> (<code>success</code>, <code>fail</code> or <code>unknown</code>), <code>reason</code>, <code>durationS</code>, <code>events</code>.</dd>
+        <dt>record <span class="property-type">string</span></dt>
+        <dd>The file of the episode's record. Wire it to <code>ps play</code> to send that episode to the pane (a <code>switch</code> picks the failed ones).</dd>
+      </dl>
+    </li>
+    <li>The end of the trial
+      <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>episodes</code>, <code>success</code>, <code>fail</code>, <code>unknown</code>, <code>out</code> (the folder). A stopped trial sends none.</dd>
+      </dl>
+    </li>
+  </ol>
+  <h3>Details</h3>
+  <p><b>Moved by</b>: <code>pose</code> picks and places by fixed poses, with no policy. A LeRobot policy (a Hub id or a folder) needs psbx's <code>[lerobot]</code> extra.</p>
+  <p><b>Starts vary</b>: where the items start, episode by episode: <code>{"box-1": {"dx": {"uniform": [-0.03, 0.03]}, "dy": [0, 0.02]}}</code>. Per item, <code>dx</code> and <code>dy</code> (metres) and <code>yaw_deg</code> are a number (fixed), a list (in turn) or <code>uniform</code> (drawn for every episode). The same seed gives the same starts.</p>
+  <p><b>Task rules</b>: with a file, each episode's record is checked against those rules and their verdict is the episode's result. Without one, the field's own events (placed, dropped) decide.</p>
+  <p>What comes out is what happened on this field from these starts. It says nothing about a real machine. The records and results are written to a folder on this computer and sent nowhere.</p>
+</script>

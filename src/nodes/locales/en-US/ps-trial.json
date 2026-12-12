@@ -1,0 +1,39 @@
+{
+  "ps-trial": {
+    "palette": "ps trial",
+    "label": {
+      "field": "Field",
+      "policy": "Moved by",
+      "episodes": "Episodes",
+      "seed": "Seed",
+      "vary": "Starts vary",
+      "task": "Task rules",
+      "outDir": "Output folder",
+      "command": "psbx command",
+      "name": "Name"
+    },
+    "placeholder": {
+      "policy": "pose, or a LeRobot policy (a Hub id or a folder)",
+      "task": "A task rules file (without one, the field's own events decide)",
+      "outDir": "Empty: <userDir>/physical-sandbox/trials",
+      "name": "Name (also the name of the output folder)"
+    },
+    "tip": {
+      "psbx": "This node starts psbx on this computer (pip install 'physical-sandbox[sim]') to run a MuJoCo field. Each episode goes out on output 1 as it ends. Wire msg.record to ps play to send that episode to the pane."
+    },
+    "outputs": {
+      "episodes": "Each episode (its record's file in msg.record)",
+      "summary": "The end of the trial (the counts)"
+    },
+    "status": {
+      "starting": "Starting",
+      "running": "Episode __n__/__m__ (__good__ succeeded)",
+      "ended": "Ended: __n__ episodes (__good__ succeeded, __bad__ failed, __unknown__ unknown)",
+      "stopped": "Stopped (after __n__ episodes)",
+      "noPsbx": "psbx was not found (pip install 'physical-sandbox[sim]')",
+      "failed": "psbx ended with exit code __code__",
+      "badCommand": "Send start or stop in msg.payload",
+      "busy": "A trial is running. Send stop before starting another"
+    }
+  }
+}

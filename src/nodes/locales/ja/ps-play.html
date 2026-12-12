@@ -12,6 +12,8 @@
         <li><code>{"command": "start", "speed": 2, "loop": true}</code>: 速さと繰り返しを、このノードの設定より優先して指定できます。</li>
       </ul>
     </dd>
+    <dt class="optional">record <span class="property-type">object | string</span></dt>
+    <dd>記録そのもの、またはこの PC の記録のファイルの道筋。あると、このノードの記録の代わりにそれを再生します（<code>ps trial</code> の出力をそのままつなげます）。このとき <code>payload</code> が上の命令でなくても、先頭から再生します。</dd>
   </dl>
   <h3>出力</h3>
   <dl class="message-properties">

@@ -1,0 +1,36 @@
+<script type="text/html" data-help-name="ps trial">
+  <p>シミュレーションの場（MuJoCo）で試験を回し、回（エピソード）が終わるたびに結果をフローに送ります。物理は、この PC に入っている psbx（<code>pip install 'physical-sandbox[sim]'</code>）が計算します。このノードは psbx を起動して、出てきた結果を受け取るだけです。</p>
+  <h3>入力</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">string | object</span></dt>
+    <dd>
+      <ul>
+        <li><code>start</code>: 試験を始めます。始めるたびに、出力のフォルダの下に新しいフォルダ（名前-日付-時刻）を作ります。</li>
+        <li><code>stop</code>: 回している試験を止めます。</li>
+        <li><code>{"command": "start", "episodes": 5, "seed": 9, "vary": {...}, "policy": "...", "field": "...", "task": "..."}</code>: この 1 回だけ、ノードの設定より優先して指定できます。</li>
+      </ul>
+    </dd>
+  </dl>
+  <h3>出力</h3>
+  <ol class="node-ports">
+    <li>回ごとの結果
+      <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>episode</code>（回の番号）、<code>seed</code>、<code>start</code>（物の始めの位置）、<code>result</code>（<code>success</code>・<code>fail</code>・<code>unknown</code>）、<code>reason</code>、<code>durationS</code>、<code>events</code>。</dd>
+        <dt>record <span class="property-type">string</span></dt>
+        <dd>その回の記録のファイル。<code>ps play</code> につなぐと、その回をペインに送れます（<code>switch</code> で「できなかった回だけ」を選べます）。</dd>
+      </dl>
+    </li>
+    <li>試験の終わり
+      <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>episodes</code>・<code>success</code>・<code>fail</code>・<code>unknown</code>・<code>out</code>（フォルダ）。止めた試験では出ません。</dd>
+      </dl>
+    </li>
+  </ol>
+  <h3>詳細</h3>
+  <p><b>動かす物</b>: <code>pose</code> は、ポリシーを使わず、あらかじめ計算した姿勢でつかんで置きます。LeRobot のポリシー（Hub の ID かフォルダ）を指定するには、psbx に <code>[lerobot]</code> を入れます。</p>
+  <p><b>始まりのずらし</b>: 物の始めの位置を、回ごとに変えます。<code>{"box-1": {"dx": {"uniform": [-0.03, 0.03]}, "dy": [0, 0.02]}}</code> のように、物の名前ごとに <code>dx</code>・<code>dy</code>（m）・<code>yaw_deg</code> を、数（固定）、並び（順に）、<code>uniform</code>（回ごとの乱数）で指定します。同じ種なら同じ始まりになります。</p>
+  <p><b>作業の決まり</b>: ファイルを指定すると、回の記録をそのファイルの内容で確かめた結果が、その回の結果になります。無ければ、場の出来事（置いた・落とした）で判定します。</p>
+  <p>出てくる数は「この場で、この始まりから回した結果」です。実機の性能を言う物ではありません。記録と結果はこの PC のフォルダに書かれ、外へは送りません。</p>
+</script>

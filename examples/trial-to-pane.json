@@ -1,0 +1,140 @@
+[
+  {
+    "id": "t1",
+    "type": "tab",
+    "label": "trial to pane"
+  },
+  {
+    "id": "go",
+    "type": "inject",
+    "z": "t1",
+    "name": "start",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "payload": "start",
+    "payloadType": "str",
+    "x": 120,
+    "y": 80,
+    "wires": [
+      [
+        "trial"
+      ]
+    ]
+  },
+  {
+    "id": "halt",
+    "type": "inject",
+    "z": "t1",
+    "name": "stop",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "payload": "stop",
+    "payloadType": "str",
+    "x": 120,
+    "y": 140,
+    "wires": [
+      [
+        "trial"
+      ]
+    ]
+  },
+  {
+    "id": "trial",
+    "type": "ps trial",
+    "z": "t1",
+    "name": "pick",
+    "field": "cell",
+    "policy": "pose",
+    "episodes": 5,
+    "seed": 0,
+    "vary": "{\"box-1\": {\"dy\": [0, 0.03, -0.3, 0.06, -0.03]}}",
+    "task": "",
+    "outDir": "",
+    "command": "psbx",
+    "x": 300,
+    "y": 100,
+    "wires": [
+      [
+        "failed",
+        "each"
+      ],
+      [
+        "done"
+      ]
+    ]
+  },
+  {
+    "id": "failed",
+    "type": "switch",
+    "z": "t1",
+    "name": "failed only",
+    "property": "payload.result",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "eq",
+        "v": "fail",
+        "vt": "str"
+      }
+    ],
+    "checkall": "true",
+    "outputs": 1,
+    "x": 490,
+    "y": 80,
+    "wires": [
+      [
+        "play"
+      ]
+    ]
+  },
+  {
+    "id": "play",
+    "type": "ps play",
+    "z": "t1",
+    "name": "",
+    "source": "inline",
+    "record": "",
+    "ref": "",
+    "loop": false,
+    "speed": 1,
+    "sendPosition": true,
+    "sendMotion": true,
+    "account": "",
+    "collision": "notify",
+    "x": 670,
+    "y": 80,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "each",
+    "type": "debug",
+    "z": "t1",
+    "name": "each episode",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 500,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "done",
+    "type": "debug",
+    "z": "t1",
+    "name": "summary",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 490,
+    "y": 200,
+    "wires": []
+  }
+]

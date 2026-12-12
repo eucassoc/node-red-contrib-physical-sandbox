@@ -1,0 +1,39 @@
+{
+  "ps-trial": {
+    "palette": "ps trial",
+    "label": {
+      "field": "場",
+      "policy": "動かす物",
+      "episodes": "回の数",
+      "seed": "乱数の種",
+      "vary": "始まりのずらし",
+      "task": "作業の決まり",
+      "outDir": "出力のフォルダ",
+      "command": "psbx のコマンド",
+      "name": "名前"
+    },
+    "placeholder": {
+      "policy": "pose、または LeRobot のポリシー（Hub の ID かフォルダ）",
+      "task": "作業の決まりのファイル（無ければ場の出来事で判定）",
+      "outDir": "空なら <userDir>/physical-sandbox/trials",
+      "name": "名前（出力のフォルダの名前にもなります）"
+    },
+    "tip": {
+      "psbx": "このノードは、この PC に入っている psbx（pip install 'physical-sandbox[sim]'）を起動して、MuJoCo の場を回します。回（エピソード）が終わるたびに出力 1 に結果を送ります。msg.record をそのまま ps play につなぐと、その回をペインに送れます。"
+    },
+    "outputs": {
+      "episodes": "回ごとの結果（msg.record に記録のファイル）",
+      "summary": "試験の終わり（回の数とできた数）"
+    },
+    "status": {
+      "starting": "始めています",
+      "running": "回 __n__/__m__（できた __good__）",
+      "ended": "終了 __n__ 回（できた __good__・できなかった __bad__・分からない __unknown__）",
+      "stopped": "止めました（__n__ 回まで）",
+      "noPsbx": "psbx が見つかりません（pip install 'physical-sandbox[sim]'）",
+      "failed": "psbx が終了コード __code__ で終わりました",
+      "badCommand": "msg.payload には start か stop を指定してください",
+      "busy": "試験を回しているところです。stop で止めてから始めてください"
+    }
+  }
+}

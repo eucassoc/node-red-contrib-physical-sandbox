@@ -1,0 +1,70 @@
+<script type="text/javascript">
+  (function () {
+    function whole(least) { return function (v) { var n = Number(v); return isFinite(n) && Math.floor(n) === n && n >= least; }; }
+    function jsonObject(v) {
+      if (v === '' || v === undefined) return true;
+      try { var o = JSON.parse(v); return typeof o === 'object' && o !== null && !Array.isArray(o); } catch (e) { return false; }
+    }
+    RED.nodes.registerType('ps trial', {
+      category: 'physical sandbox',
+      color: '#c7e9c0',
+      defaults: {
+        name: { value: '' },
+        field: { value: 'cell', required: true },
+        policy: { value: 'pose', required: true },
+        episodes: { value: 10, validate: whole(1) },
+        seed: { value: 0, validate: whole(0) },
+        vary: { value: '', validate: jsonObject },
+        task: { value: '' },
+        outDir: { value: '' },
+        command: { value: 'psbx' },
+      },
+      inputs: 1,
+      outputs: 2,
+      outputLabels: function (index) { return this._(index === 0 ? 'ps-trial.outputs.episodes' : 'ps-trial.outputs.summary'); },
+      icon: 'font-awesome/fa-flask',
+      paletteLabel: function () { return this._('ps-trial.palette'); },
+      label: function () { return this.name || this._('ps-trial.palette'); },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="ps trial">
+  <div class="form-row">
+    <label for="node-input-field"><i class="fa fa-cubes"></i> <span data-i18n="ps-trial.label.field"></span></label>
+    <input type="text" id="node-input-field">
+  </div>
+  <div class="form-row">
+    <label for="node-input-policy"><i class="fa fa-hand-paper-o"></i> <span data-i18n="ps-trial.label.policy"></span></label>
+    <input type="text" id="node-input-policy" data-i18n="[placeholder]ps-trial.placeholder.policy">
+  </div>
+  <div class="form-row">
+    <label for="node-input-episodes"><i class="fa fa-repeat"></i> <span data-i18n="ps-trial.label.episodes"></span></label>
+    <input type="number" id="node-input-episodes" min="1" step="1" style="width:90px">
+  </div>
+  <div class="form-row">
+    <label for="node-input-seed"><i class="fa fa-random"></i> <span data-i18n="ps-trial.label.seed"></span></label>
+    <input type="number" id="node-input-seed" min="0" step="1" style="width:90px">
+  </div>
+  <div class="form-row">
+    <label for="node-input-vary"><i class="fa fa-arrows"></i> <span data-i18n="ps-trial.label.vary"></span></label>
+    <input type="text" id="node-input-vary" placeholder='{"box-1": {"dx": {"uniform": [-0.03, 0.03]}}}'>
+  </div>
+  <div class="form-row">
+    <label for="node-input-task"><i class="fa fa-check-square-o"></i> <span data-i18n="ps-trial.label.task"></span></label>
+    <input type="text" id="node-input-task" data-i18n="[placeholder]ps-trial.placeholder.task">
+  </div>
+  <div class="form-row">
+    <label for="node-input-outDir"><i class="fa fa-folder-o"></i> <span data-i18n="ps-trial.label.outDir"></span></label>
+    <input type="text" id="node-input-outDir" data-i18n="[placeholder]ps-trial.placeholder.outDir">
+  </div>
+  <div class="form-row">
+    <label for="node-input-command"><i class="fa fa-terminal"></i> <span data-i18n="ps-trial.label.command"></span></label>
+    <input type="text" id="node-input-command" placeholder="psbx">
+  </div>
+  <div class="form-tips" style="margin-bottom:12px" data-i18n="ps-trial.tip.psbx"></div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-trial.label.name"></span></label>
+    <input type="text" id="node-input-name" data-i18n="[placeholder]ps-trial.placeholder.name">
+  </div>
+</script>

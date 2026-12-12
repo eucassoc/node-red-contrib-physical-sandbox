@@ -25,6 +25,7 @@ import { firstPlaces, type Hub } from '../plugin/hub.js';
 import { recordToMessages } from '../core/stream.js';
 import { createPlayer, realClock, type Player } from '../core/player.js';
 import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
+import { readFileSync } from 'node:fs';
 import { sendPlan } from '../pscom/record-send.js';
 
 type Json = Record<string, any>;
@@ -121,6 +122,16 @@ export default function psPlayNode(RED: NodeAPI): void {
       return parsed;
     }
 
+    /** The record of `msg.record`: the record itself, or the path of its file on this computer. */
+    function givenRecord(raw: unknown): Json {
+      if (isObject(raw)) return raw;
+      if (typeof raw !== 'string' || raw.trim() === '') throw new Shown(T('badMsgRecord'));
+      let parsed: unknown;
+      try { parsed = JSON.parse(readFileSync(raw, 'utf8')); } catch { throw new Shown(T('badMsgRecord')); }
+      if (!isObject(parsed)) throw new Shown(T('badMsgRecord'));
+      return parsed;
+    }
+
     async function fetchRecord(hub: Hub): Promise<Json> {
       try {
         const got = await hub.client.openRecord(ref);
@@ -144,14 +155,16 @@ export default function psPlayNode(RED: NodeAPI): void {
     }
 
     /** Play `record` from the beginning, by the hub's clock. */
-    function begin(hub: Hub, record: Json, speed: unknown, loop: boolean): void {
+    function begin(hub: Hub, record: Json, speed: unknown, loop: boolean, given = false): void {
       const clock = hub.clock ?? realClock;
       // The scene of this node's flow tab is the one shown from here on (an older hub has one scene)
       if (flow?.id) hub.showFlow?.(flow.id);
       const send = sendOf(config);
       // The position: the pane stands as the record first, its site and robots the record's
       if (send.position && typeof hub.open === 'function') {
-        hub.open(record, fetchedFrom && source === 'record' ? { ...fetchedFrom, record } : { file: config.name || (RED as any)._('ps-play.palette'), record });
+        // A record the message handed in (msg.record) is opened under its own name
+        const file = (given && typeof record.name === 'string' && record.name) || config.name || (RED as any)._('ps-play.palette');
+        hub.open(record, fetchedFrom && source === 'record' && !given ? { ...fetchedFrom, record } : { file, record });
       }
       // Without the position, what stands in the pane stays: each robot of the record moves one of
       // the same product there, from where that one was put. A robot of the record with none to
@@ -214,7 +227,10 @@ export default function psPlayNode(RED: NodeAPI): void {
         done();
         return;
       }
-      const command = commandOf(msg.payload);
+      // msg.record: a record handed in by the message, played in place of the node's own (an episode of a
+      // trial from `ps trial`, a record a flow made). With it, a payload that is no command starts the play
+      const handed = msg.record !== undefined && msg.record !== null;
+      const command = commandOf(msg.payload) ?? (handed ? { command: 'start' as const } : null);
       if (!command) {
         node.warn(T('badCommand'));
         done();
@@ -249,6 +265,11 @@ export default function psPlayNode(RED: NodeAPI): void {
         show('red', 'ring', e instanceof Shown ? e.message : String((e as Error)?.message ?? e));
         done(e instanceof Error ? e : new Error(String(e)));
       };
+      if (handed) {
+        try { begin(hub, givenRecord(msg.record), speed, loop, true); } catch (e) { failed(e); return; }
+        done();
+        return;
+      }
       if (source === 'inline' || fetched) {
         try { begin(hub, fetched ?? inlineRecord(), speed, loop); } catch (e) { failed(e); return; }
         done();

@@ -20,7 +20,8 @@
     "NOTICE",
     "THIRD_PARTY_LICENSES",
     "README.md",
-    "README.ja.md"
+    "README.ja.md",
+    "examples"
   ],
   "bin": {
     "ps-nodered-mcp": "dist/bin/ps-nodered-mcp.js"
@@ -35,7 +36,8 @@
       "ps-play": "dist/nodes/ps-play.js",
       "ps-account": "dist/nodes/ps-account.js",
       "ps-pane": "dist/nodes/ps-pane.js",
-      "ps-frames": "dist/nodes/ps-frames.js"
+      "ps-frames": "dist/nodes/ps-frames.js",
+      "ps-trial": "dist/nodes/ps-trial.js"
     }
   },
   "scripts": {

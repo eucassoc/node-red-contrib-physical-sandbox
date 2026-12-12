@@ -235,7 +235,8 @@ makes every robot hit it: decide the floor. A 3DGS background is not checked (it
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
 The record is either this node's own (JSON pasted in, or "From a file" to read a record file of this computer)
-or a PS.com record (`handle/name` or `handle/name:version`). Its field suggests records as you type, as
+or a PS.com record (`handle/name` or `handle/name:version`); a message may hand one in as `msg.record` (the record
+itself or the path of its file), which is then played in place of the node's own. Its field suggests records as you type, as
 Node-RED's own suggestions do: from the first character, a moment after the last key, at most 10 from PS.com's
 catalog with the typed part in bold (name, handle/name and date); ↑ ↓ choose, Enter or a click takes one, Esc
 closes. Focused while empty, it suggests your own records (signed in) and the ones chosen lately in this
@@ -279,6 +280,34 @@ On the pane's "Stop the robot that hit", the states of a robot that stopped are 
 so a robot listening through `mqtt out` stops where the pane's does. On "Stop everything", the node pauses with
 every play and goes on with its button, a `resume` message, "Go on" in the `ps account` settings, or the agent's `ps_stream_resume`. Each start, stop, rewind, loop round and end of the node frees
 the robots that were stopped, and so does a deploy.
+
+## `ps trial`: trials of a simulated field
+
+`ps trial` runs a trial on this computer: a simulated field (MuJoCo) is run episode after episode from starts
+that differ, and each episode goes into the flow as it ends. The physics is psbx's
+([physical-sandbox](https://github.com/eucassoc/physical-sandbox), Python): the node starts
+`psbx sim trial run` as a child process and reads what it prints, so psbx has to be installed here
+(`pip install 'physical-sandbox[sim]'`; its command can be given in the node when it is not on the PATH).
+
+- `msg.payload` `start` begins a trial, `stop` ends it. An object (`{"command": "start", "episodes": 5, "seed": 9,
+  "vary": {...}}`) gives this start's own numbers.
+- Output 1, once per episode: `msg.payload` is the episode's line (`episode`, `seed`, `start`, `result`
+  `success` / `fail` / `unknown`, `reason`, `durationS`, `events`), `msg.record` the path of its record.
+- Output 2, at the end: the counts and the folder.
+- **An episode you choose goes to the pane through `ps play`**: wire output 1 into a `ps play` (through a `switch`
+  on `payload.result` for the failed ones only). `ps play` plays `msg.record` in place of its own record, and
+  "Send to the pane" (Position, Motion) works as for any record.
+
+Its settings: the field (`cell`, the OpenArm cell), what moves the machine (`pose`: fixed poses, no policy; or a
+LeRobot policy, with psbx's `[lerobot]` extra), how many episodes, the seed, how the starts vary
+(`{"box-1": {"dx": {"uniform": [-0.03, 0.03]}, "dy": [0, 0.02]}}`: metres and degrees from the item's home; a
+number is fixed, a list goes in turn, `uniform` is drawn for every episode), a task rules file that decides each
+episode's result (without one the field's own events do), and the output folder
+(`<userDir>/physical-sandbox/trials` by default; each start writes a new folder there).
+
+What comes out is what happened on this field from these starts; it says nothing about a real machine. The
+records and results stay in that folder on this computer. `examples/trial-to-pane.json` is a flow to import:
+a trial of five episodes whose failed episodes play in the pane.
 
 ## `ps frames`: the pane's picture into the flow
 

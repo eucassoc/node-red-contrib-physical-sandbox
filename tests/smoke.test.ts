@@ -111,7 +111,7 @@ test('GET /nodes lists the ps-in and ps-play node sets with their types, enabled
   assert.equal(status, 200);
   const sets = (JSON.parse(body) as any[]).filter((s) => s.module === 'node-red-contrib-physical-sandbox');
   const byName = Object.fromEntries(sets.map((s) => [s.name, s]));
-  for (const [name, type] of [['ps-in', 'ps in'], ['ps-play', 'ps play'], ['ps-account', 'ps account'], ['ps-pane', 'ps pane'], ['ps-frames', 'ps frames']]) {
+  for (const [name, type] of [['ps-in', 'ps in'], ['ps-play', 'ps play'], ['ps-account', 'ps account'], ['ps-pane', 'ps pane'], ['ps-frames', 'ps frames'], ['ps-trial', 'ps trial']]) {
     const set = byName[name];
     assert.ok(set, `no node set ${name} in ${body}`);
     assert.equal(set.err, undefined, `${name}: ${JSON.stringify(set.err)}`);
@@ -137,7 +137,7 @@ async function getLang(path: string, lang: string, accept = 'application/json'):
 }
 
 test('each node\'s catalog and help come in Japanese and in English', async () => {
-  for (const name of ['ps-in', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames']) {
+  for (const name of ['ps-in', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames', 'ps-trial']) {
     const catalogs: Record<string, any> = {};
     for (const lang of ['ja', 'en-US']) {
       catalogs[lang] = JSON.parse(await getLang(`/nodes/node-red-contrib-physical-sandbox/${name}/messages?lng=${lang}`, lang));
@@ -145,7 +145,10 @@ test('each node\'s catalog and help come in Japanese and in English', async () =
     }
     assert.match(catalogs.ja[name].label.name, /名前/);
     assert.equal(catalogs['en-US'][name].label.name, 'Name');
-    assert.notEqual(catalogs.ja[name].status.notLoaded, catalogs['en-US'][name].status.notLoaded);
+    // ps trial does not use the plugin: its own first thing to say is that psbx is not there
+    const key = name === 'ps-trial' ? 'noPsbx' : 'notLoaded';
+    assert.notEqual(catalogs.ja[name].status[key], undefined);
+    assert.notEqual(catalogs.ja[name].status[key], catalogs['en-US'][name].status[key]);
   }
   const ja = await getLang('/nodes', 'ja', 'text/html');
   const en = await getLang('/nodes', 'en-US', 'text/html');

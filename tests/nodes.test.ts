@@ -1174,3 +1174,56 @@ test('two ps play nodes on two flow tabs each play into their own scene, and the
   assert.deepEqual(real.scene().devices.map((d) => d.id), ['arm', 'box']);
   real.close();
 });
+
+// ---- msg.record: a record handed to ps play by the message (an episode of a trial, a record a flow made) ----
+
+const other = { ...record, traces: [{ deviceId: 'arm', samples: [{ t: 0, joints: { j: 9 } }] }] };
+
+test('ps play plays the record of msg.record in place of the node\'s own: an object as it is, a string as a file', async () => {
+  const clock = fakeClock(START);
+  const hub = stubHub({ clock, site: 'farm' });
+  await helper.load(withHub(hub), playFlow());
+  const out = collect('out');
+  const node = helper.getNode('play');
+  node.receive({ payload: 'start', record: other });
+  await settle();
+  assert.deepEqual(out.map((m) => m.payload.joints), [{ j: 9 }]);
+  // a file, and a payload that is no command (what `ps trial` sends: the episode's line) starts it
+  const { writeFileSync } = await import('node:fs');
+  const file = join(mkdtempSync(join(tmpdir(), 'ps-play-')), '0007.record.json');
+  writeFileSync(file, JSON.stringify({ ...other, traces: [{ deviceId: 'arm', samples: [{ t: 0, joints: { j: 7 } }] }] }));
+  node.receive({ payload: { episode: 7, result: 'fail' }, record: file });
+  await settle();
+  assert.deepEqual(out.map((m) => m.payload.joints), [{ j: 9 }, { j: 7 }]);
+  // without msg.record the node's own record plays, as before
+  node.receive({ payload: 'start' });
+  await settle();
+  assert.deepEqual(out.at(-1).payload.joints, { j: 0 });
+});
+
+test('ps play says so in red when msg.record is no record, and plays nothing', async () => {
+  const hub = stubHub({ clock: fakeClock(START) });
+  await helper.load(withHub(hub), playFlow());
+  const out = collect('out');
+  const node = helper.getNode('play');
+  const seen = statuses(node);
+  for (const bad of ['/no/such/file.record.json', 42, [record]]) {
+    node.receive({ payload: 'start', record: bad });
+    await settle();
+  }
+  assert.equal(out.length, 0);
+  assert.deepEqual(seen.filter((s) => s.fill === 'red').map((s) => s.text), Array(3).fill('msg.record の記録を読み込めませんでした'));
+  // a payload that is no command, without a record, is still refused with the old words
+  node.receive({ payload: { episode: 1 } });
+  await settle();
+  assert.equal(out.length, 0);
+});
+
+test('the position of a msg.record goes to the pane under the record\'s own name', async () => {
+  const opened: any[] = [];
+  const hub = { ...stubHub({ clock: fakeClock(START) }), open: (r: any, from: any) => { opened.push([r.name, from.file]); } };
+  await helper.load(withHub(hub), playFlow({ sendPosition: true, sendMotion: true }));
+  helper.getNode('play').receive({ payload: 'start', record: { ...other, name: 'pick-1 #7' } });
+  await settle();
+  assert.deepEqual(opened, [['pick-1 #7', 'pick-1 #7']]);
+});

@@ -27,6 +27,7 @@
       "badCommand": "msg.payload には start・stop・rewind のどれかを指定してください",
       "noInline": "記録の JSON を入れてください",
       "badInline": "記録の JSON を読み込めませんでした",
+      "badMsgRecord": "msg.record の記録を読み込めませんでした",
       "noRef": "記録の名前（handle/name）を指定してください",
       "badRef": "記録の名前は handle/name か handle/name:バージョン で指定してください",
       "fetching": "記録を取得中",
