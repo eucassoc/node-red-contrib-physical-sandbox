@@ -127,3 +127,63 @@ test('the prompt, the buttons and their words are the same for a 3D background',
   const answered = run(three.at(-1)!, { type: 'answered', edgesM: [2, 3] });
   assert.equal(answered.note, ja('floorDecided', { a: '2', b: '3' }));
 });
+
+// ---- the panel on the pane (mountFloorUi): no panel over the picture while the corners are clicked (2026-12-12) ----
+
+async function mountedFloor(fn: (o: any) => void) {
+  const { JSDOM } = await import('jsdom');
+  const { mountFloorUi } = await import('../../src/pane/floor-ui.js');
+  const dom = new JSDOM('<!doctype html><body><div id="bar"></div><section id="panel"></section></body>');
+  const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
+  Object.assign(globalThis, { document: dom.window.document, window: dom.window });
+  try {
+    const doc = dom.window.document;
+    const said: string[] = [];
+    const shown: boolean[] = [];
+    const overlay = doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as unknown as SVGSVGElement;
+    const floor = mountFloorUi({
+      root: doc.getElementById('panel')!, startRoot: doc.getElementById('bar')!, overlay,
+      api: { post: async () => ({}) } as any, pixelAt: (x, y) => ({ u: x, v: y }), pictureSize: () => ({ width: 100, height: 100 }),
+      onShown: (on) => shown.push(on), say: (text) => said.push(text),
+    });
+    const start = doc.querySelector('#bar [data-word="decideFloor"]') as HTMLButtonElement;
+    const key = (k: string) => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+    fn({ floor, said, shown, start, key, doc });
+  } finally {
+    dom.window.close();
+    for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
+  }
+}
+
+test('while the corners are clicked no panel covers the picture: what to do is said on the message line; the lengths come after the fourth', async () => {
+  await mountedFloor(({ floor, said, shown, start, doc }) => {
+    start.click();
+    assert.equal(shown.at(-1), false, 'no panel yet');
+    assert.equal(said.at(-1), ja('cornerNext', { n: 1 }));
+    for (const [i, at] of [[1, 1], [9, 1], [9, 9]].entries()) {
+      floor.click(at[0], at[1]);
+      assert.equal(said.at(-1), ja('cornerNext', { n: i + 2 }));
+      assert.equal(shown.at(-1), false);
+    }
+    floor.click(1, 9);
+    assert.equal(shown.at(-1), true, 'the panel, for the lengths');
+    assert.equal(said.at(-1), '', 'the message line says no corner any more');
+    assert.equal(doc.querySelector('#panel .ps-prompt')!.textContent, ja('lengthsHint'));
+  });
+});
+
+test('the corners being clicked are let go by 「床を決定」 again or by Esc', async () => {
+  await mountedFloor(({ floor, said, shown, start, key }) => {
+    start.click();
+    floor.click(1, 1);
+    assert.equal(start.disabled, false, 'pressed again, it stops');
+    start.click();
+    assert.equal(floor.picking(), false);
+    assert.equal(shown.at(-1), false);
+    start.click();
+    assert.equal(floor.picking(), true);
+    key('Escape');
+    assert.equal(floor.picking(), false);
+    assert.equal(said.at(-1), '', 'what to do is not left on the message line');
+  });
+});

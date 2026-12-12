@@ -189,8 +189,13 @@ export function mountFloorUi(opts: {
   }
 
   startButton.addEventListener('click', () => {
+    // Pressed again while the corners are clicked: they are let go (as Esc does)
+    if (state.step === 'corners') { go({ type: 'cancel' }); return; }
     if (!opts.pictureSize()) { if (opts.say) opts.say(word('needPicture')); else show(word('needPicture')); return; }
     go({ type: 'start', edges: known });
+  });
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && state.step === 'corners') go({ type: 'cancel' });
   });
   decideButton.addEventListener('click', () => { go({ type: 'decide' }); void send(); });
   overButton.addEventListener('click', () => go({ type: 'startOver' }));
@@ -221,8 +226,13 @@ export function mountFloorUi(opts: {
 
   function draw(): void {
     const active = state.step !== 'idle';
-    // In the bar the button stays, pressed while the floor is being decided (PS.com's bar keeps its buttons)
-    if (opts.startRoot) { startButton.setAttribute('aria-pressed', String(active)); startButton.disabled = active; } else startButton.hidden = active;
+    // **No panel over the picture while its corners are clicked** (2026-12-12, the owner: it covered
+    // them in the narrow pane): with a message line, what to do is said there, and the panel opens for
+    // the lengths once the fourth corner is in
+    const open = active && !(state.step === 'corners' && opts.say);
+    // In the bar the button stays, pressed while the floor is being decided (PS.com's bar keeps its
+    // buttons); while the corners are clicked, pressed again it lets them go
+    if (opts.startRoot) { startButton.setAttribute('aria-pressed', String(active)); startButton.disabled = active && state.step !== 'corners'; } else startButton.hidden = active;
     lengths.hidden = !active;
     actions.hidden = !active;
     decideButton.disabled = state.step !== 'lengths';
@@ -232,15 +242,19 @@ export function mountFloorUi(opts: {
       inputs.forEach((input, i) => { if (input.value !== edges[i]) input.value = edges[i]; });
     }
     const text = state.noteWord ? word(state.noteWord.key, state.noteWord.params) : state.note ?? floorPrompt(state);
-    if (!active && opts.say) {
+    if (!open && opts.say) {
       show(null);
-      if (text && text !== said) opts.say(text);
+      // Said once; a corner's line said before goes when there is nothing to say now
+      if (text !== said && (text || said)) opts.say(text ?? '');
       said = text;
     } else {
       show(text);
+      // In the panel now: the line said before goes
+      if (said && opts.say) opts.say('');
+      said = null;
     }
     drawMarks();
-    opts.onShown?.(active);
+    opts.onShown?.(open);
   }
 
   function drawMarks(): void {
