@@ -599,6 +599,7 @@ const floor = mountFloorUi({
   onStart: () => floorTools?.floorStarted(),
   onDecided: (answer, sent) => floorTools?.floorDecided(answer, sent),
   onByEye: () => floorTools?.byEye() ?? false,
+  byEyeOffered: () => Boolean(background && !shown3D),
 });
 let floorTools: FloorTools | null = null;
 floorPicking = () => floor.picking();

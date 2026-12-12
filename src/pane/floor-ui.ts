@@ -162,6 +162,8 @@ export function mountFloorUi(opts: {
   onDecided?: (answer: Record<string, any>, sent: Record<string, any>) => void;
   /** 「目で合わせる」 (PS.com's line-up by eye, reached through the other ways): true when it started. */
   onByEye?: () => boolean;
+  /** Whether the other ways are offered now (on a picture; not on a 3D background). */
+  byEyeOffered?: () => boolean;
 }): FloorUi {
   const { root, overlay, api } = opts;
   let state = idleFloor();
@@ -265,8 +267,9 @@ export function mountFloorUi(opts: {
     actions.hidden = !active;
     decideButton.disabled = state.step !== 'lengths';
     overButton.disabled = state.step === 'deciding';
-    otherButton.hidden = !active || Boolean(state.otherWays);
-    eyeButton.hidden = !active || !state.otherWays;
+    const offered = active && (opts.byEyeOffered?.() ?? true);
+    otherButton.hidden = !offered || Boolean(state.otherWays);
+    eyeButton.hidden = !offered || !state.otherWays;
     if (state.step !== 'idle') {
       const { edges } = state;
       inputs.forEach((input, i) => { if (input.value !== edges[i]) input.value = edges[i]; });

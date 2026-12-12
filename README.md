@@ -107,6 +107,19 @@ was put on).
 - **Floor.** Click the four corners of a rectangle on the ground in the picture (1 to 4, going round), enter
   the lengths of edges 1→2 and 2→3 in metres, and press "Decide". The robots are placed on this floor
   at real scale.
+- **Fixed points.** On a photo, a video or a camera, once the floor is decided the pane asks, as PS.com's video
+  screen does, whether it sits on the floor in the picture: drag a floor corner (an orange square) if not. Click
+  four things that do not move where they meet the floor (a column's foot, a shelf's leg) to make them fixed
+  points (right-click one to add a height above it). After "Decide", while a video or the camera plays, the
+  points are followed and the picture lined up again when the camera moves; points lost turn the band red until
+  the floor is specified again. The small pictures round the points stay in this browser (IndexedDB) and are
+  sent neither to Node-RED nor to PS.com: Node-RED keeps only where the points are (site coordinates) and how the
+  picture was lined up, with the scene.
+- **Line up by eye.** Under "Decide the floor", "Other ways" then "Line up by eye" lays the floor frame (or a 1 m
+  grid with no floor) on the picture: drag it to slide it, drag the Look down, Tilt and Height icons up or down,
+  click Turn for a quarter turn, zoom with ＋ and − (or the wheel), and press "Done".
+- **Show floor.** On a photo, a video or a camera, "Show floor" in the bar shows or hides the floor frame (or the
+  1 m grid with no floor) over the picture. With no background the grid is always shown.
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
   Without a connection to PS.com, only the robots on this computer are listed.
