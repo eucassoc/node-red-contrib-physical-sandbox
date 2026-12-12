@@ -52,7 +52,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 import { applyState, decode, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import {
-  asVersion3, backgroundOfAnchor, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
+  asVersion3, backgroundOfAnchor, isFileBackground, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
 } from '../core/stream.js';
 import { PsComClient, tokenFileIn, type LoginStatus } from '../core/pscom-client.js';
 import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type SentCopy } from '../core/unsent.js';
@@ -393,7 +393,8 @@ export function normalizeScene(raw: unknown, site: string): Scene {
         ...((bg.kind === 'splat' || bg.kind === 'usd') && typeof bg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(bg.sha256)
           && Number.isFinite(bg.bytes) && bg.bytes >= 0 ? { sha256: bg.sha256, bytes: bg.bytes } : {}),
       }
-      : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg) : null,
+      : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg)
+        : isObject(bg) && bg.kind === 'camera' ? { kind: 'camera' } : null,
     camera: isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null,
     floor: isObject(floor) && Array.isArray(floor.corners) && floor.corners.length === 4 && floor.corners.every(isPoint)
       && Array.isArray(floor.edgesM) && floor.edgesM.length === 2 && floor.edgesM.every((e: unknown) => Number.isFinite(e) && (e as number) > 0)
@@ -493,7 +494,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     // The picture is the person's file: when it is gone, so is the background
     // (a public background is no file: it stays)
     const bg = restored.background;
-    if (bg && bg.kind !== 'geo' && !existsSync(join(dirs.backgrounds, bg.name))) restored.background = null;
+    if (isFileBackground(bg) && !existsSync(join(dirs.backgrounds, bg.name))) restored.background = null;
     return restored;
   }
 
@@ -1733,7 +1734,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function backgroundsInUse(): string[] {
     const names = new Set<string>();
     for (const s of [scene, ...[...parked.values()].map((p) => p.scene)]) {
-      if (s.background && s.background.kind !== 'geo') names.add(s.background.name);
+      if (isFileBackground(s.background)) names.add(s.background.name);
     }
     return [...names];
   }

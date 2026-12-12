@@ -24,6 +24,7 @@ import {
 } from '../core/machines.js';
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
+import { isFileBackground } from '../core/stream.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
 import { floorFromPoints, type Point3 } from '../pscom/bg3d/floor-points.js';
 import { usdOutsideRefsOfFile } from '../core/usd-refs.js';
@@ -416,7 +417,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   app.get(`${P}/scene/background`, read, handle((req, res) => {
     const bg = hub.scene().background;
     // A public background is drawn by the pane from its place: there is no file to send
-    const file = bg && bg.kind !== 'geo' ? join(hub.dirs.backgrounds, bg.name) : null;
+    const file = isFileBackground(bg) ? join(hub.dirs.backgrounds, bg.name) : null;
     if (!file || !existsSync(file)) throw new Answer(404, WORDS.noBackground, 'no-background');
     const head = Buffer.alloc(16);
     const fd = openSync(file, 'r');
@@ -449,6 +450,19 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     if (!place) throw new Answer(400, WORDS.badGeoPlace, 'bad-place');
     const scene = hub.setScene({ background: { kind: 'geo', lat: place.lat, lon: place.lon, bearingDeg: 90 }, camera: null });
     res.json({ background: scene.background });
+  }));
+
+  // This computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12): `{on: true}` or
+  // `{off: true}`. Nothing of the camera comes here: each pane opens the camera of its own computer.
+  // The floor and the camera solved stay (as with a new picture): a camera on a stand is decided once
+  app.post(`${P}/scene/background-camera`, write, jsonBody, handle((req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    if (body.off === true) {
+      if (hub.scene().background?.kind === 'camera') hub.setScene({ background: null });
+    } else if (body.on === true) {
+      hub.setScene({ background: { kind: 'camera' } });
+    } else throw new Answer(400, WORDS.badCameraBackground, 'bad-camera');
+    res.json({ background: hub.scene().background });
   }));
 
   // The site whose messages the scene takes: `{site}`, or the plugin's own with none (「現地をもとに戻す」)

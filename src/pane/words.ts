@@ -9,6 +9,18 @@ export const WORDS = {
   backgroundHint: { ja: '映像（画像か動画）を選択してください。このパソコンの中だけに置かれ、PS.com には送られません', en: 'Choose a still or a video. It stays on this computer and is never sent to PS.com' },
   backgroundSent: { ja: '背景を {name} にしました', en: 'The background is now {name}' },
   backgroundLost: { ja: '背景の映像を取得できませんでした', en: 'The background could not be fetched' },
+  // this computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12)
+  openCamera: { ja: 'カメラを使う', en: 'Use a camera' },
+  cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像はこのパソコンの中だけで使われ、Node-RED にも PS.com にも送られません', en: 'A camera connected to this computer as the background. The picture stays in this computer and is sent neither to Node-RED nor to PS.com' },
+  camera: { ja: 'カメラ', en: 'Camera' },
+  cameraN: { ja: 'カメラ {n}', en: 'Camera {n}' },
+  cameraShown: { ja: 'カメラの映像を背景にしました', en: 'The camera is now the background' },
+  cameraDenied: { ja: 'カメラを使えませんでした。ブラウザでカメラの使用を許可するか、録画・写真を選択してください', en: 'The camera could not be used. Allow the camera in the browser, or choose a recording or photo' },
+  cameraMissing: { ja: 'このブラウザではカメラを使えません（Node-RED を localhost か https で開いてください）。録画・写真を選択してください', en: 'This browser cannot use a camera here (open Node-RED on localhost or over https). Choose a recording or photo' },
+  // a video's playback (PS.com #video-playback)
+  play: { ja: '再生', en: 'Play' },
+  pause: { ja: '一時停止', en: 'Pause' },
+  seek: { ja: '位置', en: 'Position' },
   // a public background by latitude and longitude (PS.com geo-background.js)
   geoLabel: { ja: '住所や緯度経度で背景を表示', en: 'Show a background by address or latitude and longitude' },
   geoShow: { ja: '表示', en: 'Show' },

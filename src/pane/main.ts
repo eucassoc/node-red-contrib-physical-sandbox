@@ -10,10 +10,11 @@ import { mountFlowTabs } from './flow-tabs.js';
 import { mountPlaceUi } from './place-ui.js';
 import { collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
-import { buttonOf, labelOf, lang, say as word, setLang, type WordKey } from './words.js';
+import { buttonOf, labelOf, lang, onLang, say as word, setLang, type WordKey } from './words.js';
 import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
 import { parseLatLon } from '../pscom/geo-frame.js';
 import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
+import { CameraError, listCameras, openCamera, type OpenCamera } from './video-source.js';
 
 type Json = Record<string, any>;
 
@@ -95,14 +96,125 @@ let backgroundUrl: string | null = null;
 let backgroundKey: string | null = null;
 let backgroundSize: { width: number; height: number } | null = null;
 
+/** This computer's camera while it is the background (2026-12-12): its stream is stopped with it. */
+let cameraOpen: OpenCamera | null = null;
+const CAMERA_KEY = 'ps-pane-camera';
+
 function dropBackground(): void {
   background?.remove();
   if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+  cameraOpen?.dispose();
+  cameraOpen = null;
   background = null;
   backgroundUrl = null;
   backgroundSize = null;
   stage.setBackground(null, null);
+  showPlayback(null);
+  void showCameraChoice();
 }
+
+/** The background element in place: shown behind the stage, the stage told its size. */
+function putBackground(element: HTMLImageElement | HTMLVideoElement, size: { width: number; height: number }, url: string | null, camera: OpenCamera | null = null): void {
+  background?.remove();
+  if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+  if (cameraOpen && cameraOpen !== camera) cameraOpen.dispose();
+  cameraOpen = camera;
+  element.className = 'ps-background';
+  background = element;
+  backgroundUrl = url;
+  backgroundSize = size;
+  stageBox.prepend(element);
+  stage.setBackground(element, size);
+  showPlayback(element instanceof HTMLVideoElement && !camera ? element : null);
+  void showCameraChoice();
+}
+
+/**
+ * This computer's camera as the background: the one chosen last here (kept in this browser), or the
+ * browser's own choice. A camera refused is said, and the background stays empty until asked again.
+ */
+async function showCamera(key: string, deviceId: string | null = null): Promise<void> {
+  let kept: string | null = null;
+  try { kept = storage()?.getItem(CAMERA_KEY) ?? null; } catch { /* none */ }
+  let opened: OpenCamera;
+  try {
+    opened = await openCamera(deviceId ?? kept).catch((e: unknown) => {
+      // The camera kept here is gone (unplugged): the browser's own choice instead
+      if (!deviceId && kept && e instanceof CameraError && e.key === 'cameraDenied') return openCamera(null);
+      throw e;
+    });
+  } catch (e) {
+    dropBackground();
+    say(word(e instanceof CameraError ? e.key : 'cameraDenied'));
+    return;
+  }
+  if (backgroundKey !== key) { opened.dispose(); return; } // another came meanwhile
+  try { if (opened.deviceId) storage()?.setItem(CAMERA_KEY, opened.deviceId); } catch { /* not kept */ }
+  putBackground(opened.element, { width: opened.width, height: opened.height }, null, opened);
+  say(word('cameraShown'));
+}
+
+// The camera to use, beside 背景 ▾ while a camera is the background and there is more than one
+const cameraSelect = document.createElement('select');
+cameraSelect.id = 'ps-camera';
+cameraSelect.hidden = true;
+const cameraAria = () => { cameraSelect.setAttribute('aria-label', word('camera')); };
+async function showCameraChoice(): Promise<void> {
+  const cameras = cameraOpen ? await listCameras() : [];
+  cameraSelect.hidden = cameras.length < 2;
+  cameraAria();
+  cameraSelect.replaceChildren(...cameras.map((c) => {
+    const option = document.createElement('option');
+    option.value = c.deviceId;
+    option.textContent = c.label ?? word('cameraN', { n: c.n });
+    option.selected = c.deviceId === cameraOpen?.deviceId;
+    return option;
+  }));
+}
+cameraSelect.addEventListener('change', () => {
+  if (backgroundKey === 'camera') void showCamera('camera', cameraSelect.value || null);
+});
+
+// A video's playback (PS.com #video-playback): pause, play, and where in it, while a video is the background
+const playback = document.createElement('span');
+playback.id = 'ps-playback';
+playback.hidden = true;
+const playButton = buttonOf('pause');
+const seek = document.createElement('input');
+Object.assign(seek, { type: 'range', min: '0', max: '1000', value: '0', id: 'ps-seek' });
+playback.append(playButton, seek);
+let playbackOf: HTMLVideoElement | null = null;
+let seeking = false;
+function drawPlayButton(): void {
+  const key: WordKey = playbackOf && !playbackOf.paused ? 'pause' : 'play';
+  playButton.dataset.word = key;
+  playButton.textContent = word(key);
+  seek.setAttribute('aria-label', word('seek'));
+}
+const onVideoTime = (): void => {
+  if (!playbackOf || seeking || !(playbackOf.duration > 0)) return;
+  seek.value = String(Math.round((playbackOf.currentTime / playbackOf.duration) * 1000));
+};
+function showPlayback(video: HTMLVideoElement | null): void {
+  if (playbackOf) for (const e of ['timeupdate', 'play', 'pause']) playbackOf.removeEventListener(e, e === 'timeupdate' ? onVideoTime : drawPlayButton);
+  playbackOf = video;
+  playback.hidden = !video;
+  if (!video) return;
+  video.addEventListener('timeupdate', onVideoTime);
+  video.addEventListener('play', drawPlayButton);
+  video.addEventListener('pause', drawPlayButton);
+  drawPlayButton();
+  onVideoTime();
+}
+playButton.addEventListener('click', () => {
+  if (!playbackOf) return;
+  if (playbackOf.paused) void playbackOf.play().catch(() => undefined); else playbackOf.pause();
+});
+seek.addEventListener('input', () => {
+  seeking = true;
+  if (playbackOf && playbackOf.duration > 0) playbackOf.currentTime = (Number(seek.value) / 1000) * playbackOf.duration;
+});
+seek.addEventListener('change', () => { seeking = false; });
 
 // ---- a public background: the credit, always on the stage while it is shown ----
 
@@ -222,7 +334,7 @@ async function showGeo(place: GeoPlace): Promise<void> {
 
 /** The scene's background, fetched again when it changed (or this pane just sent a new one). */
 async function showBackground(bg: PaneScene['background'], force = false): Promise<void> {
-  const key = bg ? (bg.kind === 'geo' ? `geo:${bg.lat},${bg.lon},${bg.bearingDeg}` : `${bg.kind}:${bg.name}`) : null;
+  const key = bg ? (bg.kind === 'geo' ? `geo:${bg.lat},${bg.lon},${bg.bearingDeg}` : bg.kind === 'camera' ? 'camera' : `${bg.kind}:${bg.name}`) : null;
   if (key === backgroundKey && !force) return;
   backgroundKey = key;
   if (bg?.kind === 'geo') { await showGeo(bg); return; }
@@ -231,6 +343,7 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   void stage.setGeo(null);
   drawCredit(null);
   if (!bg) { dropBackground(); drop3D(); return; }
+  if (bg.kind === 'camera') { drop3D(); await showCamera(key!); return; }
   if (bg.kind === 'splat' || bg.kind === 'usd') { await show3D(bg as { kind: 'splat' | 'usd'; name: string }, key!); return; }
   drop3D();
   let blob: Blob;
@@ -246,7 +359,6 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
   if (backgroundKey !== key) return; // another came meanwhile
   const url = URL.createObjectURL(blob);
   const element = bg.kind === 'video' ? document.createElement('video') : document.createElement('img');
-  element.className = 'ps-background';
   element.src = url;
   if (element instanceof HTMLVideoElement) {
     Object.assign(element, { muted: true, loop: true, autoplay: true, playsInline: true });
@@ -259,13 +371,7 @@ async function showBackground(bg: PaneScene['background'], force = false): Promi
     ? { width: element.videoWidth, height: element.videoHeight }
     : { width: element.naturalWidth, height: element.naturalHeight };
   if (backgroundKey !== key || !(size.width > 0 && size.height > 0)) { URL.revokeObjectURL(url); return; }
-  background?.remove();
-  if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
-  background = element;
-  backgroundUrl = url;
-  backgroundSize = size;
-  stageBox.prepend(element);
-  stage.setBackground(element, size);
+  putBackground(element, size, url);
 }
 
 // ---- the bar (PS.com's #video-bar): 背景 ▾, 床を決定, 配置, 記録 ▾ ----
@@ -302,6 +408,16 @@ chooseInput.accept = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video
 chooseLabel.append(chooseInput);
 const backgroundHint = labelOf('backgroundHint', 'p');
 backgroundHint.className = 'ps-hint';
+const cameraButton = buttonOf('openCamera', 'ps-button ps-menu-item');
+const cameraHint = labelOf('cameraHint', 'p');
+cameraHint.className = 'ps-hint';
+cameraButton.addEventListener('click', () => {
+  closeMenus();
+  showFound(null);
+  // Asked again: the camera opens again (one refused before, now allowed)
+  void api.post('scene/background-camera', { on: true }).then((answer) => showBackground(answer.background ?? null, true))
+    .catch((e: unknown) => say(e instanceof PaneError ? e.message : word('failed')));
+});
 const geoOpenButton = buttonOf('geoLabel', 'ps-button ps-menu-item');
 const geoOffButton = buttonOf('geoOff', 'ps-button ps-menu-item');
 // A 3DGS and a USD (2026-12-10), after the old items, each a file chooser as 「背景を選択」
@@ -319,7 +435,7 @@ const open3D = OPEN_3D.flatMap((item) => {
   hint.className = 'ps-hint';
   return [label, hint];
 });
-backgroundMenu.items.append(chooseLabel, backgroundHint, geoOpenButton, geoOffButton, ...open3D);
+backgroundMenu.items.append(chooseLabel, backgroundHint, cameraButton, cameraHint, geoOpenButton, geoOffButton, ...open3D);
 // A 3DGS's collision mesh (2026-12-11): only while a 3DGS is the background
 const collisionLabel = labelOf(OPEN_COLLISION.word, 'label');
 collisionLabel.className = 'ps-button ps-file ps-menu-item';
@@ -430,7 +546,17 @@ async function sendTyped(): Promise<void> {
 }
 geoShowButton.addEventListener('click', () => { void sendTyped(); });
 geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void sendTyped(); } });
-geoOffButton.addEventListener('click', () => { closeMenus(); showFound(null); void sendPlace({ off: true }); });
+geoOffButton.addEventListener('click', () => {
+  closeMenus();
+  showFound(null);
+  // The camera is taken away as a town is (a picture or a 3D file of this computer stays)
+  if (backgroundKey === 'camera') {
+    void api.post('scene/background-camera', { off: true }).then((answer) => showBackground(answer.background ?? null, true))
+      .catch((e: unknown) => say(e instanceof PaneError ? e.message : word('failed')));
+    return;
+  }
+  void sendPlace({ off: true });
+});
 
 chooseInput.addEventListener('change', () => {
   const file = chooseInput.files?.[0];
@@ -503,7 +629,8 @@ holdingRobot = () => place.holding();
 const saveMenu = barMenu('records');
 const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
-bar.append(backgroundMenu.menu, floorStart, placeSelect, devicesSelect, saveMenu.menu);
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeSelect, devicesSelect, saveMenu.menu);
+onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
 const flowTabs = mountFlowTabs({ root: byId<HTMLDivElement>('ps-flows'), api, say });

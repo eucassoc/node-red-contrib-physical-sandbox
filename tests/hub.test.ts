@@ -346,6 +346,10 @@ test('a scene\'s background name with a path separator or .. is not taken', () =
   assert.deepEqual(normalizeScene({ background: { kind: 'still', name: 'site photo.png' } }, 'local').background, { kind: 'still', name: 'site photo.png' });
 });
 
+test("the pane's camera as a background is kept as the kind alone", () => {
+  assert.deepEqual(normalizeScene({ background: { kind: 'camera', name: 'x', deviceId: 'abc' } }, 'local').background, { kind: 'camera' });
+});
+
 test('a public background is taken by its place, checked; anything else on it is dropped', () => {
   assert.deepEqual(normalizeScene({ background: { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 450, name: 'x' } }, 'local').background,
     { kind: 'geo', lat: 42.65132, lon: 143.18545, bearingDeg: 90 });

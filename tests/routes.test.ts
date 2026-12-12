@@ -100,6 +100,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/background', 'flows.write'],
       ['POST', '/physical-sandbox/scene/site', 'flows.write'],
       ['POST', '/physical-sandbox/scene/background-geo', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/background-camera', 'flows.write'],
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
@@ -178,6 +179,34 @@ test('a public background is set by its place: the camera goes back to the orbit
     r = await s.call('POST', '/physical-sandbox/scene/background-geo', { lat: 35.68, lon: 139.76 });
     assert.deepEqual(r.json.background, { kind: 'geo', lat: 35.68, lon: 139.76, bearingDeg: 90 });
     r = await s.call('POST', '/physical-sandbox/scene/background-geo', { off: true });
+    assert.equal(r.status, 200);
+    assert.equal(s.hub.scene().background, null);
+  } finally { await s.close(); }
+});
+
+// 2026-12-12: this computer's camera as the background (PS.com 「カメラを使う」): no file, kept over a restart
+test("the pane's camera is a background of no file: the floor and the camera solved stay, the old picture goes, off takes it away", async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'yard.png' } });
+    const solved = { intr: { fx: 1 }, extr: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } };
+    s.hub.setScene({ camera: solved });
+    let r = await s.call('POST', '/physical-sandbox/scene/background-camera', { on: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.background, { kind: 'camera' });
+    assert.deepEqual(s.hub.scene().camera, solved, 'a camera on a stand is decided once');
+    assert.deepEqual(s.red.retained('ps-pane/scene').background, { kind: 'camera' });
+    assert.deepEqual(s.hub.backgroundsInUse(), [], 'the camera has no file to keep');
+    // nothing to send as a file
+    assert.equal((await fetch(`${s.base}/physical-sandbox/scene/background`)).status, 404);
+    // a town's off does not take the camera away; the camera's off does
+    r = await s.call('POST', '/physical-sandbox/scene/background-geo', { off: true });
+    assert.deepEqual(s.hub.scene().background, { kind: 'camera' });
+    r = await s.call('POST', '/physical-sandbox/scene/background-camera', {});
+    assert.equal(r.status, 400);
+    assert.equal(r.json.reason, 'bad-camera');
+    assert.ok(r.json.message.ja && r.json.message.en);
+    r = await s.call('POST', '/physical-sandbox/scene/background-camera', { off: true });
     assert.equal(r.status, 200);
     assert.equal(s.hub.scene().background, null);
   } finally { await s.close(); }

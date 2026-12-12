@@ -305,5 +305,5 @@ test('the background menu has the two new items, in both languages, after the ol
   assert.equal(PANE.splatHint.en, 'A large .ply opens faster once converted to .spz, which is much smaller. The file stays on this computer and is never sent to PS.com (1 GB at most)');
   // After the old items, which stay as they were
   const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
-  assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, backgroundHint, geoOpenButton, geoOffButton, \.\.\.open3D\)/);
+  assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, backgroundHint, cameraButton, cameraHint, geoOpenButton, geoOffButton, \.\.\.open3D\)/);
 });

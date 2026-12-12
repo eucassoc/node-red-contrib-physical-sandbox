@@ -47,7 +47,7 @@
           .text(psEditorSay('openWindow'))
           .appendTo(bar)
           .on('click', function () { window.open(PANE_URL, 'physical-sandbox-pane'); });
-        var iframe = $('<iframe class="ps-pane-frame" title="Physical Sandbox" style="flex:1;min-height:0;width:100%;border:0"></iframe>')
+        var iframe = $('<iframe class="ps-pane-frame" title="Physical Sandbox" allow="camera" style="flex:1;min-height:0;width:100%;border:0"></iframe>')
           .appendTo(content);
 
         RED.sidebar.addTab({

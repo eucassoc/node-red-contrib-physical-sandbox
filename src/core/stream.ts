@@ -58,6 +58,14 @@ export function backgroundOfAnchor(raw: unknown): GeoBackground | null {
   return anchor ? { kind: 'geo', ...anchor } : null;
 }
 
+/** A background that is a file kept by the plugin (a picture, a video, a 3DGS, a USD). */
+export interface FileBackground { kind: 'still' | 'video' | 'splat' | 'usd'; name: string; sha256?: string; bytes?: number }
+/** The pane's own computer's camera as the background: no file, no name (2026-12-12). */
+export interface CameraBackground { kind: 'camera' }
+/** Whether a background is a file kept by the plugin (not a town, not a camera). */
+export const isFileBackground = (bg: unknown): bg is FileBackground =>
+  typeof bg === 'object' && bg !== null && ['still', 'video', 'splat', 'usd'].includes((bg as { kind?: unknown }).kind as string);
+
 /** 「場」: what the pane shows a stream on. */
 export interface Scene {
   site: string;
@@ -66,9 +74,11 @@ export interface Scene {
    * A picture of this computer (`still`, `video`), a 3D background file of this computer (`splat`:
    * a 3DGS .ply or .spz; `usd`: a USD made into one file; 2026-12-10; with the file's sha256 and size, which its .frame.json is
    * matched to), or a public background at
-   * a place (`geo`, PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26).
+   * a place (`geo`, PS.com geo-background.js: PLATEAU and GSI, drawn round the site's origin; 2026-11-26),
+   * or a camera connected to the computer the pane runs on (`camera`, PS.com 「カメラを使う」; 2026-12-12):
+   * no file, nothing of it reaches Node-RED; each pane opens its own computer's camera.
    */
-  background: { kind: 'still' | 'video' | 'splat' | 'usd'; name: string; sha256?: string; bytes?: number } | GeoBackground | null;
+  background: FileBackground | GeoBackground | CameraBackground | null;
   camera: { intr: unknown; extr: unknown } | null;
   /**
    * The floor's four corners in the site frame (y up, metres): corner 1 at the origin and 1→2
