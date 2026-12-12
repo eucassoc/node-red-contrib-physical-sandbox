@@ -208,13 +208,16 @@ export function mountFloorUi(opts: {
   }
 
   function start(): void {
-    // Pressed again while the corners are clicked: they are let go (as Esc does)
-    if (state.step === 'corners') { go({ type: 'cancel' }); return; }
     if (!opts.pictureSize()) { if (opts.say) opts.say(word('needPicture')); else show(word('needPicture')); return; }
     opts.onStart?.();
     go({ type: 'start', edges: known });
   }
-  startButton.addEventListener('click', start);
+  startButton.addEventListener('click', () => {
+    // Pressed again while the corners are clicked: they are let go (as Esc does). Only the button:
+    // start() is called from elsewhere too (the fixed points' 床をもう一度指定する)
+    if (state.step === 'corners') { go({ type: 'cancel' }); return; }
+    start();
+  });
   otherButton.addEventListener('click', () => go({ type: 'otherWays' }));
   eyeButton.addEventListener('click', () => {
     if (!opts.onByEye?.()) return;
