@@ -6,6 +6,7 @@
  */
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
 import { mountFloorUi } from './floor-ui.js';
+import { mountFloorTools, type FloorTools } from './floor-tools.js';
 import { mountFlowTabs } from './flow-tabs.js';
 import { mountPlaceUi } from './place-ui.js';
 import { collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
@@ -594,7 +595,12 @@ const floor = mountFloorUi({
   eye: () => stage.backgroundEye(),
   onShown: (shown) => { floorPanel.hidden = !shown; },
   say,
+  // 床を表示, the line-up by eye and the fixed points (floor-tools.ts), on a picture
+  onStart: () => floorTools?.floorStarted(),
+  onDecided: (answer, sent) => floorTools?.floorDecided(answer, sent),
+  onByEye: () => floorTools?.byEye() ?? false,
 });
+let floorTools: FloorTools | null = null;
 floorPicking = () => floor.picking();
 canvas.addEventListener('click', (event) => {
   floor.click(event.clientX, event.clientY);
@@ -669,6 +675,16 @@ onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitl
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
 const flowTabs = mountFlowTabs({ root: byId<HTMLDivElement>('ps-flows'), api, say });
 
+// 床を表示, the line-up by eye (its icons, ＋／−) and the fixed points: PS.com's video screen (floor-tools.ts)
+floorTools = mountFloorTools({
+  stage, stageBox, canvas, api, say, startCorners: () => floor.start(),
+  media: () => (background && backgroundSize && !shown3D
+    ? { element: background, ...backgroundSize, kind: backgroundKey === 'camera' ? 'camera' : background instanceof HTMLVideoElement ? 'video' : 'image' }
+    : null),
+});
+bar.append(floorTools.barItem);
+byId<HTMLDivElement>('ps-bands').prepend(...floorTools.bands);
+
 // ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
 
 const bands = byId<HTMLDivElement>('ps-bands');
@@ -678,7 +694,7 @@ function drawBands(status: PaneStatus): void {
   if (playingText) lines.push({ text: playingText });
   for (const text of collisionLines(status)) lines.push({ text, error: true });
   for (const { text } of unsentLines(status)) lines.push({ text, error: true });
-  bands.replaceChildren(...lines.map(({ text, error }) => Object.assign(document.createElement('span'), { textContent: text, className: error ? 'ps-error' : '' })));
+  bands.replaceChildren(...(floorTools?.bands ?? []), ...lines.map(({ text, error }) => Object.assign(document.createElement('span'), { textContent: text, className: error ? 'ps-error' : '' })));
 }
 
 // ---- what the hub says ----
@@ -714,7 +730,7 @@ const handlers: PaneHandlers = {
     if (shown3D && JSON.stringify(shown.floor ?? null) !== frameFloor) void showFrame();
     place.setScene(shown, stage.missing());
     const ids = JSON.stringify(shown.devices.map((d) => d.id));
-    void stage.setScene(shown).then(() => {
+    void stage.setScene(floorTools?.sceneSeen(shown) as PaneScene ?? shown).then(() => {
       if (scene !== shown) return;
       place.setScene(shown, stage.missing());
       // A new set of devices on the empty stage: the orbit camera takes them all in

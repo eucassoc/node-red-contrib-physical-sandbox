@@ -916,3 +916,21 @@ def Mesh "Shelf"
   move(11.8, 4);
   assert.deepEqual(told.at(-1), ['left', 'object', 4]);
 });
+
+test('床を表示: over a picture the floor\'s frame is drawn only when asked; on the empty stage always', async () => {
+  const { stage } = makeStage();
+  const floor = { corners: [{ x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }, { x: 3, y: 0, z: 4 }, { x: 0, y: 0, z: 4 }], edgesM: [3, 4] as [number, number] };
+  await stage.setScene(scene([], { floor }));
+  const line = () => (stage as any).scene.getObjectByName('floor');
+  assert.equal(line().visible, true);
+  stage.setFloorShown(false);
+  assert.equal(line().visible, true, 'the empty stage always shows its floor');
+  stage.setBackground({ style: {} }, { width: 1280, height: 720 });
+  assert.equal(line().visible, false);
+  // Drawn again with the scene: still as asked
+  await stage.setScene(scene([], { floor }));
+  assert.equal(line().visible, false);
+  stage.setFloorShown(true);
+  assert.equal(line().visible, true);
+  stage.dispose();
+});

@@ -486,7 +486,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
       const solved = poseFromFloorQuad(clicks, scene.floor.corners, { ...size, allowMirror: false });
       if (!solved?.extr) throw refused(solved?.reason);
       hub.setScene({ camera: { intr: solved.intr, extr: solved.extr }, ...dropFixedSite() });
-      res.json({ residualPx: solved.residualPx, residualM: solved.residualM ?? null, mirrored: false, edgesM: scene.floor.edgesM, derived: false, camera: { intr: solved.intr, extr: solved.extr } });
+      res.json({ residualPx: solved.residualPx, residualM: solved.residualM ?? null, mirrored: false, edgesM: scene.floor.edgesM, derived: false, camera: { intr: solved.intr, extr: solved.extr }, floor: hub.scene().floor });
       return;
     }
 
@@ -508,7 +508,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     });
     res.json({
       residualPx: solved.residualPx, residualM: solved.residualM ?? null, mirrored: solved.mirrored, edgesM: [edge12M, edge23M], derived: found.derived,
-      camera: { intr: solved.intr, extr: solved.extr },
+      camera: { intr: solved.intr, extr: solved.extr }, floor: hub.scene().floor,
     });
   }));
 

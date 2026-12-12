@@ -1726,6 +1726,7 @@ test('POST scene/camera takes a camera lined up by eye on a picture, checked, an
     r = await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
     assert.equal(r.status, 200, r.text);
     assert.ok(r.json.camera?.intr && r.json.camera?.extr, 'the floor\'s answer carries the camera it solved');
+    assert.deepEqual(r.json.floor, s.hub.scene().floor, 'and the floor');
     const floor = s.hub.scene().floor;
     r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera() });
     assert.equal(r.status, 200, r.text);

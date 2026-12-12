@@ -144,7 +144,7 @@ async function mountedFloor(fn: (o: any) => void) {
     const floor = mountFloorUi({
       root: doc.getElementById('panel')!, startRoot: doc.getElementById('bar')!, overlay,
       api: { post: async () => ({}) } as any, pixelAt: (x, y) => ({ u: x, v: y }), pictureSize: () => ({ width: 100, height: 100 }),
-      onShown: (on) => shown.push(on), say: (text) => said.push(text),
+      onShown: (on) => shown.push(on), say: (text) => said.push(text), onByEye: () => true,
     });
     const start = doc.querySelector('#bar [data-word="decideFloor"]') as HTMLButtonElement;
     const key = (k: string) => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }));
@@ -172,6 +172,13 @@ test('while the corners are clicked no panel covers the picture: what to do is s
   });
 });
 
+test('a floor too flat to solve goes back to the corners from the first, with the other ways (the panel shows them until a corner is clicked)', () => {
+  const flat = run(idleFloor(), { type: 'start' }, click(1, 1), click(2, 1), click(2, 2), click(1, 2), { type: 'edge', index: 0, text: '4' }, { type: 'edge', index: 1, text: '3' }, { type: 'decide' }, { type: 'refused', note: 'flat', flat: true });
+  assert.equal(flat.step, 'corners');
+  assert.deepEqual((flat as any).corners, [], 'the corners are clicked again from the first');
+  assert.equal((flat as any).otherWays, true);
+});
+
 test('the corners being clicked are let go by 「床を決定」 again or by Esc', async () => {
   await mountedFloor(({ floor, said, shown, start, key }) => {
     start.click();
@@ -186,4 +193,19 @@ test('the corners being clicked are let go by 「床を決定」 again or by Esc
     assert.equal(floor.picking(), false);
     assert.equal(said.at(-1), '', 'what to do is not left on the message line');
   });
+});
+
+test('a floor too flat to solve offers the other ways; 「ほかの方法」 offers them too, and a new start does not', () => {
+  const corners = run(idleFloor(), { type: 'start' }, click(1, 1), click(2, 1), click(2, 2), click(1, 2), { type: 'edge', index: 0, text: '4' }, { type: 'edge', index: 1, text: '3' }, { type: 'decide' });
+  const flat = run(corners, { type: 'refused', note: 'flat', flat: true });
+  assert.equal(flat.step, 'corners');
+  assert.equal(flat.otherWays, true);
+  // Kept through the next refusal (a wrong order), as PS.com's otherWays is
+  const again = run(flat, click(1, 1), click(2, 1), click(2, 2), click(1, 2), { type: 'decide' }, { type: 'refused', note: 'reversed' });
+  assert.equal(again.otherWays, true);
+  const reversed = run(corners, { type: 'refused', note: 'reversed' });
+  assert.equal(reversed.otherWays, undefined);
+  assert.equal(run(reversed, { type: 'otherWays' }).otherWays, true);
+  assert.equal(run(idleFloor(), { type: 'otherWays' }).step, 'idle', 'nothing to offer them on before 床を決定');
+  assert.equal(run(flat, { type: 'start' }).otherWays, undefined);
 });

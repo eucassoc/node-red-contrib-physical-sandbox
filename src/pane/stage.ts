@@ -106,6 +106,8 @@ export interface PaneStage {
   /** Forget every state: each device back at its pose, its joints at zero. */
   clearStates(): void;
   setCamera(camera: SolvedCamera | null): void;
+  /** 床を表示 (PS.com video.grid): whether the floor's frame is drawn over a picture; on the empty stage it always is. */
+  setFloorShown(shown: boolean): void;
   /** The picture under the 3D (an <img> or <video>) and its own size in pixels, or none. */
   setBackground(media: any, size: { width: number; height: number } | null): void;
   /**
@@ -484,6 +486,17 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     floorLine = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: COLOURS.floor }));
     floorLine.name = 'floor';
     site.add(floorLine);
+    showFloorLine();
+  }
+
+  /** Over a picture the floor's frame is drawn only when it is asked to be (床を表示); elsewhere always. */
+  let floorShown = true;
+  function showFloorLine(): void {
+    if (floorLine) floorLine.visible = !media || floorShown;
+  }
+  function setFloorShown(shown: boolean): void {
+    floorShown = Boolean(shown);
+    showFloorLine();
   }
 
   function deviceIdOf(outside: string): string | undefined {
@@ -962,6 +975,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (media) dropBackground3D();
     if (!geo) scene.background = media ? null : new THREE.Color(COLOURS.sky);
     grid.visible = !media && !geo && !bg3d;
+    showFloorLine();
     layout();
   }
 
@@ -1290,6 +1304,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setSolidStops,
     clearStates,
     setCamera,
+    setFloorShown,
     setBackground,
     setGeo,
     setBackground3D,

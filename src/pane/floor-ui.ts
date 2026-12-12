@@ -18,7 +18,7 @@ export interface Pixel { u: number; v: number; point?: Point3 }
 
 /** A note made from a word key keeps the key and its parameters, so it can be said again in another language. */
 export interface NoteWord { key: WordKey; params?: Record<string, unknown> }
-interface Noted { note: string | null; noteWord?: NoteWord }
+interface Noted { note: string | null; noteWord?: NoteWord; otherWays?: boolean }
 
 export type FloorState =
   | ({ step: 'idle' } & Noted)
@@ -33,7 +33,10 @@ export type FloorAction =
   | { type: 'edge'; index: 0 | 1; text: string }
   | { type: 'decide' }
   | { type: 'answered'; edgesM: [number, number] }
-  | { type: 'refused'; note: string }
+  /** `flat`: the corners gave no view (too little perspective): the other ways are offered (PS.com fixed-flow.js). */
+  | { type: 'refused'; note: string; flat?: boolean }
+  /** 「ほかの方法」 pressed: 「目で合わせる」 is offered. */
+  | { type: 'otherWays' }
   | { type: 'startOver' }
   | { type: 'cancel' };
 
@@ -64,7 +67,7 @@ export function floorStep(state: FloorState, action: FloorAction): FloorState {
       if (action.point === null) return { ...state, note: word('missedBackground'), noteWord: { key: 'missedBackground' } };
       const at: Pixel = action.point ? { u: action.at.u, v: action.at.v, point: { x: action.point.x, y: action.point.y, z: action.point.z } } : { u: action.at.u, v: action.at.v };
       const corners = [...state.corners, at];
-      return { step: corners.length === 4 ? 'lengths' : 'corners', corners, edges: state.edges, note: null };
+      return { step: corners.length === 4 ? 'lengths' : 'corners', corners, edges: state.edges, note: null, ...(state.otherWays ? { otherWays: true } : {}) };
     }
     case 'edge': {
       if (state.step !== 'lengths' && state.step !== 'corners') return state;
@@ -82,8 +85,10 @@ export function floorStep(state: FloorState, action: FloorAction): FloorState {
       return { step: 'idle', note: word('floorDecided', params), noteWord: { key: 'floorDecided', params } };
     }
     case 'refused':
-      // Clicked the wrong way round, or too flat: the corners again, keeping the lengths
-      return state.step === 'idle' ? state : { step: 'corners', corners: [], edges: state.edges, note: action.note };
+      // Clicked the wrong way round, or too flat: the corners again, keeping the lengths (too flat: the other ways offered)
+      return state.step === 'idle' ? state : { step: 'corners', corners: [], edges: state.edges, note: action.note, ...(action.flat || state.otherWays ? { otherWays: true } : {}) };
+    case 'otherWays':
+      return state.step === 'idle' ? state : { ...state, otherWays: true };
     default:
       return state;
   }
@@ -124,6 +129,8 @@ export interface FloorUi {
   picking(): boolean;
   /** The scene changed: its floor's lengths are offered next time. */
   setKnownEdges(edges: [number, number] | null): void;
+  /** 床を決定 as if pressed (the fixed points' 床を指定し直す). */
+  start(): void;
 }
 
 /**
@@ -149,6 +156,12 @@ export function mountFloorUi(opts: {
   onShown?: (shown: boolean) => void;
   /** Where a note is said when the floor is not being decided (the pane's message), else in the prompt. */
   say?: (text: string) => void;
+  /** 床を決定 pressed: the floor's other tools stop (floor-tools.ts). */
+  onStart?: () => void;
+  /** The hub decided the floor: its answer and what was sent (the fixed points follow on a picture). */
+  onDecided?: (answer: Record<string, any>, sent: Record<string, any>) => void;
+  /** 「目で合わせる」 (PS.com's line-up by eye, reached through the other ways): true when it started. */
+  onByEye?: () => boolean;
 }): FloorUi {
   const { root, overlay, api } = opts;
   let state = idleFloor();
@@ -181,6 +194,10 @@ export function mountFloorUi(opts: {
   const actions = document.createElement('div');
   actions.className = 'ps-row';
   actions.append(decideButton, overButton, cancelButton);
+  // The other ways (PS.com fixed-flow.js otherWays): the line-up by eye, the last resort
+  const otherButton = buttonOf('otherWays', 'ps-link');
+  const eyeButton = buttonOf('byEye');
+  if (opts.onByEye) actions.append(otherButton, eyeButton);
   if (opts.startRoot) {
     opts.startRoot.append(startButton);
     root.append(prompt, lengths, actions);
@@ -188,11 +205,19 @@ export function mountFloorUi(opts: {
     root.append(startButton, prompt, lengths, actions);
   }
 
-  startButton.addEventListener('click', () => {
+  function start(): void {
     // Pressed again while the corners are clicked: they are let go (as Esc does)
     if (state.step === 'corners') { go({ type: 'cancel' }); return; }
     if (!opts.pictureSize()) { if (opts.say) opts.say(word('needPicture')); else show(word('needPicture')); return; }
+    opts.onStart?.();
     go({ type: 'start', edges: known });
+  }
+  startButton.addEventListener('click', start);
+  otherButton.addEventListener('click', () => go({ type: 'otherWays' }));
+  eyeButton.addEventListener('click', () => {
+    if (!opts.onByEye?.()) return;
+    state = idleFloor();
+    draw();
   });
   document.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key === 'Escape' && state.step === 'corners') go({ type: 'cancel' });
@@ -219,8 +244,9 @@ export function mountFloorUi(opts: {
     try {
       const answer = await api.post('scene/floor', body);
       go({ type: 'answered', edgesM: answer.edgesM ?? body.edgesM });
+      opts.onDecided?.(answer, body);
     } catch (e) {
-      go({ type: 'refused', note: e instanceof PaneError ? e.message : word('failed') });
+      go({ type: 'refused', note: e instanceof PaneError ? e.message : word('failed'), flat: e instanceof PaneError && e.reason === 'flat' });
     }
   }
 
@@ -229,7 +255,9 @@ export function mountFloorUi(opts: {
     // **No panel over the picture while its corners are clicked** (2026-12-12, the owner: it covered
     // them in the narrow pane): with a message line, what to do is said there, and the panel opens for
     // the lengths once the fourth corner is in
-    const open = active && !(state.step === 'corners' && opts.say);
+    // After a floor too flat to solve, the other ways are offered on the panel until a corner is clicked again
+    const offering = state.step === 'corners' && state.corners.length === 0 && Boolean((state as { otherWays?: boolean }).otherWays);
+    const open = active && !(state.step === 'corners' && opts.say && !offering);
     // In the bar the button stays, pressed while the floor is being decided (PS.com's bar keeps its
     // buttons); while the corners are clicked, pressed again it lets them go
     if (opts.startRoot) { startButton.setAttribute('aria-pressed', String(active)); startButton.disabled = active && state.step !== 'corners'; } else startButton.hidden = active;
@@ -237,6 +265,8 @@ export function mountFloorUi(opts: {
     actions.hidden = !active;
     decideButton.disabled = state.step !== 'lengths';
     overButton.disabled = state.step === 'deciding';
+    otherButton.hidden = !active || Boolean(state.otherWays);
+    eyeButton.hidden = !active || !state.otherWays;
     if (state.step !== 'idle') {
       const { edges } = state;
       inputs.forEach((input, i) => { if (input.value !== edges[i]) input.value = edges[i]; });
@@ -304,5 +334,6 @@ export function mountFloorUi(opts: {
     setKnownEdges(edges) {
       known = edges;
     },
+    start,
   };
 }
