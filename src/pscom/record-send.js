@@ -154,3 +154,18 @@ export function sendPlan(record, placed, { position = true, motion = true, keepU
     unmatched: movers.filter((device) => !partnerOf.has(device.id)).map((device) => nameOf.get(device.id)),
   };
 }
+
+/**
+ * What a list of records does when one is chosen, for the two boxes: whether it stands the record
+ * in place of what stands, and what it then replays — the record (`'record'`), its motion on what
+ * stands (`'standing'`: sendPlan with the position off), or nothing (null).
+ *
+ * @param {{ position: boolean, motion: boolean, same: boolean }} what `same`: the record chosen is
+ *        the one standing. Sent with its motion it is not stood again (what was put by hand on it
+ *        stays, as before the boxes); its position alone puts it back as the record has it
+ * @returns {{ stand: boolean, replay: 'record' | 'standing' | null }}
+ */
+export function sendSteps({ position, motion, same }) {
+  if (position) return { stand: !same || !motion, replay: motion ? 'record' : null };
+  return { stand: false, replay: motion ? 'standing' : null };
+}

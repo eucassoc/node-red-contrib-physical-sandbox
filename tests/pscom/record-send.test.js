@@ -3,7 +3,7 @@
 // moves as the record's robots did, each from where it was put.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendPlan } from '../../src/pscom/record-send.js';
+import { sendPlan, sendSteps } from '../../src/pscom/record-send.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000 + 0;
 const arm = (id, xyz, yaw = 0, product = 'physical-sandbox/so101:1') => ({ id, product, pose: { xyz, rpy: [0, 0, yaw] } });
@@ -114,4 +114,18 @@ test('motion alone: a motion whose first sample says no place sets out from wher
   assert.deepEqual(same.record.traces[0].samples[1].position, [0.1, 0, 0], 'put where the record had it: the motion as recorded');
   const moved = sendPlan(record, [arm('so101-1', [2, 3, 0.74], Math.PI / 2)], { position: false, motion: true });
   assert.deepEqual(moved.record.traces[0].samples[1].position.map(r3), [2, 3.1, 0.74]);
+});
+
+test('the steps a list takes for the two boxes: whether it stands the record, and what it replays', () => {
+  // both: as before the boxes — another record is stood, the one standing is only replayed
+  assert.deepEqual(sendSteps({ position: true, motion: true, same: false }), { stand: true, replay: 'record' });
+  assert.deepEqual(sendSteps({ position: true, motion: true, same: true }), { stand: false, replay: 'record' });
+  // position alone: stood (again, when it is the one standing: back to where the record has it), nothing replayed
+  assert.deepEqual(sendSteps({ position: true, motion: false, same: false }), { stand: true, replay: null });
+  assert.deepEqual(sendSteps({ position: true, motion: false, same: true }), { stand: true, replay: null });
+  // motion alone: nothing is stood, the motion goes to what stands
+  assert.deepEqual(sendSteps({ position: false, motion: true, same: false }), { stand: false, replay: 'standing' });
+  assert.deepEqual(sendSteps({ position: false, motion: true, same: true }), { stand: false, replay: 'standing' });
+  // neither
+  assert.deepEqual(sendSteps({ position: false, motion: false, same: false }), { stand: false, replay: null });
 });
