@@ -20,12 +20,20 @@
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import type { PaneScene } from './stage.js';
-import { buttonOf, onLang, say as word, type WordKey } from './words.js';
+import { buttonOf, lang, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
 
 /** `category`, `maker` and `names` (display names in every language): what the 配置 filter searches, when given. */
-export interface MachineRow { ref: string; label: string; source: string; kind: string; category?: string; maker?: string; names?: string[] }
+export interface MachineRow { ref: string; label: string; source: string; kind: string; category?: string; maker?: string; names?: string[]; display?: { ja?: string; en?: string } }
+
+/**
+ * The name a robot is listed by, in a language: the catalog's display name in it, else the label
+ * the list gave it (the Japanese name first) — PS.com products.js productName.
+ */
+export function nameIn(row: MachineRow, language: 'ja' | 'en'): string {
+  return row.display?.[language] || row.label;
+}
 /** `xy`: where it stands on the site [m]; `yawDeg`: the way it faces, whole degrees in -180..180. */
 export interface PlacedRow { id: string; product: string; note: string | null; xy: [number, number]; yawDeg: number }
 
@@ -81,6 +89,9 @@ export function machineRows(answer: unknown): MachineRow[] {
       if (category) row.category = category;
       if (maker) row.maker = maker;
       if (names.length) row.names = names;
+      const display: { ja?: string; en?: string } = {};
+      for (const key of ['ja', 'en'] as const) if (text(m.display?.[key])) display[key] = m.display[key];
+      if (Object.keys(display).length) row.display = display;
       return row;
     });
 }
@@ -249,7 +260,7 @@ export function mountPlaceUi(opts: {
       }
       const option = document.createElement('option');
       option.value = row.ref;
-      option.textContent = row.label;
+      option.textContent = nameIn(row, lang());
       // The category beside the ref, on the pointer (PS.com lists by name only, and finds by category)
       option.title = row.category ? `${row.ref} · ${categoryLabel(row.category)}` : row.ref;
       group.append(option);
@@ -270,7 +281,8 @@ export function mountPlaceUi(opts: {
     const labelOf = (row: PlacedRow) => {
       // A placed product may be named without its version (physical-sandbox/g1 for physical-sandbox/g1:1)
       const bare = (ref: string) => ref.replace(/:\d+$/, '');
-      const name = machines.find((m) => m.ref === row.product || bare(m.ref) === bare(row.product))?.label;
+      const listed = machines.find((m) => m.ref === row.product || bare(m.ref) === bare(row.product));
+      const name = listed ? nameIn(listed, lang()) : undefined;
       return name && name !== row.id ? `${name}（${row.id}）` : row.id;
     };
     devicesSelect.replaceChildren(

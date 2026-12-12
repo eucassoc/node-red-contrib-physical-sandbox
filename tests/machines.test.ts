@@ -403,7 +403,9 @@ test('the catalog\'s category, maker and display names, and a cached manifest\'s
   const so101 = machines.find((m) => m.ref === 'physical-sandbox/so101:1')!;
   assert.deepEqual([so101.category, so101.maker, so101.names], ['arm', 'TheRobotStudio', ['SO-101 アーム', 'SO-101']]);
   const crate = machines.find((m) => m.ref === 'physical-sandbox/crate:1')!;
-  assert.deepEqual(Object.keys(crate).sort(), ['kind', 'label', 'names', 'ref', 'source']);
+  assert.deepEqual(Object.keys(crate).sort(), ['display', 'kind', 'label', 'names', 'ref', 'source']);
+  // the display names by language, for a pane shown in English (the label alone is the Japanese one first)
+  assert.deepEqual([so101.display, crate.display], [{ ja: 'SO-101 アーム', en: 'SO-101' }, { en: 'Crate' }]);
   const g1 = machines.find((m) => m.ref === 'physical-sandbox/g1:3')!;
   assert.deepEqual([g1.category, g1.maker, g1.names], ['humanoid', 'Unitree', ['G1 日本語', 'G1']]);
 });

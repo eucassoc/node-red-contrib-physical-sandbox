@@ -22,11 +22,12 @@ export type MachineSource = 'catalog' | 'cache' | 'local';
 /**
  * `category` (arm, mobile, … as the catalog names them), `maker` and `names` (the display names in
  * every language) are what the pane's 配置 filter searches, as PS.com's placing.js matchesQuery;
- * each is there only when the catalog or the manifest says it.
+ * each is there only when the catalog or the manifest says it. `display` is those names by
+ * language (`ja`, `en`): the pane lists a robot by the one in its own language, `label` without.
  */
 export interface MachineRow {
   ref: string; label: string; source: MachineSource; kind: 'machine' | 'object';
-  category?: string; maker?: string; names?: string[];
+  category?: string; maker?: string; names?: string[]; display?: { ja?: string; en?: string };
 }
 
 type FetchLike = (url: string, init?: any) => Promise<{
@@ -102,14 +103,20 @@ const withTimeout = (init: any, ms = 5000): any => ({ ...init, signal: AbortSign
 const kindOf = (value: unknown): 'machine' | 'object' => (value === 'object' ? 'object' : 'machine');
 
 /** What the 配置 filter searches besides the label: the category, the maker, every display name (when given). */
-function searchedOf(category: unknown, maker: unknown, display: unknown): Pick<MachineRow, 'category' | 'maker' | 'names'> {
+function searchedOf(category: unknown, maker: unknown, display: unknown): Pick<MachineRow, 'category' | 'maker' | 'names' | 'display'> {
   const names = display && typeof display === 'object' && !Array.isArray(display)
     ? Object.values(display as Record<string, unknown>).filter((v): v is string => typeof v === 'string' && v !== '')
     : [];
+  const byLang: { ja?: string; en?: string } = {};
+  for (const key of ['ja', 'en'] as const) {
+    const value = (display as Record<string, unknown> | null)?.[key];
+    if (typeof value === 'string' && value !== '') byLang[key] = value;
+  }
   return {
     ...(typeof category === 'string' && category ? { category } : {}),
     ...(typeof maker === 'string' && maker ? { maker } : {}),
     ...(names.length ? { names } : {}),
+    ...(Object.keys(byLang).length ? { display: byLang } : {}),
   };
 }
 
