@@ -102,6 +102,8 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/background-geo', 'flows.write'],
       ['POST', '/physical-sandbox/scene/background-camera', 'flows.write'],
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/camera', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/fixed-site', 'flows.write'],
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
       ['POST', '/physical-sandbox/scene/goto', 'flows.write'],
@@ -1699,5 +1701,106 @@ test('POST scene/solid-hit: a pane tells the hub a robot is in a building, or in
     assert.deepEqual(r.json, { accepted: false, held: false });
     r = await s.call('POST', '/physical-sandbox/scene/solid-hit', undefined, { raw: Buffer.from('[1]'), type: 'application/json' });
     assert.equal(r.status, 400);
+  } finally { await s.close(); }
+});
+
+// ---- a camera lined up by eye, and the fixed points' site (2026-12-12) ----
+
+const eyeCamera = () => ({ intr: intrinsicsFromFov(60, WIDTH, HEIGHT), extr: extrinsicsFromPose({ fovDeg: 60, pitchDeg: 30, rollDeg: 5, heightM: 2.5 }, null) });
+const aSite = (extra: Record<string, unknown> = {}) => ({
+  id: 's-1765500000000', createdAt: 1765500000000, updatedAt: 1765500000000, floor: null,
+  fixedPoints: [{ id: 'c1', kind: 'scale', site: { x: 0, y: 0, z: 0 }, note: '' }, { id: 'k1', kind: 'floor', site: { x: 1, y: 0, z: 2 }, note: 'pillar' }],
+  lineups: [{ at: 1765500000000, method: 'tracked', residualPx: null, residualM: null, device: null }],
+  camera: { width: WIDTH, height: HEIGHT }, ...extra,
+});
+
+test('POST scene/camera takes a camera lined up by eye on a picture, checked, and keeps the floor', async () => {
+  const s = await setup();
+  try {
+    // No picture: nothing to line up on
+    let r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera() });
+    assert.equal(r.status, 409);
+    assert.equal(r.json.reason, 'not-picture');
+    assert.ok(r.json.message.ja && r.json.message.en);
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
+    assert.equal(r.status, 200, r.text);
+    assert.ok(r.json.camera?.intr && r.json.camera?.extr, 'the floor\'s answer carries the camera it solved');
+    const floor = s.hub.scene().floor;
+    r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera() });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(s.hub.scene().camera, eyeCamera());
+    assert.deepEqual(s.hub.scene().floor, floor, 'a camera alone leaves the floor');
+    assert.deepEqual(s.red.retained('ps-pane/scene').camera, eyeCamera());
+    // With a floor: both are set
+    const corners = [{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, { x: 2, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }];
+    r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera(), floor: { corners, edgesM: [2, 1] } });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(s.hub.scene().floor, { corners, edgesM: [2, 1] });
+    // What is not a camera is refused in both languages, and nothing changes
+    const bad = [
+      {}, { camera: { intr: eyeCamera().intr } }, { camera: { ...eyeCamera(), intr: { ...eyeCamera().intr, fx: -1 } } },
+      { camera: { ...eyeCamera(), intr: { ...eyeCamera().intr, dist: [0, 0] } } },
+      { camera: { ...eyeCamera(), extr: { R: [2, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } } },
+      { camera: { ...eyeCamera(), extr: { R: [-1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } } }, // a mirror
+      { camera: { ...eyeCamera(), extr: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 'x', 0] } } },
+      { camera: eyeCamera(), floor: { corners: corners.slice(0, 3), edgesM: [2, 1] } },
+      { camera: eyeCamera(), floor: { corners, edgesM: [2, 0] } },
+    ];
+    for (const body of bad) {
+      r = await s.call('POST', '/physical-sandbox/scene/camera', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json.reason, 'bad-camera');
+      assert.ok(r.json.message.ja && r.json.message.en);
+    }
+    assert.deepEqual(s.hub.scene().floor, { corners, edgesM: [2, 1] });
+    // A town is no picture
+    await s.call('POST', '/physical-sandbox/scene/background-geo', { text: '42.65132, 143.18545' });
+    r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera() });
+    assert.equal(r.status, 409);
+  } finally { await s.close(); }
+});
+
+test('POST scene/fixed-site keeps the fixed points\' site with the scene, never a pixel, and names it as the site frame', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'site.png' } });
+    // Before a camera there is nothing to keep it on
+    let r = await s.call('POST', '/physical-sandbox/scene/fixed-site', { site: aSite() });
+    assert.equal(r.status, 409);
+    r = await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
+    assert.equal(r.status, 200, r.text);
+    r = await s.call('POST', '/physical-sandbox/scene/fixed-site', { site: aSite() });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(s.hub.scene().fixedSite, aSite());
+    assert.equal(s.hub.scene().siteFrameId, 's-1765500000000');
+    assert.deepEqual(s.red.retained('ps-pane/scene').fixedSite, aSite());
+    // A site that carries a pixel, a patch or a thumbnail, or is not one, is refused and the kept one stays
+    const withPixel = aSite({ fixedPoints: [{ id: 'k1', kind: 'floor', site: { x: 1, y: 0, z: 2 }, note: '', pixel: { u: 1, v: 2 } }] });
+    const withPatch = aSite({ fixedPoints: [{ id: 'k1', kind: 'floor', site: { x: 1, y: 0, z: 2 }, note: '', patch: [1, 2, 3] }] });
+    for (const site of [withPixel, withPatch, aSite({ id: 'nope' }), aSite({ lineups: [{ method: 'guess', at: 1 }] }), null]) {
+      r = await s.call('POST', '/physical-sandbox/scene/fixed-site', { site });
+      assert.equal(r.status, 400, JSON.stringify(site));
+      assert.equal(r.json.reason, 'bad-site');
+      assert.ok(r.json.message.ja && r.json.message.en);
+    }
+    assert.deepEqual(s.hub.scene().fixedSite, aSite());
+    // Kept across a restart of the hub (scene.json), and checked again there
+    const kept = JSON.parse(readFileSync(join(s.userDir, 'physical-sandbox', 'scene.json'), 'utf8'));
+    assert.deepEqual(kept.fixedSite, aSite());
+    // A camera lined up again by eye is not the camera the points were decided on: they go
+    r = await s.call('POST', '/physical-sandbox/scene/camera', { camera: eyeCamera() });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(s.hub.scene().fixedSite, undefined);
+    assert.equal(s.hub.scene().siteFrameId, null);
+    // {off: true} takes it away
+    await s.call('POST', '/physical-sandbox/scene/fixed-site', { site: aSite() });
+    r = await s.call('POST', '/physical-sandbox/scene/fixed-site', { off: true });
+    assert.equal(r.status, 200);
+    assert.equal(s.hub.scene().fixedSite, undefined);
+    // So does a floor decided again
+    await s.call('POST', '/physical-sandbox/scene/fixed-site', { site: aSite() });
+    await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
+    assert.equal(s.hub.scene().fixedSite, undefined);
   } finally { await s.close(); }
 });

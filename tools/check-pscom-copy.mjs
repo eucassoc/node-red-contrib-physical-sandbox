@@ -22,6 +22,9 @@ const files = {
   'drive-defaults.js': 'drive-defaults.js', 'drive-geometry.js': 'drive-geometry.js', 'drive-speed.js': 'drive-speed.js',
   'drive-poses.js': 'drive-poses.js', 'drive-path.js': 'drive-path.js', 'mover-drive.js': 'devices/mover-drive.js',
   'gait.js': 'gait.js', 'drive.js': 'drive.js', 'path-band.js': 'path-band.js',
+  // The line-up by eye and the fixed points (2026-12-12)
+  ...Object.fromEntries(['floor-pose', 'frame-handles', 'fixed-flow', 'fixed-points', 'patch-track', 'frame-grab', 'anchor-store',
+    'site-registry'].map((n) => [`${n}.js`, `${n}.js`])),
   // A 3DGS or a USD as the background (2026-12-11): tried in the pane first, then made PS.com's own
   ...Object.fromEntries(['floor-points', 'central-box', 'surfaces', 'splat-heights', 'usd-mend', 'mesh-shapes',
     'splat-collision', 'usd-background', 'splat-background'].map((n) => [`bg3d/${n}.js`, `bg3d/${n}.js`])),

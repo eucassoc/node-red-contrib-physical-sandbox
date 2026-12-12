@@ -50,6 +50,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkFixedSite } from '../core/scene-camera.js';
 import { applyState, decode, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import {
   asVersion3, backgroundOfAnchor, isFileBackground, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
@@ -401,6 +402,9 @@ export function normalizeScene(raw: unknown, site: string): Scene {
   const bg = s.background;
   const floor = s.floor;
   const streamNames = nameTable(s.streamNames);
+  // The fixed points' site (no pixels: site-registry.js refuses one that carries any), only with the camera it was decided on
+  const camera = isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null;
+  const fixedSite = camera ? checkFixedSite(s.fixedSite) : null;
   const fromRecord = Array.isArray(s.fromRecord)
     ? (['background', 'floor'] as const).filter((k) => (s.fromRecord as unknown[]).includes(k))
     : [];
@@ -416,7 +420,7 @@ export function normalizeScene(raw: unknown, site: string): Scene {
       }
       : isObject(bg) && bg.kind === 'geo' ? backgroundOfAnchor(bg)
         : isObject(bg) && bg.kind === 'camera' ? { kind: 'camera' } : null,
-    camera: isObject(s.camera) && isObject(s.camera.intr) && isObject(s.camera.extr) ? { intr: s.camera.intr, extr: s.camera.extr } : null,
+    camera,
     floor: isObject(floor) && Array.isArray(floor.corners) && floor.corners.length === 4 && floor.corners.every(isPoint)
       && Array.isArray(floor.edgesM) && floor.edgesM.length === 2 && floor.edgesM.every((e: unknown) => Number.isFinite(e) && (e as number) > 0)
       ? { corners: floor.corners.map(({ x, y, z }: Json) => ({ x, y, z })), edgesM: [floor.edgesM[0], floor.edgesM[1]] }
@@ -425,6 +429,7 @@ export function normalizeScene(raw: unknown, site: string): Scene {
     names: nameTable(s.names),
     ...(Object.keys(streamNames).length ? { streamNames } : {}),
     ...(fromRecord.length ? { fromRecord } : {}),
+    ...(fixedSite ? { fixedSite } : {}),
   };
 }
 
@@ -1422,6 +1427,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       background: from.background ?? keptBackground,
       camera: from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor ? null : scene.camera,
       floor: from.floor ?? keptFloor,
+      // The fixed points go with the camera they were decided on
+      ...(scene.fixedSite && !(from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor)
+        ? { fixedSite: scene.fixedSite } : {}),
       devices: from.devices,
       names: from.names,
       ...(from.streamNames ? { streamNames: from.streamNames } : {}),

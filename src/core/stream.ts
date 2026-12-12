@@ -11,6 +11,7 @@
  * Only `state` messages make a record: commands and events go to the pane live and are not kept.
  * Pure: no Node-RED, no files, no clock.
  */
+import type { FixedSite } from './scene-camera.js';
 import { applyState, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import { SCHEMA_VERSION, upgradeProject } from '../pscom/record-upgrade.js';
 import { floorFromWorld, markersOfFrame, parseFloor } from '../pscom/floor-frame.js';
@@ -99,6 +100,12 @@ export interface Scene {
    * place (0.5.3). Never written into a record.
    */
   fromRecord?: ('background' | 'floor')[];
+  /**
+   * The fixed points (基準点) the floor was decided with in the pane (PS.com fixed-points-view.js;
+   * 2026-12-12): site-registry.js's site file, the points in site coordinates and the line-ups,
+   * never a pixel. Their small pictures stay in the browser that took them. None when absent.
+   */
+  fixedSite?: FixedSite;
 }
 
 /** PS.com record.js: at most thirty samples a second per device, and at most this many in all. */

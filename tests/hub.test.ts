@@ -1389,3 +1389,28 @@ test('object (a thing of a USD background) is a solid kind: told with kind objec
   // Anything else is still refused
   assert.deepEqual(hub.solidHit({ name: 'b', kind: 'shelf' as any, at: clock.now() }), { accepted: false, held: false });
 });
+
+test('normalizeScene keeps the fixed points\' site only as a site file without pixels, and only with a camera', () => {
+  const camera = { intr: { fx: 1000, fy: 1000, cx: 960, cy: 540, width: 1920, height: 1080, dist: [0, 0, 0, 0, 0] }, extr: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } };
+  const site = {
+    id: 's-1765500000000', createdAt: 1, updatedAt: 2, floor: null,
+    fixedPoints: [{ id: 'k1', kind: 'floor', site: { x: 1, y: 0, z: 2 }, note: 'pillar' }],
+    lineups: [{ at: 3, method: 'tracked', residualPx: 0.5, residualM: 0.01, device: null }],
+    camera: { width: 1920, height: 1080 },
+  };
+  assert.deepEqual(normalizeScene({ camera, fixedSite: site }, 'local').fixedSite, site);
+  // Without the camera it was decided on, it is nothing
+  assert.equal('fixedSite' in normalizeScene({ fixedSite: site }, 'local'), false);
+  // A pixel, a patch or a thumbnail is never kept; nor anything that is not a site file
+  for (const key of ['pixel', 'patch', 'thumb']) {
+    const carrying = { ...site, fixedPoints: [{ ...site.fixedPoints[0], [key]: { u: 1, v: 2 } }] };
+    assert.equal('fixedSite' in normalizeScene({ camera, fixedSite: carrying }, 'local'), false, key);
+  }
+  for (const bad of [{ ...site, id: 'x' }, { ...site, fixedPoints: 'k1' }, 'site', 7]) {
+    assert.equal('fixedSite' in normalizeScene({ camera, fixedSite: bad }, 'local'), false, JSON.stringify(bad));
+  }
+  // Only the named keys come through
+  const extra = normalizeScene({ camera, fixedSite: { ...site, secret: 'x', fixedPoints: [{ ...site.fixedPoints[0], colour: 'red' }] } }, 'local').fixedSite as any;
+  assert.equal(extra.secret, undefined);
+  assert.equal(extra.fixedPoints[0].colour, undefined);
+});

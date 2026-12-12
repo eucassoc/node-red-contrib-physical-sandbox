@@ -36,6 +36,8 @@ the same text as its source. Four exceptions, all marked:
 | gait.js, drive.js, path-band.js (copied on 2026-12-09, from commit `43e0642`: a drawn robot's legs step and its wheels roll, the hand's marks as bands of faces) | the same name |
 | state.js | devices/state.js |
 | fit-rect.js | excerpt of video-rules.js |
+| floor-pose.js, frame-handles.js (copied on 2026-12-12, from commit `533b010`: the line-up by eye, the floor frame slid and the icons 見下ろし・傾き・高さ・回転, zoom) | the same name |
+| fixed-flow.js, fixed-points.js, patch-track.js, frame-grab.js, anchor-store.js, site-registry.js (copied on 2026-12-12, from commit `533b010`: the fixed points (基準点), followed in a video or the camera; the small pictures stay in the browser's IndexedDB, the site file the hub keeps holds no pixel) | the same name |
 
 `node tools/check-pscom-copy.mjs` compares each file with `~/work/ps-com` (when that folder exists)
 and prints the differences. It is a developer tool and is not part of `npm test`.
@@ -43,7 +45,9 @@ and prints the differences. It is a developer tool and is not part of `npm test`
 The tests in `tests/pscom/` are PS.com's, with imports adjusted. Cases that need PS.com files outside
 this set were left out: `camera-model` (floor-pose.js), `record-upgrade` (the stage test: view.js,
 registry.js, drive-geometry.js, placing-rules.js), `robot-build` (the `loadRobot` cases of robot.js).
-`state.test.js` uses a one-line stand-in for registry.js's `parseDevices`. `video-rules.test.js` is
+The 2026-12-12 tests (`floor-pose`, `frame-handles`, `fixed-flow`, `fixed-points`, `patch-track`, `frame-grab`,
+`anchor-store`, `site-registry`) are PS.com's `tests/app/` ones; the cases that read PS.com's `messages.js` were left out
+(the pane's words are in `src/pane/words.ts` and checked there). `state.test.js` uses a one-line stand-in for registry.js's `parseDevices`. `video-rules.test.js` is
 not copied; its `fitRect` cases are in `fit-rect.test.js`.
 
 `geo-background.js` imports `../vendor/tiles.js` and `../vendor/vector-tile.js`: they are in `src/vendor/`

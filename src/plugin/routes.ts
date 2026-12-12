@@ -24,7 +24,8 @@ import {
 } from '../core/machines.js';
 import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
-import { isFileBackground } from '../core/stream.js';
+import { isFileBackground, type Scene } from '../core/stream.js';
+import { checkCamera, checkFixedSite } from '../core/scene-camera.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
 import { floorFromPoints, type Point3 } from '../pscom/bg3d/floor-points.js';
 import { usdOutsideRefsOfFile } from '../core/usd-refs.js';
@@ -484,8 +485,8 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     if (hub.floorIsKnown() && scene.floor) {
       const solved = poseFromFloorQuad(clicks, scene.floor.corners, { ...size, allowMirror: false });
       if (!solved?.extr) throw refused(solved?.reason);
-      hub.setScene({ camera: { intr: solved.intr, extr: solved.extr } });
-      res.json({ residualPx: solved.residualPx, mirrored: false, edgesM: scene.floor.edgesM, derived: false });
+      hub.setScene({ camera: { intr: solved.intr, extr: solved.extr }, ...dropFixedSite() });
+      res.json({ residualPx: solved.residualPx, residualM: solved.residualM ?? null, mirrored: false, edgesM: scene.floor.edgesM, derived: false, camera: { intr: solved.intr, extr: solved.extr } });
       return;
     }
 
@@ -503,8 +504,64 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
       camera: { intr: solved.intr, extr: solved.extr },
       floor: { corners: solved.siteCorners.map(({ x, y, z }: Json) => ({ x, y, z })), edgesM: [edge12M, edge23M] },
       siteFrameId: null,
+      fixedSite: undefined,
     });
-    res.json({ residualPx: solved.residualPx, mirrored: solved.mirrored, edgesM: [edge12M, edge23M], derived: found.derived });
+    res.json({
+      residualPx: solved.residualPx, residualM: solved.residualM ?? null, mirrored: solved.mirrored, edgesM: [edge12M, edge23M], derived: found.derived,
+      camera: { intr: solved.intr, extr: solved.extr },
+    });
+  }));
+
+  /** The fixed points decided on the camera before are not this camera's: they go, and the site they named. */
+  function dropFixedSite(): { fixedSite?: undefined; siteFrameId?: null } {
+    const scene = hub.scene();
+    if (!scene.fixedSite) return {};
+    return { fixedSite: undefined, ...(scene.siteFrameId === scene.fixedSite.id ? { siteFrameId: null } : {}) };
+  }
+
+  const onPicture = () => {
+    const kind = hub.scene().background?.kind;
+    return kind === 'still' || kind === 'video' || kind === 'camera';
+  };
+
+  // A camera solved in the pane, taken as it is (PS.com video-view.js's line-up by eye, eyeCamera;
+  // 2026-12-12): `{camera: {intr, extr}, floor?: {corners, edgesM}}`, on a picture background only.
+  // The fixed points decided on the camera before go with it (they were not decided on this one)
+  app.post(`${P}/scene/camera`, write, jsonBody, handle((req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    const camera = checkCamera(body.camera);
+    if (!camera) throw new Answer(400, WORDS.badCamera, 'bad-camera');
+    let floor: Scene['floor'] | undefined;
+    if (body.floor !== undefined && body.floor !== null) {
+      const f = body.floor;
+      const point = (c: unknown) => isObject(c) && finite(c.x) && finite(c.y) && finite(c.z);
+      if (!isObject(f) || !Array.isArray(f.corners) || f.corners.length !== 4 || !f.corners.every(point)
+        || !Array.isArray(f.edgesM) || f.edgesM.length !== 2 || !f.edgesM.every((e: unknown) => finite(e) && e > 0)) {
+        throw new Answer(400, WORDS.badCamera, 'bad-camera');
+      }
+      floor = { corners: f.corners.map(({ x, y, z }: Json) => ({ x, y, z })), edgesM: [f.edgesM[0], f.edgesM[1]] };
+    }
+    if (!onPicture()) throw new Answer(409, WORDS.cameraNeedsPicture, 'not-picture');
+    hub.setScene({ camera, ...(floor ? { floor, siteFrameId: null, fixedSite: undefined } : dropFixedSite()) });
+    res.json({ camera: hub.scene().camera, floor: hub.scene().floor });
+  }));
+
+  // The fixed points (基準点) decided in the pane on the scene's camera (PS.com fixed-points-view.js;
+  // 2026-12-12): `{site}`, site-registry.js's site file, refused when it carries a pixel; the
+  // scene's siteFrameId names it from then on (a record saved says where it was lined up).
+  // `{off: true}` takes it away. Their small pictures never come here: they stay in the browser
+  app.post(`${P}/scene/fixed-site`, write, jsonBody, handle((req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    if (body.off === true) {
+      hub.setScene(dropFixedSite());
+      res.json({ fixedSite: null });
+      return;
+    }
+    const site = checkFixedSite(body.site);
+    if (!site) throw new Answer(400, WORDS.badFixedSite, 'bad-site');
+    if (!onPicture() || !hub.scene().camera) throw new Answer(409, WORDS.cameraNeedsPicture, 'not-picture');
+    hub.setScene({ fixedSite: site, siteFrameId: site.id });
+    res.json({ fixedSite: hub.scene().fixedSite });
   }));
 
   /**
