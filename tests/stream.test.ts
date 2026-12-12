@@ -236,6 +236,19 @@ test('saving over a record replaces only the traces the stream carried and the p
   assert.equal(sortedJson(merged), sortedJson(want));
 });
 
+test('saving over takes a height the scene set above the floor (a table top), and keeps the record\'s when the scene has it on the floor', () => {
+  const base = appRecordWithItem();
+  base.equipment.devices[0].pose = { xyz: [0.6, -0.15, 1.07], rpy: [0, 0, -1.5708] };
+  const { scene } = recordToMessages(base);
+  const a1 = scene.devices.find((d) => d.id === 'a1')!;
+  // Only the height changed (put on a lower table top): x, y and yaw as the record has them
+  a1.pose = { xyz: [0.6, -0.15, 0.994], rpy: [0, 0, -1.5708] };
+  assert.deepEqual(mergeStreamInto(base, scene, []).equipment.devices[0].pose, { xyz: [0.6, -0.15, 0.994], rpy: [0, 0, -1.5708] });
+  // Moved on the floor of a scene that does not show the table: the record's height stays
+  a1.pose = { xyz: [0.2, 0.1, 0], rpy: [0, 0, 0.3] };
+  assert.deepEqual(mergeStreamInto(base, scene, []).equipment.devices[0].pose, { xyz: [0.2, 0.1, 1.07], rpy: [0, 0, 0.3] });
+});
+
 test('saving over keeps a pose the scene did not move, and adds the trace of a device that had none', () => {
   const base = fixture('psbx-record.json');
   base.traces = [];

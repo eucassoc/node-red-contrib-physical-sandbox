@@ -322,8 +322,11 @@ function sceneFloor(raw: unknown): Scene['floor'] {
  * - each device `messages` carry gets its trace replaced (or added) by theirs. The caller passes
  *   only what came in after the record was opened (its live and agent states): a trace nothing
  *   new came for is kept exactly as the record has it, samples, precision and fields;
- * - each device whose pose the scene changed in x, y or yaw gets those three, keeping its z, roll
- *   and pitch (an arm standing on a table stays up there); a device with no pose takes the scene's;
+ * - each device whose pose the scene changed in x, y or yaw gets those three, keeping its roll and
+ *   pitch; its z is the scene's when the scene stands it above the floor (a table top of a USD or a
+ *   3DGS, or a height given to ps_scene_place: 2026-12-12, a height set in the scene was lost), and
+ *   the record's when the scene has it on the floor (z 0: an arm standing on a table the scene does
+ *   not show stays up there); a device with no pose takes the scene's;
  * - a device the scene has and the base does not is added, with the outside names the scene gives it;
  *
  * and everything else (every other top-level key, device, trace and field) stays as it was. A
@@ -352,10 +355,12 @@ export function mergeStreamInto(baseRecord: Json, scene: Scene, messages: Messag
       held.pose = structuredClone(wanted.pose);
       continue;
     }
-    const [x, y] = wanted.pose.xyz;
+    const [x, y, sceneZ] = wanted.pose.xyz;
     const yaw = wanted.pose.rpy[2];
-    if (x === pose.xyz[0] && y === pose.xyz[1] && yaw === pose.rpy[2]) continue;
-    held.pose = { ...pose, xyz: [x, y, pose.xyz[2]], rpy: [pose.rpy[0], pose.rpy[1], yaw] };
+    // Above the floor, the scene's height is the one set (a table top); on it, the record's stays
+    const z = sceneZ !== 0 ? sceneZ : pose.xyz[2];
+    if (x === pose.xyz[0] && y === pose.xyz[1] && z === pose.xyz[2] && yaw === pose.rpy[2]) continue;
+    held.pose = { ...pose, xyz: [x, y, z], rpy: [pose.rpy[0], pose.rpy[1], yaw] };
   }
 
   // On a public background the record says where it is now; on a picture its own place is kept
