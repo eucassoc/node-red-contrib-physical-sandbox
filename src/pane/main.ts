@@ -629,7 +629,7 @@ holdingRobot = () => place.holding();
 const saveMenu = barMenu('records');
 const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
-bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeSelect, devicesSelect, saveMenu.menu);
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, place.filter, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu);
 onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
@@ -711,7 +711,7 @@ const handlers: PaneHandlers = {
     // The robots whose drawing stops before a building of the background (stage.ts solidHold)
     stage.setSolidStops((status as PaneStatus).collision?.stops ?? []);
   },
-  drive(marks) { stage.setDriveMarks(marks as Record<string, { target: [number, number]; path: [number, number][] }>); },
+  drive(marks) { stage.setDriveMarks(marks as Parameters<typeof stage.setDriveMarks>[0]); },
   request(request) { void answers.request(request); },
   cancel(id) { answers.cancel(id); },
 };

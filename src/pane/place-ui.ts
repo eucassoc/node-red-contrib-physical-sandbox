@@ -24,7 +24,8 @@ import { buttonOf, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
 
-export interface MachineRow { ref: string; label: string; source: string; kind: string }
+/** `category`, `maker` and `names` (display names in every language): what the 配置 filter searches, when given. */
+export interface MachineRow { ref: string; label: string; source: string; kind: string; category?: string; maker?: string; names?: string[] }
 /** `xy`: where it stands on the site [m]; `yawDeg`: the way it faces, whole degrees in -180..180. */
 export interface PlacedRow { id: string; product: string; note: string | null; xy: [number, number]; yawDeg: number }
 
@@ -39,13 +40,62 @@ const num = (value: unknown): number => (typeof value === 'number' && Number.isF
 /** Where a robot comes from (src/core/machines.ts MachineSource), in words. */
 const SOURCE_WORDS: Record<string, WordKey> = { catalog: 'sourceCatalog', cache: 'sourceCache', local: 'sourceLocal' };
 
+/** The catalog's categories in words (PS.com catalog.category.*; catalog-names.js's list). */
+const CATEGORY_WORDS: Record<string, WordKey> = {
+  arm: 'categoryArm', mobile: 'categoryMobile', humanoid: 'categoryHumanoid', quadruped: 'categoryQuadruped', drone: 'categoryDrone',
+  'end-effector': 'categoryEndEffector', vehicle: 'categoryVehicle', fixture: 'categoryFixture', figure: 'categoryFigure',
+};
+
+/** A category in the pane's language; one the pane has no words for is shown as it is (PS.com app.js categoryLabel). */
+export const categoryLabel = (category: string): string => (Object.hasOwn(CATEGORY_WORDS, category) ? word(CATEGORY_WORDS[category]) : category);
+
+/** More robots than this and 配置 has a filter box (PS.com placing.js SEARCH_ABOVE). */
+export const SEARCH_ABOVE = 20;
+
+/**
+ * Whether a robot answers the filter: every word must be found in its label, its display names,
+ * its name (the ref's, without the handle and the version), its maker or its category (the words
+ * and the catalog's own), ignoring case — PS.com placing.js matchesQuery.
+ */
+export function matchesQuery(row: MachineRow, query: string): boolean {
+  const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const name = /^[^/]+\/([^:]+)/.exec(row.ref)?.[1] ?? row.ref;
+  const text = [row.label, ...(row.names ?? []), name, row.maker, row.category ? categoryLabel(row.category) : null, row.category]
+    .filter((part) => typeof part === 'string').join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
 /** The rows of a `GET machines` answer that can be placed. */
 export function machineRows(answer: unknown): MachineRow[] {
   const machines = (answer as Json)?.machines;
   if (!Array.isArray(machines)) return [];
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
   return machines
     .filter((m) => m && typeof m.ref === 'string' && m.ref)
-    .map((m) => ({ ref: m.ref, label: typeof m.label === 'string' && m.label ? m.label : m.ref, source: String(m.source ?? ''), kind: String(m.kind ?? 'machine') }));
+    .map((m) => {
+      const row: MachineRow = { ref: m.ref, label: typeof m.label === 'string' && m.label ? m.label : m.ref, source: String(m.source ?? ''), kind: String(m.kind ?? 'machine') };
+      const category = text(m.category);
+      const maker = text(m.maker);
+      const names = Array.isArray(m.names) ? m.names.filter((n: unknown) => typeof n === 'string' && n) : [];
+      if (category) row.category = category;
+      if (maker) row.maker = maker;
+      if (names.length) row.names = names;
+      return row;
+    });
+}
+
+/**
+ * What a drive answer says on the band (PS.com app.js describePath): that it runs on the default
+ * figures, and how many corners it cannot take; '' for nothing.
+ */
+export function driveWords(answer: unknown): string {
+  const a = (answer ?? {}) as Json;
+  const lines: string[] = [];
+  if (a.defaults === true) lines.push(word('defaultMotion'));
+  const cannot = typeof a.cannot === 'number' && a.cannot > 0 ? a.cannot : 0;
+  if (cannot > 0) lines.push(word('cannotTurn', { n: cannot }));
+  return lines.join(word('sentenceSep'));
 }
 
 /** The placed devices of a scene, each with the reason it is not drawn when it is not. */
@@ -105,6 +155,8 @@ export interface HandStage {
   setHovered(id: string | null): void;
   /** Draw a robot see-through at `xy` (on a surface `height` m high), or back where it was (null). */
   carry(id: string, xy: [number, number] | null, height?: number): void;
+  /** Show or hide the robots' paths on the stage (the stage's setPathsShown; PS.com showMachinePath). */
+  setPathsShown?(shown: boolean): void;
   /** Bring the eye to a robot (the stage's focusOn); a stage with a fixed camera has none. */
   focusOn?(id: string): boolean;
   /** The device whose body a point of the page is on (the stage's robotAt, PS.com pickMover), or null. */
@@ -133,6 +185,10 @@ export interface PlaceUi {
   holding(): boolean;
   /** Let go of everything: what was picked, a carry (put back), a placing. */
   cancel(): void;
+  /** 配置's filter box, laid in the bar before 配置: shown only when the list is long (PS.com #video-robot-filter). */
+  filter: HTMLInputElement;
+  /** The button that hides and shows the robots' paths on the stage (PS.com menu.hideMachinePath / showMachinePath). */
+  pathToggle: HTMLButtonElement;
 }
 
 export function mountPlaceUi(opts: {
@@ -165,13 +221,26 @@ export function mountPlaceUi(opts: {
 
   let machines: MachineRow[] = [];
   let offline = false;
+  // 名前やカテゴリで絞り込む: there only when the list is long; it narrows every group (PS.com fillRobots)
+  const filter = document.createElement('input');
+  filter.type = 'search';
+  filter.id = 'ps-place-filter';
+  filter.hidden = true;
+  filter.addEventListener('input', () => drawSelect());
   function drawSelect(): void {
+    filter.placeholder = word('placeFilter');
+    filter.setAttribute('aria-label', word('placeFilter'));
+    const searchable = machines.length > SEARCH_ABOVE;
+    filter.hidden = !searchable;
+    // A query typed before the box went is dropped with it
+    if (!searchable) filter.value = '';
     const keep = select.value;
     const prompt = document.createElement('option');
     prompt.value = '';
     prompt.textContent = word('placePrompt');
     const groups = new Map<string, HTMLOptGroupElement>();
     for (const row of machines) {
+      if (!matchesQuery(row, filter.value)) continue;
       let group = groups.get(row.source);
       if (!group) {
         group = document.createElement('optgroup');
@@ -181,11 +250,12 @@ export function mountPlaceUi(opts: {
       const option = document.createElement('option');
       option.value = row.ref;
       option.textContent = row.label;
-      option.title = row.ref;
+      // The category beside the ref, on the pointer (PS.com lists by name only, and finds by category)
+      option.title = row.category ? `${row.ref} · ${categoryLabel(row.category)}` : row.ref;
       group.append(option);
     }
     select.replaceChildren(prompt, ...groups.values());
-    select.value = machines.some((m) => m.ref === keep) ? keep : '';
+    select.value = [...select.options].some((o) => o.value === keep) ? keep : '';
     select.title = offline ? word('robotsOffline') : machines.length ? '' : word('robotsNone');
     select.setAttribute('aria-label', word('place'));
   }
@@ -383,7 +453,7 @@ export function mountPlaceUi(opts: {
   async function sendTo(id: string, to: [number, number]): Promise<void> {
     try {
       const answer = await api.post('scene/goto', { id, to });
-      opts.say(answer?.defaults === true ? word('defaultMotion') : '');
+      opts.say(driveWords(answer));
     } catch (e) {
       fail(e);
     }
@@ -553,10 +623,30 @@ export function mountPlaceUi(opts: {
     if (lost.length) opts.say(lost.join(' / '));
   }
 
+  // ---- ロボットの経路を隠す / 表示する (PS.com showMachinePath: the way and the corners' marks; where it goes stays) ----
+
+  let pathsShown = true;
+  const pathToggle = document.createElement('button');
+  pathToggle.type = 'button';
+  pathToggle.id = 'ps-path-toggle';
+  pathToggle.className = 'ps-button';
+  function drawPathToggle(): void {
+    pathToggle.textContent = word(pathsShown ? 'hideMachinePath' : 'showMachinePath');
+  }
+  drawPathToggle();
+  onLang(drawPathToggle);
+  pathToggle.addEventListener('click', () => {
+    pathsShown = !pathsShown;
+    stage.setPathsShown?.(pathsShown);
+    drawPathToggle();
+  });
+
   return {
     setScene,
     refresh,
     holding: () => pressed !== null || carrying !== null,
     cancel,
+    filter,
+    pathToggle,
   };
 }

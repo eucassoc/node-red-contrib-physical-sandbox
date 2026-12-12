@@ -19,7 +19,15 @@ import { join, sep } from 'node:path';
 import { parseRef } from '../pscom/catalog-client.js';
 
 export type MachineSource = 'catalog' | 'cache' | 'local';
-export interface MachineRow { ref: string; label: string; source: MachineSource; kind: 'machine' | 'object' }
+/**
+ * `category` (arm, mobile, … as the catalog names them), `maker` and `names` (the display names in
+ * every language) are what the pane's 配置 filter searches, as PS.com's placing.js matchesQuery;
+ * each is there only when the catalog or the manifest says it.
+ */
+export interface MachineRow {
+  ref: string; label: string; source: MachineSource; kind: 'machine' | 'object';
+  category?: string; maker?: string; names?: string[];
+}
 
 type FetchLike = (url: string, init?: any) => Promise<{
   ok: boolean; status: number; json: () => Promise<any>;
@@ -93,6 +101,18 @@ const withTimeout = (init: any, ms = 5000): any => ({ ...init, signal: AbortSign
 
 const kindOf = (value: unknown): 'machine' | 'object' => (value === 'object' ? 'object' : 'machine');
 
+/** What the 配置 filter searches besides the label: the category, the maker, every display name (when given). */
+function searchedOf(category: unknown, maker: unknown, display: unknown): Pick<MachineRow, 'category' | 'maker' | 'names'> {
+  const names = display && typeof display === 'object' && !Array.isArray(display)
+    ? Object.values(display as Record<string, unknown>).filter((v): v is string => typeof v === 'string' && v !== '')
+    : [];
+  return {
+    ...(typeof category === 'string' && category ? { category } : {}),
+    ...(typeof maker === 'string' && maker ? { maker } : {}),
+    ...(names.length ? { names } : {}),
+  };
+}
+
 export async function listMachines(opts: ListOptions): Promise<{ machines: MachineRow[]; offline: boolean }> {
   const machines: MachineRow[] = [];
   let offline = false;
@@ -118,7 +138,7 @@ export async function listMachines(opts: ListOptions): Promise<{ machines: Machi
       const ref = `${item.handle}/${item.name}:${version}`;
       if (seen.has(ref)) continue;
       seen.add(ref);
-      machines.push({ ref, label: item.display?.ja || item.display?.en || item.name, source: 'catalog', kind: kindOf(item.kind ?? q.kind) });
+      machines.push({ ref, label: item.display?.ja || item.display?.en || item.name, source: 'catalog', kind: kindOf(item.kind ?? q.kind), ...searchedOf(item.category, item.maker ?? item.product?.maker, item.display) });
     }
   }
 
@@ -129,12 +149,13 @@ export async function listMachines(opts: ListOptions): Promise<{ machines: Machi
       ref: `${c.handle}/${c.name}:${c.version}`,
       label: manifest?.display?.ja || manifest?.display?.en || bundle?.displayName || c.name,
       source: 'cache', kind: kindOf(manifest?.kind ?? bundle?.kind),
+      ...searchedOf(manifest?.category ?? bundle?.category, manifest?.maker ?? manifest?.product?.maker, manifest?.display),
     });
   }
 
   for (const l of localEntries(opts.localDirs)) {
     const bundle = readJson(join(l.dir, 'bundle.json'));
-    machines.push({ ref: l.name, label: bundle?.displayName || l.name, source: 'local', kind: kindOf(bundle?.kind) });
+    machines.push({ ref: l.name, label: bundle?.displayName || l.name, source: 'local', kind: kindOf(bundle?.kind), ...searchedOf(bundle?.category, null, null) });
   }
   return { machines, offline };
 }

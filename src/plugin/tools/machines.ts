@@ -109,7 +109,8 @@ export function registerMachineTools(server: McpServer, hub: Hub, machines: Mach
     const { machines: rows, offline } = await machines.list();
     const wanted = (q ?? '').trim().toLowerCase();
     const shown = wanted === '' ? rows : rows.filter((m) => m.ref.toLowerCase().includes(wanted) || m.label.toLowerCase().includes(wanted));
-    return text({ machines: shown, offline });
+    // As before: the pane's filter fields (category, maker, names) are not part of this tool's answer
+    return text({ machines: shown.map(({ ref, label, source, kind }) => ({ ref, label, source, kind })), offline });
   });
 
   server.registerTool('ps_machine_joints', {

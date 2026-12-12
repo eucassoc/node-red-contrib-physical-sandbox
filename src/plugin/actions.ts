@@ -177,7 +177,7 @@ export interface Actions {
   /** Place a robot or a box (`{id?, product, xyz, yaw?}`), or move one placed already. */
   place(body: Json): Promise<{ device: Device }>;
   /** Send a placed robot to a floor point by hand (`{id, to: [x, y]}`), as PS.com's floor click (hub.goto). */
-  goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number }>;
+  goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number; cannot: number }>;
   /** Take a device off the scene (`{id}`). */
   remove(body: Json): { removed: string };
   /** Take another site's messages (`{site}`), or the plugin's own with none. */
@@ -279,7 +279,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     return { device };
   }
 
-  async function goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number }> {
+  async function goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number; cannot: number }> {
     const { id, to } = body;
     if (typeof id !== 'string' || !(Array.isArray(to) && finite(to[0]) && finite(to[1]))) throw new Answer(400, PLAIN.badGoto, 'bad-goto');
     const answer = await hub.goto(id, [to[0], to[1]]);

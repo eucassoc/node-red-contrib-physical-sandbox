@@ -49,12 +49,19 @@ export function handSpecOf(bundle: unknown): HandSpec {
   return { spec, defaults: Boolean((spec as Json | null)?.defaults), hoverM };
 }
 
+/**
+ * `cannot`: how many corners of the way it cannot take (PS.com drive-path.js `choice: 'cannot'`: a
+ * car that cannot turn on the spot, sent behind it), which the pane says as PS.com's path.cannotTurn.
+ */
 export type GotoAnswer =
-  | { kind: 'drive' | 'face'; defaults: boolean; durationS: number }
+  | { kind: 'drive' | 'face'; defaults: boolean; durationS: number; cannot: number }
   | { problem: 'no-device' | 'playing' | 'item' | 'no-place' };
 
-/** What the panes draw while a robot is on its way: where it goes and the way (ROS x, y). */
-export interface DriveMark { target: [number, number]; path: [number, number][]; defaults: boolean }
+/**
+ * What the panes draw while a robot is on its way: where it goes, the way, and the corners it
+ * cannot take (ROS x, y; PS.com's red rings).
+ */
+export interface DriveMark { target: [number, number]; path: [number, number][]; defaults: boolean; cannot: [number, number][] }
 
 interface Run {
   startedAt: number;
@@ -117,7 +124,7 @@ export function createHandDrive(o: {
   }
 
   /** Drive (or turn) the robot `name` from `from` to `target` (ROS x, y). */
-  function go(name: string, from: Place, target: [number, number], how: HandSpec): { kind: 'drive' | 'face'; defaults: boolean; durationS: number } {
+  function go(name: string, from: Place, target: [number, number], how: HandSpec): { kind: 'drive' | 'face'; defaults: boolean; durationS: number; cannot: number } {
     const now = o.clock.now();
     if (how.spec) {
       const plan = planDrive({
@@ -129,8 +136,13 @@ export function createHandDrive(o: {
       if (plan && plan.poses.length >= 2) {
         const path = plan.poses.filter((_: unknown, i: number) => i % PATH_EVERY === 0 || i === plan.poses.length - 1)
           .map((p: { position: number[] }) => [p.position[0], p.position[1]] as [number, number]);
-        start(name, { startedAt: now, plan }, { target, path, defaults: how.defaults });
-        return { kind: 'drive', defaults: how.defaults, durationS: plan.durationS };
+        // The corners it cannot take: −1 is where it sets off, else the point it was sent to (PS.com showPaths)
+        const corners = (Array.isArray(plan.corners) ? plan.corners : []) as { index: number; choice?: string }[];
+        const cannot = corners
+          .filter((c) => c?.choice === 'cannot')
+          .map((c) => (c.index < 0 ? [from.position[0], from.position[1]] : [target[0], target[1]]) as [number, number]);
+        start(name, { startedAt: now, plan }, { target, path, defaults: how.defaults, cannot });
+        return { kind: 'drive', defaults: how.defaults, durationS: plan.durationS, cannot: cannot.length };
       }
     }
     // Facing the point (a machine that does not drive, or one already there)
@@ -138,8 +150,8 @@ export function createHandDrive(o: {
     const dy = target[1] - from.position[1];
     const to = Math.hypot(dx, dy) > 1e-9 ? Math.atan2(dy, dx) : from.yaw;
     const durationS = Math.abs(wrap(to - from.yaw)) / FACE_RATE;
-    start(name, { startedAt: now, face: { from: from.yaw, to, durationS, position: [...from.position] } }, { target, path: [], defaults: false });
-    return { kind: 'face', defaults: false, durationS };
+    start(name, { startedAt: now, face: { from: from.yaw, to, durationS, position: [...from.position] } }, { target, path: [], defaults: false, cannot: [] });
+    return { kind: 'face', defaults: false, durationS, cannot: 0 };
   }
 
   /** Stop a robot on its way, where it is (no `arrived`): somebody else moved it. */

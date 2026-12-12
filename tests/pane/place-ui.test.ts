@@ -23,7 +23,7 @@ const scene = (devices: any[]) => ({ site: 'local', devices, names: Object.fromE
 const scout = { id: 'scout-1', product: 'physical-sandbox/scout:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } };
 const arm = { id: 'so101-1', product: 'physical-sandbox/so101:1', pose: { xyz: [1, 0, 0], rpy: [0, 0, Math.PI / 2] } };
 
-async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any; surfaceAt?: (x: number, y: number, r?: number | null) => any } = {}) {
+async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any; surfaceAt?: (x: number, y: number, r?: number | null) => any; machines?: any[] } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="stage"><canvas id="c"></canvas></div><select id="place"></select><select id="devices"></select></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -34,7 +34,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const said: string[] = [];
     const where = new Map<string, [number, number]>([['scout-1', [0, 0]], ['so101-1', [1, 0]]]);
     const heading = new Map<string, number>([['scout-1', 0], ['so101-1', Math.PI / 2]]);
-    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][], cleared: 0 };
+    const calls = { paths: [] as boolean[], picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][], cleared: 0 };
     /** Where the stage says a robot's body is on the page (PS.com's cylinder): a box of the page per id. */
     const bodies = new Map<string, [number, number, number, number]>();
     const stage = {
@@ -45,11 +45,12 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       carry: (id: string, xy: [number, number] | null, height?: number) => calls.carried.push(height === undefined ? [id, xy] : [id, xy, height] as any),
       focusOn: (id: string) => { calls.focused.push(id); return true; },
       setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
+      setPathsShown: (shown: boolean) => calls.paths.push(shown),
       robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
       ...(opts.surfaceAt ? { surfaceAt: opts.surfaceAt, clearSurface: () => { calls.cleared += 1; }, footprintOf: (id: string) => (id === 'so101-1' ? 0.2 : null) } : {}),
     };
     const api = {
-      get: async () => ({ machines }),
+      get: async () => ({ machines: opts.machines ?? machines }),
       post: async (path: string, body: any) => { posts.push([path, body]); return opts.answer?.(path, body) ?? {}; },
       upload: async () => ({}),
       url: (p: string) => p,
@@ -361,4 +362,113 @@ test('a robot carried is asked to fit its surface by its own footprint', async (
     ev('pointermove', 250, 100);
     assert.equal(radii.at(-1), 0.2);
   }, { surfaceAt: (x, y, r) => { radii.push(r); return tableAndFloor(x, y); } });
+});
+
+// ---- 配置's filter and categories, a corner a robot cannot take, the paths shown or hidden (PS.com video screen, 2026-12-12) ----
+
+/** A long list, as the catalog gives it: more than PS.com's SEARCH_ABOVE (20), with categories. */
+const longList = [
+  ...Array.from({ length: 19 }, (_, i) => ({ ref: `physical-sandbox/bot${i}:1`, label: `Bot ${i}`, source: 'catalog', kind: 'machine', category: 'mobile' })),
+  { ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog', kind: 'machine', category: 'arm', maker: 'TheRobotStudio' },
+  { ref: 'physical-sandbox/g1:1', label: 'G1', source: 'catalog', kind: 'machine', category: 'humanoid', names: ['G1', 'Unitree G1 ヒト型'] },
+  { ref: 'myarm', label: 'myarm', source: 'local', kind: 'machine' },
+];
+
+test('配置 has no filter box while the list is short', async () => {
+  await mounted(async ({ place }) => {
+    assert.equal(place.filter.hidden, true);
+    assert.equal(place.filter.placeholder, '名前やカテゴリで絞り込む');
+  });
+});
+
+test('a long 配置 shows a filter box that narrows every group by name or category, keeping the groups', async () => {
+  await mounted(async ({ place, select }) => {
+    const filter = place.filter as HTMLInputElement;
+    assert.equal(filter.hidden, false, 'more than 20: a filter box');
+    assert.equal(filter.getAttribute('aria-label'), '名前やカテゴリで絞り込む');
+    const shown = () => [...select.querySelectorAll('optgroup')].map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.textContent)]);
+    const type = (text: string) => { filter.value = text; filter.dispatchEvent(new (globalThis as any).window.Event('input')); };
+    // by the category's words (PS.com catalog.category.arm) and the catalog's own
+    type('アーム');
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['SO-101']]]);
+    type('humanoid');
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['G1']]]);
+    // by a display name, the name in the ref, the maker; every word must be found, any case
+    type('ヒト型');
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['G1']]]);
+    type('MYARM');
+    assert.deepEqual(shown(), [[WORDS.sourceLocal.ja, ['myarm']]]);
+    type('robotstudio アーム');
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['SO-101']]]);
+    type('移動ロボット 13');
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['Bot 13']]]);
+    type('nothing-like-this');
+    assert.deepEqual(shown(), []);
+    assert.equal(select.options[0].textContent, '配置…', 'the prompt stays');
+    type('');
+    assert.equal(select.querySelectorAll('option').length, 23);
+    // The category beside the ref on the pointer
+    const so101 = [...select.options].find((o) => o.value === 'physical-sandbox/so101:1')!;
+    assert.equal(so101.title, 'physical-sandbox/so101:1 · アーム');
+    assert.equal([...select.options].find((o) => o.value === 'myarm')!.title, 'myarm');
+    // A robot chosen stays chosen while the filter still shows it
+    type('so101');
+    select.value = 'physical-sandbox/so101:1';
+    type('so');
+    assert.equal(select.value, 'physical-sandbox/so101:1');
+  }, { machines: longList });
+});
+
+test('the categories are PS.com\'s words; one it has no words for is shown as the catalog names it', async () => {
+  const { categoryLabel, matchesQuery } = await import('../../src/pane/place-ui.js');
+  setLang('ja');
+  try {
+    assert.deepEqual(['arm', 'mobile', 'humanoid', 'quadruped', 'drone', 'end-effector', 'vehicle', 'fixture', 'figure', 'boat'].map(categoryLabel),
+      ['アーム', '移動ロボット', 'ヒューマノイド', '四足ロボット', 'ドローン', 'エンドエフェクタ', '車両', '固定物', '人形', 'boat']);
+    setLang('en');
+    assert.deepEqual(['arm', 'mobile', 'fixture', 'figure'].map(categoryLabel), ['Arm', 'Mobile robot', 'Fixed thing', 'Figure']);
+    assert.equal(matchesQuery({ ref: 'a/b:1', label: 'B', source: 'catalog', kind: 'machine', category: 'quadruped' }, 'Quadruped'), true);
+    assert.equal(matchesQuery({ ref: 'a/b:1', label: 'B', source: 'catalog', kind: 'machine' }, 'a'), false, 'the handle is not the name');
+  } finally {
+    setLang(null);
+  }
+});
+
+test('a robot sent where it cannot take a corner says so, as PS.com\'s path.cannotTurn, after the default figures', async () => {
+  await mounted(async ({ click, said, settle }) => {
+    click(205, 195);
+    click(350, 50);
+    await settle();
+    assert.equal(said.at(-1), 'この角は曲がれません（1 か所）');
+  }, { answer: (path) => (path === 'scene/goto' ? { kind: 'drive', defaults: false, durationS: 2, cannot: 1 } : {}) });
+  await mounted(async ({ click, said, settle }) => {
+    click(205, 195);
+    click(350, 50);
+    await settle();
+    assert.equal(said.at(-1), '既定の走り方（未登録）で動かしています。この角は曲がれません（2 か所）');
+  }, { answer: (path) => (path === 'scene/goto' ? { kind: 'drive', defaults: true, durationS: 2, cannot: 2 } : {}) });
+  const { driveWords } = await import('../../src/pane/place-ui.js');
+  setLang('en');
+  try {
+    assert.equal(driveWords({ defaults: true, cannot: 1 }), 'Driving on the default motion (not registered). It cannot take this corner (1 places)');
+    assert.equal(driveWords({ kind: 'drive', defaults: false, cannot: 0 }), '');
+    assert.equal(driveWords(null), '');
+  } finally {
+    setLang(null);
+  }
+});
+
+test('ロボットの経路を隠す hides the paths on the stage, and ロボットの経路を表示する shows them again', async () => {
+  await mounted(async ({ place, calls }) => {
+    const button = place.pathToggle as HTMLButtonElement;
+    assert.equal(button.textContent, 'ロボットの経路を隠す');
+    button.click();
+    assert.deepEqual(calls.paths, [false]);
+    assert.equal(button.textContent, 'ロボットの経路を表示する');
+    setLang('en');
+    assert.equal(button.textContent, 'Show the machine’s path');
+    button.click();
+    assert.deepEqual(calls.paths, [false, true]);
+    assert.equal(button.textContent, 'Hide the machine’s path');
+  });
 });

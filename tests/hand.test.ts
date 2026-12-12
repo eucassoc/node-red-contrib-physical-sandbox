@@ -14,6 +14,8 @@ const BUNDLES: Record<string, unknown> = {
   'physical-sandbox/scout:1': { locomotion: 'WheeledDifferential', motion: { steering: 'differential', maxLinearVel: 1.0, maxLinearAcc: 1.0, maxYawRate: 1.5, maxYawAcc: 2.0 } },
   'physical-sandbox/so101:1': { locomotion: 'Static', motion: { maxLinearVel: 0 } },
   'local-rover': {},
+  // A car-like robot: it cannot turn on the spot (PS.com drive-path.js canPivot)
+  'physical-sandbox/car:1': { locomotion: 'WheeledAckermann', motion: { minTurnRadiusM: 1.5 } },
 };
 
 function setup() {
@@ -138,4 +140,21 @@ test('a hand state coming back from the broker (ps in → mqtt out → mqtt in �
   hub.push({ topic: echo.topic, payload: { ...echo.payload } }, 'mqtt');
   clock.advance(HAND_STEP_MS);
   assert.equal(hub.streamBuffer().length, kept);
+});
+
+test('a robot that cannot take a corner (a car sent behind it) is still driven, and the answer and the panes\' marks say where it cannot turn', async () => {
+  const { red, hub, runOut } = setup();
+  const scene = hub.scene();
+  const car = { id: 'car-1', product: 'physical-sandbox/car:1', owner: 'viewer', parent: 'site', pose: { xyz: [0, -2, 0], rpy: [0, 0, 0] } };
+  hub.setScene({ devices: [...scene.devices, car] as any, names: { ...scene.names, 'car-1': 'car-1' } });
+  const answer = await hub.goto('car-1', [-2, -2]) as { kind: string; defaults: boolean; cannot: number };
+  assert.equal(answer.kind, 'drive');
+  assert.equal(answer.cannot, 1, 'the start: it faces away and cannot turn on the spot');
+  // The red ring is where it sets off (PS.com showPaths: corner index −1 is the start)
+  assert.deepEqual(red.retained(DRIVE_TOPIC)['car-1'].cannot, [[0, -2]]);
+  runOut();
+  // One it can take says none
+  const ahead = await hub.goto('scout-1', [1, 0]) as { cannot: number };
+  assert.equal(ahead.cannot, 0);
+  assert.deepEqual(red.retained(DRIVE_TOPIC)['scout-1'].cannot, []);
 });

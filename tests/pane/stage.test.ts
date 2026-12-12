@@ -515,6 +515,27 @@ test('the robots on their way by hand: an orange dotted ring where each goes and
   assert.equal(named(stage.scene, 'drive-path').length, 0);
 });
 
+test('a corner a robot cannot take: a red dotted ring there; hiding the paths takes the way and the red rings, not where it goes', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm()]));
+  stage.setDriveMarks({ 'arm-1': { target: [1, 2], path: [[0, 0], [0.5, 1], [1, 2]], defaults: false, cannot: [[0, 0]] } });
+  const [blocked] = named(stage.scene, 'drive-cannot');
+  assert.ok(blocked?.isMesh, 'faces');
+  assert.equal(blocked.material.color.getHex(), 0xff5a3c, 'PS.com COLOR_BLOCKED');
+  assert.deepEqual([blocked.position.x, blocked.position.y], [0, 0]);
+  assert.equal(named(stage.scene, 'drive-target')[0].material.color.getHex(), 0xff9a3c, 'the ring where it goes keeps its orange');
+  stage.setPathsShown(false);
+  assert.equal(named(stage.scene, 'drive-path').length, 0);
+  assert.equal(named(stage.scene, 'drive-cannot').length, 0);
+  assert.equal(named(stage.scene, 'drive-target').length, 1, 'where it goes stays (PS.com targetMarker)');
+  // New marks while hidden: still no path
+  stage.setDriveMarks({ 'arm-1': { target: [2, 2], path: [[0, 0], [2, 2]], defaults: false, cannot: [] } });
+  assert.equal(named(stage.scene, 'drive-path').length, 0);
+  stage.setPathsShown(true);
+  assert.equal(named(stage.scene, 'drive-path').length, 1, 'shown again from the marks it has');
+  assert.equal(named(stage.scene, 'drive-target').length, 1);
+});
+
 test('a place pointed at for the picked robot: a dotted ring there and a dotted way from its feet, gone when nothing is pointed at', async () => {
   const { stage } = makeStage();
   await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } })]));

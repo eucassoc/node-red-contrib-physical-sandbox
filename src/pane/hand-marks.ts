@@ -99,6 +99,8 @@ export function dashedRingOnFloor({ radius = 1, width = 0.12, dashes = 16 }: { r
 export const TARGET_RING = { radius: 0.34, width: 0.036, dashes: 18 };
 export const AIM_RING = { radius: 0.24, width: 0.030, dashes: 14 };
 export const AIM_PATH = { width: 0.032, dash: 0.11, gap: 0.08 };
+/** PS.com app.js showPaths: the ring at a corner the machine cannot take. */
+export const CANNOT_RING = { radius: 0.3, width: 0.05, dashes: 12 };
 /** PS.com app.js MACHINE_PATH_STYLE: the way a machine drives, solid. */
 export const DRIVE_PATH = { width: 0.05 };
 /** PS.com updatePathLine: no way is drawn to a point nearer than this [m]. */

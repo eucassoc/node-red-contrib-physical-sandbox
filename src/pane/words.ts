@@ -96,6 +96,23 @@ export const WORDS = {
   howTo: { ja: 'ロボットをクリックして選び、床をクリックするとそこへ動かします。置くときは上の「配置」から選びます。右クリックか Esc でキャンセル', en: 'Click a robot to select it, then click the floor to send it there. To add one, choose it under Place above. Right-click or Esc cancels' },
   defaultMotion: { ja: '既定の走り方（未登録）で動かしています', en: 'Driving on the default motion (not registered)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
+  // the 配置 filter and the catalog's categories (PS.com place.filter, catalog.category.*)
+  placeFilter: { ja: '名前やカテゴリで絞り込む', en: 'Filter by name or category' },
+  categoryArm: { ja: 'アーム', en: 'Arm' },
+  categoryMobile: { ja: '移動ロボット', en: 'Mobile robot' },
+  categoryHumanoid: { ja: 'ヒューマノイド', en: 'Humanoid' },
+  categoryQuadruped: { ja: '四足ロボット', en: 'Quadruped' },
+  categoryDrone: { ja: 'ドローン', en: 'Drone' },
+  categoryEndEffector: { ja: 'エンドエフェクタ', en: 'End effector' },
+  categoryVehicle: { ja: '車両', en: 'Vehicle' },
+  categoryFixture: { ja: '固定物', en: 'Fixed thing' },
+  categoryFigure: { ja: '人形', en: 'Figure' },
+  // a drive's corners and its path on the stage (PS.com path.cannotTurn, menu.hideMachinePath / showMachinePath)
+  cannotTurn: { ja: 'この角は曲がれません（{n} か所）', en: 'It cannot take this corner ({n} places)' },
+  hideMachinePath: { ja: 'ロボットの経路を隠す', en: 'Hide the machine’s path' },
+  showMachinePath: { ja: 'ロボットの経路を表示する', en: 'Show the machine’s path' },
+  /** Between two sentences said together (PS.com punct.sentenceSep). */
+  sentenceSep: { ja: '。', en: '. ' },
   // where a robot of the list comes from (src/core/machines.ts MachineSource)
   sourceCatalog: { ja: 'PS.com のカタログ', en: 'PS.com catalog' },
   sourceCache: { ja: 'このパソコンに保存済み', en: 'Saved on this computer' },

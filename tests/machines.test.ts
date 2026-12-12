@@ -387,3 +387,23 @@ test('serveBundleFile serves meshes under meshes/, robots/ or dae/ from the psbx
   }
   for (const p of ['0/cart/meshes/unnamed.bin', '0/cart/notes.txt', '0/cart/meshes/../notes.txt']) assert.equal(serveBundleFile('local', p, roots), null, p);
 });
+
+test('the catalog\'s category, maker and display names, and a cached manifest\'s, are kept for 配置\'s filter; nothing is made up', async () => {
+  const cacheRoot = tmp();
+  makeBundle(join(cacheRoot, 'catalog', 'physical-sandbox', 'g1', '3'), 'g1');
+  writeFileSync(join(cacheRoot, 'catalog', 'physical-sandbox', 'g1', '3', 'manifest.json'), JSON.stringify({ kind: 'machine', category: 'humanoid', maker: 'Unitree', display: { ja: 'G1 日本語', en: 'G1' } }));
+  const fetchImpl = async (url: string) => {
+    const u = new URL(url);
+    const items = u.searchParams.get('kind') === 'machine'
+      ? [{ handle: 'physical-sandbox', name: 'so101', latest_version: '1', display: { ja: 'SO-101 アーム', en: 'SO-101' }, category: 'arm', maker: 'TheRobotStudio' }]
+      : [{ handle: 'physical-sandbox', name: 'crate', latest_version: '1', display: { en: 'Crate' } }];
+    return { ok: true, status: 200, json: async () => ({ items }) };
+  };
+  const { machines } = await listMachines(opts({ cacheRoot, fetchImpl }));
+  const so101 = machines.find((m) => m.ref === 'physical-sandbox/so101:1')!;
+  assert.deepEqual([so101.category, so101.maker, so101.names], ['arm', 'TheRobotStudio', ['SO-101 アーム', 'SO-101']]);
+  const crate = machines.find((m) => m.ref === 'physical-sandbox/crate:1')!;
+  assert.deepEqual(Object.keys(crate).sort(), ['kind', 'label', 'names', 'ref', 'source']);
+  const g1 = machines.find((m) => m.ref === 'physical-sandbox/g1:3')!;
+  assert.deepEqual([g1.category, g1.maker, g1.names], ['humanoid', 'Unitree', ['G1 日本語', 'G1']]);
+});

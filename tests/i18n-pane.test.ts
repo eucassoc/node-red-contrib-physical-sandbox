@@ -123,7 +123,9 @@ async function render(language: string): Promise<string> {
     const surface = doc.createElement('canvas');
     placed.append(surface);
     const stage = { whereIs: () => null, headingOf: () => null, setPicked() {}, setHovered() {}, carry() {} };
-    const place = mountPlaceUi({ select, surface, stage, pagePointOf: () => null, menuRoot: placed, api: fakeApi(async () => ({ machines: [{ ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog' }, { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache' }], offline: true })), floorPointAt: () => null, say() {} });
+    const place = mountPlaceUi({ select, surface, stage, pagePointOf: () => null, menuRoot: placed, api: fakeApi(async () => ({ machines: [{ ref: 'physical-sandbox/so101:1', label: 'SO-101', source: 'catalog', category: 'arm' }, { ref: 'ada/arm:2', label: 'ada/arm:2', source: 'cache' }], offline: true })), floorPointAt: () => null, say() {} });
+    // 配置's filter box and the paths' button, in the bar beside 配置
+    robots.append(place.filter, place.pathToggle);
     await place.refresh();
     place.setScene({ site: 'local', devices: [{ id: 'arm-1', product: 'ada/arm:1' }], names: {} } as any, [{ deviceId: 'arm-1', product: 'ada/arm:1' }]);
     const records = mountRecordsUi({ saveRoot: save, api: fakeApi(async () => ({ signedIn: true, records: [] })), say() {} });

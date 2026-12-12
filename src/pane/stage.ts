@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import * as defaultRobotBuild from '../pscom/robot-build.js';
 import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/camera-model.js';
-import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
+import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, CANNOT_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
 import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
 import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
@@ -176,7 +176,12 @@ export interface PaneStage {
    * where each goes and the way it takes as a band, as PS.com's targetMarker and machine path
    * (ROS x, y on the site). Faces, drawn over everything: lines could not be seen (2026-12-09).
    */
-  setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean }>): void;
+  setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean; cannot?: [number, number][] }>): void;
+  /**
+   * Show or hide the robots' paths (PS.com showMachinePath, menu.hideMachinePath): the band of the
+   * way and the red rings at the corners it cannot take; the ring where it goes stays.
+   */
+  setPathsShown(shown: boolean): void;
   /**
    * Bring the orbit camera to a robot, as close as its size asks (PS.com orbit.js focusOrbit;
    * 2026-12-08): on a town's background one is a few pixels. False when it is not drawn, or the
@@ -226,6 +231,8 @@ const COLOURS = { sky: 0xe7eef7, gridMajor: 0x9aa8bb, grid: 0xc3cedc, floor: 0xf
 const ABOVE_GRID = 0.004;
 /** What the hand does is orange, as on PS.com (COLOR_ROBOT): the picked and hovered rings, where a robot goes. */
 const HAND_COLOUR = 0xff9a3c;
+/** A corner a robot cannot take (PS.com app.js COLOR_BLOCKED). */
+const BLOCKED_COLOUR = 0xff5a3c;
 /** The least cylinder a pointer picks a thing by [m]: a small part is still found. */
 const PICK_RADIUS_MIN = 0.12;
 const PICK_HEIGHT_MIN = 0.1;
@@ -790,21 +797,40 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   const driveGroup = new THREE.Group();
   driveGroup.name = 'drive-marks';
   site.add(driveGroup);
-  function setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][] }>): void {
+  type DriveMarks = Record<string, { target: [number, number]; path: [number, number][]; cannot?: [number, number][] }>;
+  let driveMarks: DriveMarks = {};
+  let pathsShown = true;
+  const isXy = (p: unknown): p is [number, number] => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  function setDriveMarks(marks: DriveMarks): void {
+    driveMarks = marks ?? {};
     for (const child of [...driveGroup.children]) {
       driveGroup.remove(child);
       child.geometry?.dispose?.();
       child.material?.dispose?.();
     }
-    for (const mark of Object.values(marks ?? {})) {
+    for (const mark of Object.values(driveMarks)) {
       const t = mark?.target;
-      if (!Array.isArray(t) || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) continue;
+      if (!isXy(t)) continue;
       const ring = handMesh(dashedRingOnFloor(TARGET_RING), 'drive-target');
       ring.position.set(t[0], t[1], ABOVE_GRID * 3);
       driveGroup.add(ring);
-      const way = (Array.isArray(mark.path) ? mark.path : []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+      // The path and its marks only while paths are shown (PS.com showPaths: machinePath, markGroup)
+      if (!pathsShown) continue;
+      const way = (Array.isArray(mark.path) ? mark.path : []).filter(isXy);
       if (way.length >= 2) driveGroup.add(handMesh(bandOnFloor(way, DRIVE_PATH), 'drive-path'));
+      // A corner it cannot take: a red dotted ring there (PS.com COLOR_BLOCKED)
+      for (const at of (Array.isArray(mark.cannot) ? mark.cannot : []).filter(isXy)) {
+        const blocked = handMesh(dashedRingOnFloor(CANNOT_RING), 'drive-cannot');
+        blocked.material.color.setHex(BLOCKED_COLOUR);
+        blocked.position.set(at[0], at[1], ABOVE_GRID * 3);
+        driveGroup.add(blocked);
+      }
     }
+  }
+  function setPathsShown(shown: boolean): void {
+    if (shown === pathsShown) return;
+    pathsShown = shown;
+    setDriveMarks(driveMarks);
   }
 
   // ---- a place pointed at for the picked robot (PS.com updateMoveAim: aimRing and pathLine) ----
@@ -1283,6 +1309,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     pagePointOf,
     setCollision,
     setDriveMarks,
+    setPathsShown,
     focusOn,
     setAim,
     robotAt,
