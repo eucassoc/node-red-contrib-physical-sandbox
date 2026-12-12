@@ -109,6 +109,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['GET', '/physical-sandbox/login/status', 'flows.read'],
       ['GET', '/physical-sandbox/plays', 'flows.read'],
       ['POST', '/physical-sandbox/plays/command', 'flows.write'],
+      ['POST', '/physical-sandbox/frames/feed', 'flows.write'],
       ['GET', '/physical-sandbox/pane/status', 'flows.read'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],

@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { FRAME_MAX_SIDE, FRAMES_MAX, frameBudget } from '../../core/frames.js';
+import { FRAME_MAX_SIDE, FRAMES_MAX, frameBudget, jpegSize } from '../../core/frames.js';
 import { EditorRefused, LINK_WORDS, NoEditor, type EditorLink } from '../editor-link.js';
 import type { Hub } from '../hub.js';
 
@@ -39,27 +39,6 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 function pngSize(bytes: Buffer): { width: number; height: number } | null {
   if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE) || bytes.toString('latin1', 12, 16) !== 'IHDR') return null;
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
-/**
- * A JPEG's size from its first SOF segment (FFC0–FFCF but FFC4, FFC8, FFCC), `undefined` when no
- * SOF is found before the image data, or null when it is not a JPEG (no FFD8 at the start).
- */
-function jpegSize(bytes: Buffer): { width: number; height: number } | null | undefined {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-  let i = 2;
-  while (i + 4 <= bytes.length && bytes[i] === 0xff) {
-    const marker = bytes[i + 1];
-    if (marker === 0xff) { i += 1; continue; } // fill byte
-    if (marker === 0xd9 || marker === 0xda) return undefined; // end, or the image data starts
-    const length = bytes.readUInt16BE(i + 2);
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      if (i + 9 > bytes.length) return undefined;
-      return { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) };
-    }
-    i += 2 + length;
-  }
-  return undefined;
 }
 
 /** Why `times` cannot be used, or null. */

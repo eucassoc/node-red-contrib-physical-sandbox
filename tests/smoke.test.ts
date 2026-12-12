@@ -111,7 +111,7 @@ test('GET /nodes lists the ps-in and ps-play node sets with their types, enabled
   assert.equal(status, 200);
   const sets = (JSON.parse(body) as any[]).filter((s) => s.module === 'node-red-contrib-physical-sandbox');
   const byName = Object.fromEntries(sets.map((s) => [s.name, s]));
-  for (const [name, type] of [['ps-in', 'ps in'], ['ps-play', 'ps play'], ['ps-account', 'ps account'], ['ps-pane', 'ps pane']]) {
+  for (const [name, type] of [['ps-in', 'ps in'], ['ps-play', 'ps play'], ['ps-account', 'ps account'], ['ps-pane', 'ps pane'], ['ps-frames', 'ps frames']]) {
     const set = byName[name];
     assert.ok(set, `no node set ${name} in ${body}`);
     assert.equal(set.err, undefined, `${name}: ${JSON.stringify(set.err)}`);
@@ -123,7 +123,7 @@ test('GET /nodes lists the ps-in and ps-play node sets with their types, enabled
 test('the editor gets the templates and help of both nodes', async () => {
   const { status, body } = await get('/nodes', 'text/html');
   assert.equal(status, 200);
-  for (const type of ['ps in', 'ps play', 'ps account', 'ps pane']) {
+  for (const type of ['ps in', 'ps play', 'ps account', 'ps pane', 'ps frames']) {
     assert.match(body, new RegExp(`RED\\.nodes\\.registerType\\(\\s*['"]${type}['"]`));
     assert.match(body, new RegExp(`data-template-name="${type}"`));
     assert.match(body, new RegExp(`data-help-name="${type}"`));
@@ -137,7 +137,7 @@ async function getLang(path: string, lang: string, accept = 'application/json'):
 }
 
 test('each node\'s catalog and help come in Japanese and in English', async () => {
-  for (const name of ['ps-in', 'ps-play', 'ps-account', 'ps-pane']) {
+  for (const name of ['ps-in', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames']) {
     const catalogs: Record<string, any> = {};
     for (const lang of ['ja', 'en-US']) {
       catalogs[lang] = JSON.parse(await getLang(`/nodes/node-red-contrib-physical-sandbox/${name}/messages?lng=${lang}`, lang));

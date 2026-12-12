@@ -41,5 +41,8 @@
   "badRecent": "記録は handle/name で指定してください",
   "collisionNeedsSplat": "先に 3DGS の背景を開いてください",
   "notCollisionMesh": ".collision.glb（glTF のバイナリ）を選んでください",
-  "collisionTooLarge": "当たりの形のファイルは 200 MB までです"
+  "collisionTooLarge": "当たりの形のファイルは 200 MB までです",
+  "feedNotJpeg": "フローに流す映像は JPEG で送ってください",
+  "feedTooLarge": "フローに流す映像が大きすぎます（1 枚 4 MB まで）",
+  "noFeed": "ps frames ノードがデプロイされていないので、映像はフローに流れません"
 }

@@ -56,6 +56,10 @@
     #ps-bar > button:disabled, #ps-bar > span > button:disabled, #ps-bar > select:disabled { opacity: 0.45; cursor: default; }
     #ps-bar > button[aria-pressed="true"], #ps-bar > span > button[aria-pressed="true"] { background: var(--ps-bar-on); border-color: var(--ps-bar-on); color: #fff; opacity: 1; }
     #ps-bar > button:hover:not(:disabled), #ps-bar > span > button:hover:not(:disabled), #ps-bar .ps-menu > summary:hover { background: var(--ps-bar-hover); }
+    /* この映像をフローに流す: red the whole time the picture is leaving this page (PS.com #video-feed-on), a dot before it */
+    #ps-bar > #ps-feed[aria-pressed="true"], #ps-bar > #ps-feed[aria-pressed="true"]:hover { background: #c62828; border-color: #ff4d4d; color: #fff; }
+    #ps-bar > #ps-feed[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+      border-radius: 50%; background: #fff; vertical-align: middle; }
     .ps-menu { flex: none; }
     .ps-menu > summary { list-style: none; user-select: none; }
     .ps-menu > summary::-webkit-details-marker { display: none; }

@@ -20,7 +20,7 @@ npm i node-red-contrib-physical-sandbox
 ```
 
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
-nodes `ps in` and `ps play` (and the config node `ps account`). The plugin never deploys flows and never does anything without a click.
+nodes `ps in`, `ps play` and `ps frames` (and the config node `ps account`). The plugin never deploys flows and never does anything without a click.
 
 After removing it in "Manage palette" and installing it again (even the same version), restart Node-RED. Up to 0.7.0,
 the button of `ps play` otherwise says "Could not start or stop it".
@@ -258,6 +258,17 @@ so a robot listening through `mqtt out` stops where the pane's does. On "Stop ev
 every play and goes on with its button, a `resume` message, "Go on" in the `ps account` settings, or the agent's `ps_stream_resume`. Each start, stop, rewind, loop round and end of the node frees
 the robots that were stopped, and so does a deploy.
 
+## `ps frames`: the pane's picture into the flow
+
+`ps frames` sends the pane's picture (the background with the robots drawn over it) into the flow as JPEG
+pictures: `msg.payload` is a Buffer (image/jpeg), `msg.topic` is `ps/<site>/frame`, with `msg.width`,
+`msg.height` (pixels) and `msg.at` (ms). It is PS.com's "serve this picture" turned into messages. While one is
+deployed, the pane's bar shows "Send this picture to the flow"; nothing is sent until you press it, it is red while
+pictures go, and pressing it again stops them. Pictures are sent only while the pane is shown. Its settings are how
+many a second (2 by default, at most 15; pictures that come sooner are dropped) and the longest side (960 px by
+default). With a camera as the background the pictures carry the camera's picture. They go only to this Node-RED's
+flows (to the computer Node-RED runs on, when the browser is on another one), never to PS.com.
+
 ## Robots only this machine has
 
 Your own robot (a URDF) can be shown without sending it anywhere. Convert it with psbx from the main branch
@@ -350,7 +361,7 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 
 ## Privacy and limits
 
-- The background photo or video never leaves this computer, except while you turn on the `ps account` node's "Share the pane's frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com). Only the record (states and the scene's devices)
+- The background photo or video never leaves this computer, except while you turn on the `ps account` node's "Share the pane's frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com); and while you press the pane's "Send this picture to the flow" (a `ps frames` node deployed): then they go to this Node-RED's flows. Only the record (states and the scene's devices)
   goes to PS.com, and only when you save.
 - When Node-RED's `adminAuth` is on, the textures of robots are not loaded (the shapes are).
 - An address typed in the pane is looked up by this browser in Geolonia's address data

@@ -11,12 +11,16 @@ export const WORDS = {
   backgroundLost: { ja: '背景の映像を取得できませんでした', en: 'The background could not be fetched' },
   // this computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12)
   openCamera: { ja: 'カメラを使う', en: 'Use a camera' },
-  cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像はこのパソコンの中だけで使われ、Node-RED にも PS.com にも送られません', en: 'A camera connected to this computer as the background. The picture stays in this computer and is sent neither to Node-RED nor to PS.com' },
+  cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像は PS.com には送られません。この Node-RED に送られるのも、「この映像をフローに流す」を押している間だけです', en: 'A camera connected to this computer as the background. The picture is never sent to PS.com, and goes to this Node-RED only while "Send this picture to the flow" is pressed' },
   camera: { ja: 'カメラ', en: 'Camera' },
   cameraN: { ja: 'カメラ {n}', en: 'Camera {n}' },
   cameraShown: { ja: 'カメラの映像を背景にしました', en: 'The camera is now the background' },
   cameraDenied: { ja: 'カメラを使えませんでした。ブラウザでカメラの使用を許可するか、録画・写真を選択してください', en: 'The camera could not be used. Allow the camera in the browser, or choose a recording or photo' },
   cameraMissing: { ja: 'このブラウザではカメラを使えません（Node-RED を localhost か https で開いてください）。録画・写真を選択してください', en: 'This browser cannot use a camera here (open Node-RED on localhost or over https). Choose a recording or photo' },
+  // the pane's picture into the flow (the ps frames node, 2026-12-12; PS.com 「この絵を配る」)
+  feed: { ja: 'この映像をフローに流す', en: 'Send this picture to the flow' },
+  feedHint: { ja: 'この画面の映像（背景とロボット。カメラの映像も含みます）を、押している間、この Node-RED の ps frames ノードに JPEG で流します。ほかには送られません。もう一度押すと止まります', en: 'While pressed, this screen\'s picture (the background and the robots, a camera\'s too) goes as JPEG to the ps frames nodes of this Node-RED only. Press again to stop' },
+  feedOn: { ja: 'フローに流しています', en: 'Sending to the flow' },
   // a video's playback (PS.com #video-playback)
   play: { ja: '再生', en: 'Play' },
   pause: { ja: '一時停止', en: 'Pause' },

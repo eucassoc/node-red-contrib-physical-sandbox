@@ -59,6 +59,7 @@ import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type Se
 import { isLocalMachine } from '../core/machines.js';
 import { createPlayer, realClock, type Clock, type Player } from '../core/player.js';
 import type { PluginSettings } from './settings.js';
+import { FEED_EARLY, feedSettings } from '../core/frames.js';
 import { createHandDrive, handSpecOf, HAND_STEP_MS, type DriveMark, type GotoAnswer } from './hand-drive.js';
 export { HAND_STEP_MS, type GotoAnswer };
 import { boxOf, modeOf, sizeOf } from '../pscom/collision.js';
@@ -100,7 +101,16 @@ export interface Status {
   flows: { id: string; label: string }[];
   /** The flow tab whose scene is shown; null while no flow tab has joined (one scene, as before the tabs). */
   shown: string | null;
+  /**
+   * While a `ps frames` node is deployed: how often and how large the panes may send their picture
+   * (the fastest and the largest the nodes ask for); null with none. A pane sends only while the
+   * person has pressed its button 「この映像をフローに流す」.
+   */
+  feed: { fps: number; maxSide: number } | null;
 }
+
+/** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
+export interface FeedFrame { jpeg: Buffer; width: number; height: number; at: number; site: string }
 
 /**
  * The agent's messages, sorted out: those the hub takes, those that are wrong (by index, with the
@@ -200,6 +210,17 @@ export interface Hub {
   releaseStopsOf(source: string): boolean;
   /** A `ps account` node's switch: the agent may have the frames while any one deployed has it on. */
   useAgentFrames(id: string, on: boolean): () => void;
+  /**
+   * A `ps frames` node: while it is deployed the panes are told to offer their picture (status
+   * `feed`), and `deliver` is handed each picture a pane sends, no sooner than its `fps` allows.
+   * Returns the function that takes it away (the node closing).
+   */
+  useFeed(id: string, settings: { fps: unknown; maxSide: unknown }, deliver: (frame: FeedFrame) => void): () => void;
+  /**
+   * A pane's picture (a JPEG already checked): handed to each `ps frames` node whose interval has
+   * passed. `wanted` is false with no node deployed; `sent` is how many nodes it was handed to.
+   */
+  takeFrame(frame: { jpeg: Buffer; width: number; height: number }): { wanted: boolean; sent: number };
   /**
    * A `ps play` node begins a play (or a round of it): the robots a play stopped are free again, and
    * the checks take each robot of `starts` (firstPlaces of its messages) where it first is.
@@ -1340,6 +1361,37 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let agentFramesSet = false;
   const agentFramesBy = new Set<string>();
   const agentFramesOn = () => agentFramesSet || agentFramesBy.size > 0;
+  /** The `ps frames` nodes deployed, by id: their settings, what they are handed, and when the next picture is due for each. */
+  const feeds = new Map<string, { fps: number; maxSide: number; deliver: (frame: FeedFrame) => void; due: number | null }>();
+  function feedNow(): Status['feed'] {
+    if (!feeds.size) return null;
+    const all = [...feeds.values()];
+    return { fps: Math.max(...all.map((f) => f.fps)), maxSide: Math.max(...all.map((f) => f.maxSide)) };
+  }
+  function useFeed(id: string, given: { fps: unknown; maxSide: unknown }, deliver: (frame: FeedFrame) => void): () => void {
+    const entry = { ...feedSettings(given.fps, given.maxSide), deliver, due: null as number | null };
+    feeds.set(id, entry);
+    publishStatus();
+    return () => { if (feeds.get(id) === entry) { feeds.delete(id); publishStatus(); } };
+  }
+  function takeFrame(frame: { jpeg: Buffer; width: number; height: number }): { wanted: boolean; sent: number } {
+    if (!feeds.size) return { wanted: false, sent: 0 };
+    const at = clock.now();
+    let sent = 0;
+    for (const feed of feeds.values()) {
+      // Sooner than this node asked for: dropped for it. A quarter of an interval early is let
+      // through (the browser's timers and the network wobble), and the next is due on the
+      // schedule, not from this one: over time no more than `fps` a second
+      const interval = 1000 / feed.fps;
+      if (feed.due !== null && at < feed.due - (1 - FEED_EARLY) * interval) continue;
+      feed.due = (feed.due === null || at > feed.due ? at : feed.due) + interval;
+      sent += 1;
+      try {
+        feed.deliver({ jpeg: frame.jpeg, width: frame.width, height: frame.height, at, site: scene.site });
+      } catch { /* one node's fault is not the others' */ }
+    }
+    return { wanted: true, sent };
+  }
 
   /**
    * A floor's corners to the millimetre: a record keeps them so (floor-frame.js floorFromWorld), the
@@ -1436,6 +1488,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       },
       flows: flowList(),
       shown,
+      feed: feedNow(),
     };
   }
 
@@ -1828,6 +1881,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       publishStatus();
       return () => { if (agentFramesBy.delete(id)) publishStatus(); };
     },
+    useFeed,
+    takeFrame,
     latestStates: () => snapshot(),
     useCollisionMode,
     releaseStopsOf,

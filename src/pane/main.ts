@@ -15,6 +15,7 @@ import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from '
 import { parseLatLon } from '../pscom/geo-frame.js';
 import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
 import { CameraError, listCameras, openCamera, type OpenCamera } from './video-source.js';
+import { createFeed } from './feed.js';
 
 type Json = Record<string, any>;
 
@@ -629,8 +630,41 @@ holdingRobot = () => place.holding();
 const saveMenu = barMenu('records');
 const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
-bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, place.filter, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu);
-onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); });
+// この映像をフローに流す (the ps frames node, 2026-12-12; PS.com's 「この絵を配る」): only while a ps frames
+// node is deployed, off until the person presses it, red while it is on (feed.ts)
+const feedButton = buttonOf('feed', 'ps-feed');
+feedButton.id = 'ps-feed';
+feedButton.setAttribute('aria-pressed', 'false');
+feedButton.hidden = true;
+const feedTitle = () => { feedButton.title = word('feedHint'); };
+feedTitle();
+/** Whether the pane is shown: another sidebar tab selected (the iframe has no size) or the browser tab in the background is not. */
+const paneShown = () => canvas.clientWidth > 0 && canvas.clientHeight > 0 && document.visibilityState !== 'hidden';
+const feed = createFeed({
+  shown: paneShown,
+  picture: (o) => stage.picture(o),
+  async send(jpeg) {
+    const res = await fetchWithAuth(api.url('frames/feed'), { method: 'POST', headers: { 'X-PS-Pane': '1', 'Content-Type': 'image/jpeg' }, body: jpeg });
+    if (res.ok) return { ok: true };
+    let body: any = null;
+    try { body = await res.json(); } catch { body = null; }
+    const both = body?.message;
+    const text = both && typeof both === 'object' && typeof both[lang()] === 'string' ? both[lang()] : typeof body?.error === 'string' ? body.error : word('failed');
+    return { ok: false, reason: typeof body?.reason === 'string' ? body.reason : String(res.status), message: text };
+  },
+  said: (text) => say(text),
+  changed: () => {
+    feedButton.hidden = !feed.offered();
+    feedButton.setAttribute('aria-pressed', String(feed.on()));
+  },
+});
+feedButton.addEventListener('click', () => {
+  feed.setOn(!feed.on());
+  if (feed.on()) say(word('feedOn'));
+});
+
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, place.filter, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu, feedButton);
+onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitle(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
 const flowTabs = mountFlowTabs({ root: byId<HTMLDivElement>('ps-flows'), api, say });
@@ -663,7 +697,7 @@ let sharesFrames = false;
 const answers = createPaneAnswers(api, page, {
   allowed: () => sharesFrames,
   // Another sidebar tab selected (the iframe has no size) or the browser tab in the background
-  shown: () => canvas.clientWidth > 0 && canvas.clientHeight > 0 && document.visibilityState !== 'hidden',
+  shown: paneShown,
   picture: (o) => stage.picture(o as { states?: { topic: string; payload: Json }[]; maxSide: number }),
 });
 
@@ -701,6 +735,8 @@ const handlers: PaneHandlers = {
   },
   status(status) {
     sharesFrames = status.agentFrames === true;
+    // A ps frames node deployed (or none): the button shows, and while pressed the picture goes
+    feed.setFeed((status as PaneStatus).feed);
     records.setStatus(status as PaneStatus);
     flowTabs.setStatus(status);
     drawBands(status as PaneStatus);

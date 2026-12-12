@@ -1,0 +1,18 @@
+<script type="text/html" data-help-name="ps frames">
+  <p>Sends the Physical Sandbox pane's picture (the background with the robots drawn over it) into the flow, as JPEG pictures.</p>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">buffer</span></dt>
+    <dd>One picture, image/jpeg.</dd>
+    <dt>topic <span class="property-type">string</span></dt>
+    <dd><code>ps/&lt;site&gt;/frame</code>: the site of the scene the pane shows.</dd>
+    <dt>width, height <span class="property-type">number</span></dt>
+    <dd>The picture's size in pixels.</dd>
+    <dt>at <span class="property-type">number</span></dt>
+    <dd>When it came, in milliseconds.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>While this node is deployed, the pane's bar shows <b>Send this picture to the flow</b>. Nothing is sent until the person presses it; it turns red while it is on, and is pressed again to stop. Pictures are sent only while the pane is shown (a pane whose PS tab is not selected, or whose browser tab is in the background, sends none).</p>
+  <p><b>Per second</b> (2 by default, at most 15) is how many pictures this node sends a second at most; pictures that come sooner are dropped. <b>Longest side</b> (960 px by default) is how large the pane draws them. With several ps frames nodes, the pane draws at the fastest rate and the largest size among them, and each node keeps to its own rate.</p>
+  <p>With a camera as the background, the pictures carry the camera's picture. They go only to this Node-RED's flows, never to PS.com. One picture may be 4 MB at most.</p>
+</script>

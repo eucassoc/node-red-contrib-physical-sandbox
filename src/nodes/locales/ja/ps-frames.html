@@ -1,0 +1,18 @@
+<script type="text/html" data-help-name="ps frames">
+  <p>Physical Sandbox のペインの映像（背景にロボットを重ねたもの）を、JPEG の画像としてフローに流します。</p>
+  <h3>出力</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">buffer</span></dt>
+    <dd>1 枚の画像（image/jpeg）。</dd>
+    <dt>topic <span class="property-type">string</span></dt>
+    <dd><code>ps/&lt;site&gt;/frame</code>。ペインが表示している場の現地の名前です。</dd>
+    <dt>width, height <span class="property-type">number</span></dt>
+    <dd>画像の大きさ（ピクセル）。</dd>
+    <dt>at <span class="property-type">number</span></dt>
+    <dd>届いた時刻（ミリ秒）。</dd>
+  </dl>
+  <h3>詳細</h3>
+  <p>このノードをデプロイしている間、ペインのバーに<b>「この映像をフローに流す」</b>が表示されます。押すまでは何も送られません。押している間はボタンが赤くなり、もう一度押すと止まります。映像はペインが表示されている間だけ送られます（サイドバーで PS のタブを選んでいないときや、ブラウザのタブが裏にあるときは送られません）。</p>
+  <p><b>1 秒あたり</b>（既定は 2、最大 15）は、このノードが 1 秒に送る画像の数の上限です。それより早く届いた画像は捨てます。<b>長い辺</b>（既定は 960 px）は、ペインが描く画像の大きさです。ps frames ノードが複数あるときは、ペインはその中でいちばん速い頻度といちばん大きいサイズで描き、各ノードは自分の頻度を守ります。</p>
+  <p>カメラを背景にしているときは、カメラの映像も含まれます。映像はこの Node-RED のフローにだけ流れ、PS.com には送られません。1 枚は 4 MB までです。</p>
+</script>

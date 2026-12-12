@@ -31,6 +31,7 @@ import { usdOutsideRefsOfFile } from '../core/usd-refs.js';
 import { floorOfFrame, isFrameFile, readFrame, writeFrame } from './background-frame.js';
 import { createHash } from 'node:crypto';
 import { Busy, type Hub } from './hub.js';
+import { FEED_FRAME_BYTES, jpegSize } from '../core/frames.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
 
 export { WORDS };
@@ -716,6 +717,24 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     if (command !== 'start' && command !== 'stop' && command !== 'toggle') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
     if (typeof id !== 'string' || !hub.commandPlay(id, command)) throw new Answer(404, WORDS.noPlay, 'no-play');
     res.json({ plays: hub.plays() });
+  }));
+
+  // ---- the pane's picture into the flow (the ps frames nodes, 2026-12-12) ----
+
+  // One JPEG of a pane whose person pressed 「この映像をフローに流す」, as its raw bytes (image/jpeg,
+  // the pane's header), at most FEED_FRAME_BYTES. It goes only to this Node-RED's ps frames nodes,
+  // never on to PS.com; with none deployed it is refused (409) and the pane stops sending
+  app.post(`${P}/frames/feed`, write, handle(async (req, res) => {
+    const type = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (req._body || type !== 'image/jpeg') throw new Answer(415, WORDS.feedNotJpeg, 'not-jpeg');
+    if (!hub.status().feed) throw new Answer(409, WORDS.noFeed, 'no-feed');
+    const bytes = await readBody(req, FEED_FRAME_BYTES);
+    if (!bytes) { refuseTooLarge(req, res, WORDS.feedTooLarge); return; }
+    const size = jpegSize(bytes);
+    if (!size || size.width < 1 || size.height < 1) throw new Answer(415, WORDS.feedNotJpeg, 'not-jpeg');
+    const taken = hub.takeFrame({ jpeg: bytes, width: size.width, height: size.height });
+    if (!taken.wanted) throw new Answer(409, WORDS.noFeed, 'no-feed');
+    res.json({ sent: taken.sent });
   }));
 
   // ---- the pane's tabs: the scene of another flow tab is shown ----

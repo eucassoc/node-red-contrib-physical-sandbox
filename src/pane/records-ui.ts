@@ -21,6 +21,8 @@ export interface PaneStatus {
   unsent?: { name: string; ref: string; mode: string; title?: string }[];
   playing?: { source: string; t: number; duration: number } | null;
   agentFrames?: boolean;
+  /** While a ps frames node is deployed: how often and how large the picture may go to the flow (absent from an older hub). */
+  feed?: { fps: number; maxSide: number } | null;
   recorded?: number;
   opened?: { ref: string; version: string; own: boolean } | { file: string } | null;
   /** The stream holds as many states as it keeps: later ones are shown, not recorded. */

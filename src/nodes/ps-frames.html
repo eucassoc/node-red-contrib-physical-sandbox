@@ -1,0 +1,36 @@
+<script type="text/javascript">
+  (function () {
+    // The same limits as the runtime's (core/frames.ts feedSettings)
+    RED.nodes.registerType('ps frames', {
+      category: 'physical sandbox',
+      color: '#c7e9c0',
+      defaults: {
+        name: { value: '' },
+        fps: { value: 2, validate: function (v) { var n = Number(v); return isFinite(n) && n >= 0.1 && n <= 15; } },
+        maxSide: { value: 960, validate: function (v) { var n = Number(v); return isFinite(n) && n >= 64 && n <= 1920; } },
+      },
+      inputs: 0,
+      outputs: 1,
+      outputLabels: function () { return this._('ps-frames.outputs.frames'); },
+      icon: 'font-awesome/fa-camera',
+      paletteLabel: function () { return this._('ps-frames.palette'); },
+      label: function () { return this.name || this._('ps-frames.palette'); },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="ps frames">
+  <div class="form-row">
+    <label for="node-input-fps"><i class="fa fa-clock-o"></i> <span data-i18n="ps-frames.label.fps"></span></label>
+    <input type="number" id="node-input-fps" min="0.1" max="15" step="0.1" style="width:80px">
+  </div>
+  <div class="form-row">
+    <label for="node-input-maxSide"><i class="fa fa-arrows-alt"></i> <span data-i18n="ps-frames.label.maxSide"></span></label>
+    <input type="number" id="node-input-maxSide" min="64" max="1920" step="1" style="width:80px"> px
+  </div>
+  <div class="form-tips" style="margin-bottom:12px" data-i18n="ps-frames.tip.button"></div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-frames.label.name"></span></label>
+    <input type="text" id="node-input-name" data-i18n="[placeholder]ps-frames.placeholder.name">
+  </div>
+</script>

@@ -1,0 +1,24 @@
+{
+  "ps-frames": {
+    "palette": "ps frames",
+    "label": {
+      "fps": "Per second",
+      "maxSide": "Longest side",
+      "name": "Name"
+    },
+    "placeholder": {
+      "name": "Name"
+    },
+    "status": {
+      "notLoaded": "The plugin is not loaded",
+      "waiting": "Waiting for the pane's button",
+      "coming": "Pictures coming (up to __fps__ a second)"
+    },
+    "outputs": {
+      "frames": "The pane's picture (JPEG)"
+    },
+    "tip": {
+      "button": "While this node is deployed, the pane's bar shows \"Send this picture to the flow\". Only while the person presses it, and the pane is shown, is its picture (the background with the robots drawn over it, a camera's too) sent to this Node-RED's flows as JPEG. It is never sent to PS.com."
+    }
+  }
+}
