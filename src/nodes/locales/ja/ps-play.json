@@ -9,7 +9,9 @@
       "name": "名前",
       "account": "PS.com アカウント",
       "file": "ファイルから",
-      "openInPane": "ペインに開く",
+      "send": "ペインに送信",
+      "sendPosition": "位置",
+      "sendMotion": "動き",
       "collision": "衝突時"
     },
     "option": {

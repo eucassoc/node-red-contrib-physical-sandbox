@@ -22,6 +22,8 @@ the same text as its source. Four exceptions, all marked:
   (`src/vendor/`, PS.com's `app/vendor/`). Not copied: the hub's own `core/background-kind.ts` and
   `core/usd-refs.ts` (Node; PS.com's are written for the browser).
 
+- `record-send.js` (2026-12-12): what a record sends to the stage, its position, its motion, or both; `ps play`'s "Send to the pane" uses it.
+
 | Here | PS.com (app/src/) |
 | --- | --- |
 | pose-solve.js (copied again on 2026-12-11, from commit `533b010`: a length typed for edge 2→3 is used first wherever it gives a steady lens, also where the picture could tell a depth of its own; its test with it) | the same name |

@@ -25,6 +25,7 @@ import { firstPlaces, type Hub } from '../plugin/hub.js';
 import { recordToMessages } from '../core/stream.js';
 import { createPlayer, realClock, type Player } from '../core/player.js';
 import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
+import { sendPlan } from '../pscom/record-send.js';
 
 type Json = Record<string, any>;
 
@@ -35,7 +36,15 @@ interface PsPlayDef extends NodeDef {
   ref?: string;
   loop?: boolean;
   speed?: number | string;
-  /** Open the record in the pane (its site and robots) before each play, as the pane's own play did. */
+  /**
+   * 「ペインに送信」 (2026-12-12): what of the record goes to the pane at each play. `sendPosition`:
+   * the pane's scene is stood as the record (its site, robots, background and floor), as the one
+   * box 「ペインに開く」 did. `sendMotion`: the pane's robots move. With the motion alone, what stands
+   * in the pane stays where it stands and moves as the record's robots did (pscom/record-send.js).
+   */
+  sendPosition?: boolean;
+  sendMotion?: boolean;
+  /** Before the two boxes (0.7.0 and earlier): 「ペインに開く」. Read by `sendOf` when they are not there. */
   openInPane?: boolean;
   /** The PS.com account (a `ps account` config node): the one sign-in of this Node-RED, shown in the settings. */
   account?: string;
@@ -50,6 +59,17 @@ const STATUS_MS = 250;
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const COMMANDS = new Set(['start', 'stop', 'rewind', 'resume']);
+
+/**
+ * What a node sends to the pane. One from before the two boxes had 「ペインに開く」 alone: on, the
+ * position and the motion; off (or never set), the motion alone.
+ */
+export function sendOf(config: { sendPosition?: unknown; sendMotion?: unknown; openInPane?: unknown }): { position: boolean; motion: boolean } {
+  if (typeof config.sendPosition !== 'boolean' && typeof config.sendMotion !== 'boolean') {
+    return { position: config.openInPane === true, motion: true };
+  }
+  return { position: config.sendPosition !== false, motion: config.sendMotion !== false };
+}
 
 function commandOf(payload: unknown): Command | null {
   if (typeof payload === 'string' && COMMANDS.has(payload)) return { command: payload as Command['command'] };
@@ -128,24 +148,41 @@ export default function psPlayNode(RED: NodeAPI): void {
       const clock = hub.clock ?? realClock;
       // The scene of this node's flow tab is the one shown from here on (an older hub has one scene)
       if (flow?.id) hub.showFlow?.(flow.id);
-      // Opened in the pane first: its site and robots are the record's, as the pane's own play opened it
-      if (config.openInPane === true && typeof hub.open === 'function') {
+      const send = sendOf(config);
+      // The position: the pane stands as the record first, its site and robots the record's
+      if (send.position && typeof hub.open === 'function') {
         hub.open(record, fetchedFrom && source === 'record' ? { ...fetchedFrom, record } : { file: config.name || (RED as any)._('ps-play.palette'), record });
       }
-      const { messages } = recordToMessages(record, { site: hub.scene().site });
+      // Without the position, what stands in the pane stays: each robot of the record moves one of
+      // the same product there, from where that one was put. A robot of the record with none to
+      // move goes on as recorded (this node's output may feed mqtt out with no pane at all)
+      // With the motion not sent either, the pane has no part in it: the record goes on as it is
+      let played = record;
+      if (!send.position && send.motion) {
+        const scene = hub.scene() as { devices?: Json[]; names?: Record<string, string> };
+        const nameOf = new Map(Object.entries(scene.names ?? {}).map(([name, id]) => [id, name]));
+        const placed = (scene.devices ?? []).filter((d) => typeof d?.product === 'string')
+          .map((d) => ({ id: d.id, name: nameOf.get(d.id) ?? d.id, product: d.product, pose: d.pose }));
+        played = sendPlan(record, placed, { position: false, motion: true, keepUnmatched: true }).record as Json;
+      }
+      const { messages } = recordToMessages(played, { site: hub.scene().site });
       // Where each robot this play moves first is: the hub's checks take it there at each beginning
       const starts = firstPlaces(messages);
+      // The motion not sent to the pane: nothing there plays, moves or is held; the output flows
+      const toPane = send.motion;
       // An older hub has neither playStarted nor pushPlayed: it is pushed and sent on as before
-      hub.playStarted?.(starts, tab);
+      if (toPane) hub.playStarted?.(starts, tab);
       player = createPlayer({
         messages,
         clock,
         speed,
         loop,
         onMessage: ({ topic, payload }, sent) => {
-          const { held } = hub.pushPlayed
-            ? hub.pushPlayed({ topic, payload: structuredClone(payload) }, { source: node.id, ...tab })
-            : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
+          const { held } = !toPane
+            ? { held: false }
+            : hub.pushPlayed
+              ? hub.pushPlayed({ topic, payload: structuredClone(payload) }, { source: node.id, ...tab })
+              : (hub.push({ topic, payload: structuredClone(payload) }, 'record'), { held: false });
           if (!held) node.send({ topic, payload: structuredClone(payload) });
           if (!player?.paused() && sent < messages.length && clock.now() - lastShown >= STATUS_MS) {
             lastShown = clock.now();
@@ -154,10 +191,10 @@ export default function psPlayNode(RED: NodeAPI): void {
         },
         // A round begins the play again, an end ends it: the robots this play stopped are free again
         // (an older hub has no playStarted or playEnded)
-        onRound: () => hub.playStarted?.(starts, tab),
+        onRound: () => { if (toPane) hub.playStarted?.(starts, tab); },
         onEnd: () => {
           playing = false;
-          hub.playEnded?.(tab);
+          if (toPane) hub.playEnded?.(tab);
           show('green', 'ring', count('ended', messages.length));
         },
       });

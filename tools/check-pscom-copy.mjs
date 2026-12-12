@@ -22,6 +22,7 @@ const files = {
   'drive-defaults.js': 'drive-defaults.js', 'drive-geometry.js': 'drive-geometry.js', 'drive-speed.js': 'drive-speed.js',
   'drive-poses.js': 'drive-poses.js', 'drive-path.js': 'drive-path.js', 'mover-drive.js': 'devices/mover-drive.js',
   'gait.js': 'gait.js', 'drive.js': 'drive.js', 'path-band.js': 'path-band.js',
+  'record-send.js': 'record-send.js',
   // The line-up by eye and the fixed points (2026-12-12)
   ...Object.fromEntries(['floor-pose', 'frame-handles', 'fixed-flow', 'fixed-points', 'patch-track', 'frame-grab', 'anchor-store',
     'site-registry'].map((n) => [`${n}.js`, `${n}.js`])),

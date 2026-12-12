@@ -9,7 +9,9 @@
       "name": "Name",
       "account": "PS.com account",
       "file": "From a file",
-      "openInPane": "Open in the pane",
+      "send": "Send to the pane",
+      "sendPosition": "Position",
+      "sendMotion": "Motion",
       "collision": "On a hit"
     },
     "option": {

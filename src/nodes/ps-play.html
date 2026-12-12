@@ -25,7 +25,11 @@
         },
         loop: { value: false },
         speed: { value: 1, validate: function (v) { var n = Number(v); return isFinite(n) && n >= 0.1 && n <= 10; } },
-        // A node made before 0.5.1 has none: it plays without opening the record in the pane, as it did
+        // 「ペインに送信」 (0.8.0): what of the record goes to the pane, its position and its motion
+        sendPosition: { value: true },
+        sendMotion: { value: true },
+        // The one box before them (0.7.0 and earlier, 「ペインに開く」), kept so that a node not edited
+        // since plays as it did: on is both, off or none is the motion alone (ps-play.ts's sendOf)
         openInPane: { value: true },
         account: { value: '', type: 'ps account', required: false },
         // What to do when a robot this node moves hits another; a node from 0.5.2 has none: the hub's kept one (shown when edited)
@@ -54,6 +58,11 @@
       oneditsave: function () { if (this._psPlayStop) this._psPlayStop(); },
       oneditcancel: function () { if (this._psPlayStop) this._psPlayStop(); },
       oneditprepare: function () {
+        // A node from before the two boxes: 「ペインに開く」 on was both, off (or none) the motion alone
+        if (typeof this.sendPosition !== 'boolean' && typeof this.sendMotion !== 'boolean') {
+          $('#node-input-sendPosition').prop('checked', this.openInPane === true);
+          $('#node-input-sendMotion').prop('checked', true);
+        }
         // A node from 0.5.2 has no setting of its own: it is the hub's kept one (collision.json) until saved
         if (this.collision === undefined || this.collision === '') {
           $.getJSON('physical-sandbox/pane/status').then(function (a) {
@@ -268,8 +277,11 @@
     <input type="checkbox" id="node-input-loop" style="width:auto;vertical-align:top">
   </div>
   <div class="form-row">
-    <label for="node-input-openInPane"><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.openInPane"></span></label>
-    <input type="checkbox" id="node-input-openInPane" style="width:auto;vertical-align:top">
+    <label><i class="fa fa-desktop"></i> <span data-i18n="ps-play.label.send"></span></label>
+    <input type="checkbox" id="node-input-sendPosition" style="width:auto;vertical-align:top">
+    <label for="node-input-sendPosition" style="width:auto;margin-right:14px" data-i18n="ps-play.label.sendPosition"></label>
+    <input type="checkbox" id="node-input-sendMotion" style="width:auto;vertical-align:top">
+    <label for="node-input-sendMotion" style="width:auto" data-i18n="ps-play.label.sendMotion"></label>
   </div>
   <div class="form-row">
     <label for="node-input-collision"><i class="fa fa-exclamation-triangle"></i> <span data-i18n="ps-play.label.collision"></span></label>

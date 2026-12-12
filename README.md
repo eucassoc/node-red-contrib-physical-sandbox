@@ -145,9 +145,9 @@ was put on).
   position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
 - **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. A `ps play` node
   is started and stopped with its button in the editor (once deployed) or a `start` or `stop` message. A
-  Playing shows the flow tab of that node in the pane. A `ps play` node with "Open in the pane" on replaces the
-  robots of that tab's scene with the record's at each play; with it off nothing is replaced and only robots
-  already there with the same names move (below).
+  Playing shows the flow tab of that node in the pane. A `ps play` node's "Send to the pane" says what of the
+  record goes to the pane: with "Position" the robots of that tab's scene are replaced with the record's at each
+  play, with "Motion" alone the robots already there keep their places and move as the record's did (below).
 - **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
 - **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record. Its name is free (spaces and any letters; left empty, the time and the robot's name). The name in its address
@@ -241,16 +241,25 @@ catalog with the typed part in bold (name, handle/name and date); ↑ ↓ choose
 closes. Focused while empty, it suggests your own records (signed in) and the ones chosen lately in this
 Node-RED. The last row, "Search the PS.com catalog…", opens the catalog's records page in the browser. A
 handle/name typed as it is needs no suggestion. What you type is sent to PS.com only, to search the records). Its settings also hold the speed, looping, the PS.com account (below) and
-"Open in the pane" (on for a new node), which says whether each play replaces the scene of the node's flow tab
-with the record's:
+"Send to the pane", two boxes, "Position" and "Motion" (both on for a new node): what of the record goes to the
+pane at each play.
 
-- **On**: playing replaces the robots in that flow tab's scene with the record's robots. The robots that were
-  placed there are gone, and the site becomes the record's. A record with a place (a public background) or a
-  floor brings them too; one without leaves out the background and floor an earlier record brought and keeps the
-  ones you chose.
-- **Off**: nothing is replaced. Only the robots already in the scene that have the same names as the record's
-  move. With no robot of the same name nothing moves in the pane (the messages still go out of the node). The
-  states play on the scene's site as it is.
+- **Position and Motion**: playing replaces the robots in that flow tab's scene with the record's robots, and
+  they move as recorded. The robots that were placed there are gone, and the site becomes the record's. A record
+  with a place (a public background) or a floor brings them too; one without leaves out the background and floor
+  an earlier record brought and keeps the ones you chose.
+- **Motion alone**: nothing is replaced. The robots that stand in the scene keep their places (an arm put on a
+  table top stays on it) and move as the record's robots did. A robot of the record moves one of the same product:
+  the one of the same name first, else in the order they were put. A motion that drives (positions) sets out from
+  where that robot was put, facing as it was put. The motion of a record's robot with none to move goes out of
+  the node as recorded, so a flow with nothing in the pane still plays into `mqtt out`. The states play on the
+  scene's site as it is.
+- **Position alone**: the scene is replaced with the record's and nothing moves in the pane; the record's motion
+  still goes out of the node.
+- **Neither**: nothing goes to the pane; the record's motion still goes out of the node.
+
+A node from 0.7.0 or before had one box, "Open in the pane": on reads as Position and Motion, off as Motion alone
+(a robot that drives used to jump to the record's place then; it now sets out from where it stands).
 
 Either way, playing shows that flow tab in the pane. Only that tab's scene is replaced: the scenes of the other
 flow tabs stay as they are.

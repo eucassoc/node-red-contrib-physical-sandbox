@@ -1000,6 +1000,78 @@ test('a ps play node without "open in the pane" leaves the pane as it is', async
   hub.close();
 });
 
+// ---- 「ペインに送信」: 位置 and 動き (2026-12-12; before, the one box 「ペインに開く」) ----
+
+/** A hub whose pane has an arm put on a table top, answering to `desk`. */
+async function hubWithDeskArm(clock: ReturnType<typeof fakeClock>) {
+  const hub = await plainHub(clock);
+  hub.setScene({ devices: [{ id: 'so101-9', product: 'physical-sandbox/so101', owner: 'viewer', parent: 'site', pose: { xyz: [5, 5, 0.74], rpy: [0, 0, 1] } }] as any, names: { desk: 'so101-9' } });
+  return hub;
+}
+
+test('sent with the motion alone, the robot that stands keeps its place and moves as the record\'s: the messages are its own', async () => {
+  const clock = fakeClock(START);
+  const hub = await hubWithDeskArm(clock);
+  await helper.load(withHub(hub), playFlow({ sendPosition: false, sendMotion: true }));
+  const out = collect('out');
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(1000);
+  await settle();
+  assert.deepEqual(hub.scene().devices.map((d) => [d.id, d.pose?.xyz]), [['so101-9', [5, 5, 0.74]]], 'nothing is stood in its place');
+  assert.equal(hub.scene().site, 'local');
+  const arm = out.filter((m) => m.topic === 'ps/local/desk/state');
+  assert.deepEqual(arm.map((m) => m.payload.joints), [{ j: 0 }, { j: 0.5 }, { j: 1 }]);
+  // The record's box has nothing standing to move: it goes on as recorded (a node sends on to mqtt out)
+  assert.deepEqual(out.filter((m) => m.topic === 'ps/local/box/state').map((m) => m.payload.xyz), [[1, 0, 0.2]]);
+  hub.close();
+});
+
+test('sent with the position alone, the pane stands as the record and is not moved; the output still flows', async () => {
+  const clock = fakeClock(START);
+  const hub = await hubWithDeskArm(clock);
+  let pushes = 0;
+  const pushPlayed = hub.pushPlayed.bind(hub);
+  (hub as any).pushPlayed = (...args: [unknown, any]) => { pushes += 1; return pushPlayed(...args); };
+  await helper.load(withHub(hub), playFlow({ sendPosition: true, sendMotion: false }));
+  const out = collect('out');
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(1000);
+  await settle();
+  assert.deepEqual(hub.scene().devices.map((d) => d.id), ['arm', 'box'], 'the record\'s robots stand');
+  assert.equal(pushes, 0, 'nothing moves the pane');
+  assert.equal(out.length, 4, 'what the node sends on is as before');
+  hub.close();
+});
+
+test('sent with neither, the pane is left as it is and the output flows as recorded', async () => {
+  const clock = fakeClock(START);
+  const hub = await hubWithDeskArm(clock);
+  let pushes = 0;
+  const pushPlayed = hub.pushPlayed.bind(hub);
+  (hub as any).pushPlayed = (...args: [unknown, any]) => { pushes += 1; return pushPlayed(...args); };
+  await helper.load(withHub(hub), playFlow({ sendPosition: false, sendMotion: false }));
+  const out = collect('out');
+  helper.getNode('play').receive({ payload: 'start' });
+  await settle();
+  clock.advance(1000);
+  await settle();
+  assert.deepEqual(hub.scene().devices.map((d) => d.id), ['so101-9']);
+  assert.equal(pushes, 0);
+  assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state', 'ps/local/arm/state', 'ps/local/box/state', 'ps/local/arm/state']);
+  hub.close();
+});
+
+test('a node from before the two boxes reads 「ペインに開く」 on as both, off as the motion alone', async () => {
+  const { sendOf } = await import('../src/nodes/ps-play.js');
+  assert.deepEqual(sendOf({ openInPane: true }), { position: true, motion: true });
+  assert.deepEqual(sendOf({ openInPane: false }), { position: false, motion: true });
+  assert.deepEqual(sendOf({}), { position: false, motion: true });
+  assert.deepEqual(sendOf({ openInPane: true, sendPosition: false, sendMotion: false }), { position: false, motion: false }, 'the boxes win once they are there');
+  assert.deepEqual(sendOf({ sendPosition: true }), { position: true, motion: true });
+});
+
 // ---- a scene per flow tab (2026-12-08) ----
 
 /** A hub that notes what the nodes ask of it about flow tabs, in order. */
