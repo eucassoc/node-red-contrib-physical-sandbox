@@ -13,7 +13,7 @@ import type { Api } from './comms-client.js';
 import type { PaneStatus } from './records-ui.js';
 import {
   DEFAULT_COLOURS, PALETTE, candidates, chartPath, chooseCandidate, csvRows, csvText, durationOf, isColour, isRecord,
-  jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, shownNumber, standingOf, type Motion, type Pose,
+  jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, poseOfStanding, shownNumber, standingOf, type Motion, type Pose,
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
 import { datasetField, datasetRefOf, heldText, refusalText, type DatasetReader } from './lerobot.js';
@@ -330,8 +330,9 @@ export function mountCompareUi(opts: {
     if (!chose) { say(word('compareNoRobot')); return; }
     const { candidate } = chose;
     const motions = { a: motionOf(a.record, candidate.a)!, b: motionOf(b.record, candidate.b)! };
-    // Both stand where record A put the robot
-    const pose = poseOfDevice(a.record, candidate.a);
+    // Both stand where the scene's own robot stands now (the person may have moved it); only the motion is
+    // the records'. With no such robot in the scene, where record A put it
+    const pose = poseOfStanding(scene, standing[list.indexOf(candidate)]) ?? poseOfDevice(a.record, candidate.a);
     stop();
     const run = runs;
     let bundle: Json;

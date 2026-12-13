@@ -142,6 +142,12 @@ export function poseOfDevice(record: Json, deviceId: string): Pose {
   return { xyz: xyzOf(pose?.xyz), rpy: xyzOf(pose?.rpy) };
 }
 
+/** Where a robot of the scene stands now (ROS), or null when the scene has none of that id or it says no place. */
+export function poseOfStanding(scene: { devices?: Json[] } | null, id: string | null): Pose | null {
+  const pose = id === null ? null : (scene?.devices ?? []).find((d) => d && d.id === id)?.pose;
+  return pose && Array.isArray(pose.xyz) ? { xyz: xyzOf(pose.xyz), rpy: xyzOf(pose.rpy) } : null;
+}
+
 /** What compare.js places the robot by: where its base stands on the floor and its yaw. */
 export const placedOf = (pose: Pose): { x: number; y: number; yaw: number } => ({ x: pose.xyz[0], y: pose.xyz[1], yaw: pose.rpy[2] });
 

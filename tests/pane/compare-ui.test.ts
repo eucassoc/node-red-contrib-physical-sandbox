@@ -231,6 +231,21 @@ test('of several robots the picked one is compared; with none picked the first, 
   } finally { m.done(); }
 });
 
+test('the two are drawn where the scene\'s own robot stands, not where the record put it: only the motion is the record\'s', async () => {
+  const where = { xyz: [2, -1, 0.3], rpy: [0, 0, 1.2] };
+  const m = mounted('ja', { scene: { devices: [arm('arm-1', { pose: where })], names: { 'arm-1': 'arm-1' } } });
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.button('compare')!.click();
+    await m.ui.chosen(text(B), 'b.record.json');
+    const ghosts = m.calls.filter((c) => c[0] === 'addGhost');
+    assert.deepEqual(ghosts.map((c) => (c[2] as any).pose), [where, where]);
+    assert.deepEqual(m.posts, [], 'nothing is sent: the scene stays as the person stood it');
+    // a scene robot that says no place of its own falls back to the record's
+  } finally { m.done(); }
+});
+
 test('a robot that does not stand in the scene is compared all the same: nothing is hidden', async () => {
   const m = mounted('ja', { scene: { devices: [], names: {} } });
   try {
