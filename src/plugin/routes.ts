@@ -454,6 +454,14 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ background: scene.background });
   }));
 
+  // 「背景を外す」 (2026-12-13): whatever the background is (a picture, a video, a 3D file, a town, the
+  // camera), it is taken away. The floor stays; a camera solved on a picture or a video goes with it
+  app.post(`${P}/scene/background-off`, write, jsonBody, handle((req, res) => {
+    const shown = hub.scene().background;
+    if (shown) hub.setScene({ background: null, ...(shown.kind === 'still' || shown.kind === 'video' ? { camera: null } : {}) });
+    res.json({ background: hub.scene().background });
+  }));
+
   // This computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12): `{on: true}` or
   // `{off: true}`. Nothing of the camera comes here: each pane opens the camera of its own computer.
   // The floor and the camera solved stay (as with a new picture): a camera on a stand is decided once

@@ -31,6 +31,7 @@ export const WORDS = {
   geoLabel: { ja: '住所や緯度経度で背景を表示', en: 'Show a background by address or latitude and longitude' },
   geoShow: { ja: '表示', en: 'Show' },
   geoOff: { ja: '背景を外す', en: 'Remove the background' },
+  backgroundNone: { ja: '背景は選択されていません', en: 'No background is chosen' },
   geoHint: { ja: '住所、または「42.65132, 143.18545」の形の緯度経度を入力してください。住所の位置は、このブラウザが Geolonia の住所データ（デジタル庁のアドレス・ベース・レジストリをもとに作成）から直接調べます。Geolonia には都道府県・市区町村と、どの町・字かが伝わり、番地や号は送られません。番・号まで見つからないときは、入力した住所を国土地理院の住所検索にも送ります。国土地理院と国土交通省 PLATEAU の公開データを、このブラウザが提供元から直接取得して表示します。PS.com に保存した記録には、この場所（緯度経度）が入ります（住所は入りません）', en: 'Enter an address, or the latitude and longitude as "42.65132, 143.18545". This browser looks the address up itself in the address data of Geolonia (made from the Address Base Registry of the Digital Agency): Geolonia learns the prefecture, the municipality and which town, never the lot or house numbers. When that finds no block or house, the address as typed also goes to the address search of GSI. This browser fetches the open data of GSI and MLIT PLATEAU straight from them. A recording saved to PS.com carries this place (its latitude and longitude, not the address)' },
   // how fine the place found for an address is (src/pane/address-search.ts)
   geoFoundGo: { ja: '「{title}」の位置を、号までの精度で見つけました', en: 'Found “{title}”, to the house number' },

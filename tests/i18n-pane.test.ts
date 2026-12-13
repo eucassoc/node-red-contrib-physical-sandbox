@@ -308,4 +308,7 @@ test('the background menu has the two new items, in both languages, after the ol
   // After the old items, which stay as they were
   const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
   assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, backgroundHint, cameraButton, cameraHint, geoOpenButton, geoOffButton, \.\.\.open3D\)/);
+  // 背景を外す asks the hub to take away whatever the background is, and says so when there is none
+  assert.match(main, /api\.post\('scene\/background-off', \{\}\)/);
+  assert.match(main, /word\('backgroundNone'\)/);
 });

@@ -565,13 +565,10 @@ geoInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { e
 geoOffButton.addEventListener('click', () => {
   closeMenus();
   showFound(null);
-  // The camera is taken away as a town is (a picture or a 3D file of this computer stays)
-  if (backgroundKey === 'camera') {
-    void api.post('scene/background-camera', { off: true }).then((answer) => showBackground(answer.background ?? null, true))
-      .catch((e: unknown) => say(e instanceof PaneError ? e.message : word('failed')));
-    return;
-  }
-  void sendPlace({ off: true });
+  // Whatever the background is (a picture, a video, a 3D file, a town, the camera), the hub takes it away
+  if (backgroundKey === null) { say(word('backgroundNone')); return; }
+  void api.post('scene/background-off', {}).then((answer) => showBackground(answer.background ?? null, true))
+    .catch((e: unknown) => say(e instanceof PaneError ? e.message : word('failed')));
 });
 
 chooseInput.addEventListener('change', () => {

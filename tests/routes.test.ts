@@ -101,6 +101,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/site', 'flows.write'],
       ['POST', '/physical-sandbox/scene/background-geo', 'flows.write'],
       ['POST', '/physical-sandbox/scene/background-camera', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/background-off', 'flows.write'],
       ['POST', '/physical-sandbox/scene/floor', 'flows.write'],
       ['POST', '/physical-sandbox/scene/camera', 'flows.write'],
       ['POST', '/physical-sandbox/scene/fixed-site', 'flows.write'],
@@ -184,6 +185,33 @@ test('a public background is set by its place: the camera goes back to the orbit
     assert.deepEqual(r.json.background, { kind: 'geo', lat: 35.68, lon: 139.76, bearingDeg: 90 });
     r = await s.call('POST', '/physical-sandbox/scene/background-geo', { off: true });
     assert.equal(r.status, 200);
+    assert.equal(s.hub.scene().background, null);
+  } finally { await s.close(); }
+});
+
+// 2026-12-13: 「背景を外す」 took only a town or the camera away; a picture or a 3D file stayed and nothing was said
+test('背景を外す takes the background away whatever it is: a picture goes with the camera solved on it, the floor stays', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/scene/background', undefined, { raw: PNG, headers: { 'X-PS-Name': 'yard.png' } });
+    s.hub.setScene({ camera: { intr: { fx: 1 }, extr: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } } });
+    const floor = s.hub.scene().floor;
+    let r = await s.call('POST', '/physical-sandbox/scene/background-off', {});
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { background: null });
+    assert.equal(s.hub.scene().background, null);
+    assert.equal(s.hub.scene().camera, null, 'a camera solved on the picture has nothing to look at');
+    assert.deepEqual(s.hub.scene().floor, floor);
+    assert.equal(s.red.retained('ps-pane/scene').background, null);
+    assert.equal((await fetch(`${s.base}/physical-sandbox/scene/background`)).status, 404);
+    // nothing to take away: no fault; a town and the camera go the same way
+    r = await s.call('POST', '/physical-sandbox/scene/background-off', {});
+    assert.deepEqual([r.status, r.json], [200, { background: null }]);
+    await s.call('POST', '/physical-sandbox/scene/background-geo', { lat: 35.68, lon: 139.76 });
+    r = await s.call('POST', '/physical-sandbox/scene/background-off', {});
+    assert.equal(s.hub.scene().background, null);
+    await s.call('POST', '/physical-sandbox/scene/background-camera', { on: true });
+    r = await s.call('POST', '/physical-sandbox/scene/background-off', {});
     assert.equal(s.hub.scene().background, null);
   } finally { await s.close(); }
 });
