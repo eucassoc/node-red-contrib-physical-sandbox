@@ -3,8 +3,9 @@
  * colour) and played on the page's own clock, with the numbers of compare.js in a panel over the
  * stage. Offered only where the hub's status says `can.compare`.
  *
- * Record A is the opened one (`GET record/opened`), else a file; record B is a file. Nothing of it
- * goes to the hub or into a record: the numbers are worked out here, and the two files written
+ * Record A is the opened one (`GET record/opened`), else given first; record B is given next. Each
+ * is a record file, or a LeRobot episode on Hugging Face read by the page (lerobot.ts). Nothing of
+ * it goes to the hub or into a record: the numbers are worked out here, and the two files written
  * (compare.json, compare.csv) are saved by the browser.
  */
 import type { Api } from './comms-client.js';
@@ -14,6 +15,7 @@ import {
   jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, shownNumber, standingOf, type Motion, type Pose,
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
+import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
 import { buttonOf, labelOf, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
@@ -30,6 +32,8 @@ export interface CompareStage {
   removeGhost(key: string): void;
   setHidden(id: string | null): void;
   picked(): string | null;
+  /** The orbit camera takes in all that stands (where it has one). */
+  fit?(): void;
 }
 
 export interface CompareUi {
@@ -80,6 +84,8 @@ export function mountCompareUi(opts: {
   /** The scene shown now: its devices and their outside names. */
   scene: () => { devices?: Json[]; names?: Record<string, string> } | null;
   say: (text: string, title?: string) => void;
+  /** Reads a LeRobot episode on Hugging Face as a record; with it 「比べる」 has the dataset's field. */
+  dataset?: DatasetReader;
   /** Called when a comparison starts (the menus close). */
   onStart?: () => void;
   /** The page's clock and the saving of a file; the tests give their own. */
@@ -129,11 +135,25 @@ export function mountCompareUi(opts: {
     row.append(button);
     block.append(row, ask, input);
     button.addEventListener('click', () => {
-      // A is the opened record; with none opened it is asked for first, as a file
-      if (status?.opened) pendingA = null;
-      showAsk(status?.opened || pendingA ? 'b' : 'a');
+      begin();
       input.click();
     });
+    // A LeRobot episode on Hugging Face in place of a file: pasted, and compared with one press
+    const reader = opts.dataset;
+    if (reader) {
+      block.append(datasetField({
+        button: 'datasetCompare',
+        hint: 'datasetHintCompare',
+        go: async (text, episodeText) => {
+          begin();
+          const ref = datasetRefOf(text, episodeText);
+          if (ref) say(word('datasetReading', { repo: ref.repo, n: ref.episode }));
+          let got;
+          try { got = await reader(text, episodeText); } catch (e) { say(refusalText(e)); return; }
+          await take(got, false);
+        },
+      }).block);
+    }
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       input.value = ''; // the same file can be chosen again
@@ -142,11 +162,21 @@ export function mountCompareUi(opts: {
     return { block, ask, input };
   }
 
+  /** A record is about to be given: A is the opened one; with none opened A is asked for first. */
+  function begin(): void {
+    if (status?.opened) pendingA = null;
+    showAsk(status?.opened || pendingA ? 'b' : 'a');
+  }
+
   async function chosen(text: string, file: string): Promise<void> {
     let record: unknown;
     try { record = JSON.parse(text); } catch { record = null; }
     if (!isRecord(record)) { say(word('compareNotRecord', { file })); return; }
-    const given = { record, label: file };
+    await take({ record, label: file }, true);
+  }
+
+  /** A record given (a file's, or a dataset's episode): A when A is asked for, else B. */
+  async function take(given: { record: Json; label: string }, fromFile: boolean): Promise<void> {
     let a = asking === 'a' ? null : pendingA;
     if (asking !== 'a' && !a) {
       let answer: Json = {};
@@ -162,7 +192,7 @@ export function mountCompareUi(opts: {
       pendingA = given;
       showAsk('b');
       say(word('compareChooseB'));
-      startUi?.input.click();
+      if (fromFile) startUi?.input.click();
       return;
     }
     pendingA = null;
@@ -236,7 +266,10 @@ export function mountCompareUi(opts: {
       return;
     }
     // The scene's own robot, if it stands, is not drawn under the two
-    stage.setHidden(standing[list.indexOf(candidate)]);
+    const stands = standing[list.indexOf(candidate)];
+    stage.setHidden(stands);
+    // No robot of the scene shows where the two are: the eye takes them in
+    if (stands === null) stage.fit?.();
     shown = {
       result, motions, labels: { a: a.label, b: b.label },
       duration: Math.max(durationOf(motions.a), durationOf(motions.b)),

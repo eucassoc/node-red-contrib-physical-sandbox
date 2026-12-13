@@ -12,6 +12,7 @@
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, lang, say as word, onLang, type WordKey } from './words.js';
+import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
 
 type Json = Record<string, any>;
 
@@ -176,6 +177,8 @@ export function mountRecordsUi(opts: {
   saveRoot: HTMLElement;
   api: Api;
   say: (text: string, title?: string) => void;
+  /** Reads a LeRobot episode on Hugging Face as a record; with it 「記録を開く」 has the dataset's field. */
+  dataset?: DatasetReader;
 }): RecordsUi {
   const { api, say } = opts;
   let status: PaneStatus | null = null;
@@ -336,6 +339,21 @@ export function mountRecordsUi(opts: {
     }
   }
 
+  /** A LeRobot episode on Hugging Face, read by the page and opened as a record file is. */
+  async function openDataset(read: DatasetReader, text: string, episodeText: string): Promise<void> {
+    const sent = boxesNow();
+    if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+    const ref = datasetRefOf(text, episodeText);
+    if (ref) say(word('datasetReading', { repo: ref.repo, n: ref.episode }));
+    let got;
+    try { got = await read(text, episodeText); } catch (e) { say(refusalText(e)); return; }
+    try {
+      sayOpened(got.label, await api.post('stream/play', openBody(got.record, got.label, sent)));
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   function makeOpenUi(): OpenUi {
     const openBlock = el('div', 'ps-open');
     const openRow = el('div', 'ps-row');
@@ -405,7 +423,10 @@ export function mountRecordsUi(opts: {
     fileInput.type = 'file';
     fileInput.accept = '.json,application/json';
     fileInput.hidden = true;
-    openBlock.append(openRow, pscomForm, sendRow, sendHint, fileInput);
+    openBlock.append(openRow, pscomForm);
+    const reader = opts.dataset;
+    if (reader) openBlock.append(datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
+    openBlock.append(sendRow, sendHint, fileInput);
     const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
 
     openButton.addEventListener('click', () => { fileInput.click(); });

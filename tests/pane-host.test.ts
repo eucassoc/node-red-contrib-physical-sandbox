@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { cameraHintKey, episodeLine, mountRecordsUi, openBody, openOffered, ownRecordLine, pscomOffered, trialsOffered } from '../src/pane/records-ui.js';
 import { PaneError } from '../src/pane/comms-client.js';
+import { DatasetRefusal, type DatasetReader } from '../src/pane/lerobot.js';
 import { forgetLangListeners, setLang, say as word } from '../src/pane/words.js';
 
 const RECORD = { schemaVersion: 3, equipment: { site: { id: 'local' }, devices: [] }, traces: [], routes: [] };
 
 /** The records menu mounted in jsdom, with what it posted and said. */
-function mounted(language = 'ja') {
+function mounted(language = 'ja', dataset?: DatasetReader) {
   const dom = new JSDOM('<!doctype html><body><section id="save"></section></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -20,7 +21,7 @@ function mounted(language = 'ja') {
   let answer: (path: string, body: unknown) => any = () => ({});
   const api = { get: async () => ({}), upload: async () => ({}), url: (p: string) => p, post: async (path: string, body?: unknown) => { posts.push([path, body]); return answer(path, body); } } as any;
   const root = dom.window.document.getElementById('save')!;
-  const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); } });
+  const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); }, ...(dataset ? { dataset } : {}) });
   const shown = (key: string) => {
     const element = root.querySelector(`[data-word="${key}"]`) as HTMLElement | null;
     if (!element) return false;
@@ -208,4 +209,54 @@ test('where the hub opens records of PS.com, one is opened by its name and one\'
     await m.ui.refreshOwn();
     assert.equal(select.hidden, true);
   } finally { m.done(); }
+});
+
+test('where the hub opens records, a LeRobot episode on Hugging Face is opened as one: read by the page, posted as a record file is', async () => {
+  const read: [string, string][] = [];
+  const m = mounted('ja', async (name, episode) => {
+    read.push([name, episode]);
+    if (name === 'lerobot/other') throw new DatasetRefusal('datasetNoRobot', { type: 'unitree_g1' });
+    return { record: RECORD, label: 'lerobot/demo#3' };
+  });
+  const paste = async (name: string, episode: string) => {
+    const form = m.root.querySelector('.ps-open form.ps-dataset') as HTMLFormElement;
+    (form.querySelector('input[name="dataset"]') as HTMLInputElement).value = name;
+    (form.querySelector('input[name="episode"]') as HTMLInputElement).value = episode;
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+  };
+  try {
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    const form = m.root.querySelector('.ps-open form.ps-dataset') as HTMLFormElement;
+    assert.ok(form.querySelector('button[data-word="datasetOpen"]'));
+    assert.equal(form.querySelector('.ps-hint')!.textContent, word('datasetHintOpen'));
+    m.answers(() => ({ source: 'lerobot/demo#3', count: 3, duration: 2, unmatched: [] }));
+    await paste('lerobot/demo', '3');
+    assert.deepEqual(read, [['lerobot/demo', '3']]);
+    assert.deepEqual(m.posts, [['stream/play', { record: RECORD, file: 'lerobot/demo#3', position: true, motion: true }]]);
+    assert.deepEqual(m.said, [word('datasetReading', { repo: 'lerobot/demo', n: 3 }), word('openedPlaying', { file: 'lerobot/demo#3' })]);
+    // a dataset that cannot be read: said in its own words, nothing posted
+    await paste('lerobot/other', '0');
+    assert.equal(m.said.at(-1), word('datasetNoRobot', { type: 'unitree_g1' }));
+    assert.equal(m.posts.length, 1);
+    // neither box: nothing is fetched or sent
+    for (const box of m.root.querySelectorAll('input[type=checkbox]') as NodeListOf<HTMLInputElement>) box.checked = false;
+    await paste('lerobot/demo', '3');
+    assert.equal(m.said.at(-1), word('sendNothing'));
+    assert.equal(read.length, 2);
+    assert.equal(m.posts.length, 1);
+  } finally { m.done(); }
+});
+
+test('without a dataset reader, and on Node-RED, 記録 has no dataset field', () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    assert.equal(m.root.querySelector('form.ps-dataset'), null);
+  } finally { m.done(); }
+  const n = mounted('ja', async () => ({ record: RECORD, label: 'x' }));
+  try {
+    n.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null });
+    assert.equal(n.root.querySelector('form.ps-dataset'), null);
+  } finally { n.done(); }
 });

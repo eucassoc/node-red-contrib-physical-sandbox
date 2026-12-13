@@ -25,6 +25,8 @@ const files = {
   'record-send.js': 'record-send.js',
   // 「比べる」 (2026-12-13): psbx's comparison.py followed in the page
   'compare.js': 'compare.js',
+  // A LeRobot episode on Hugging Face read as a motion (2026-12-13)
+  'lerobot-read.js': 'lerobot-read.js',
   // The line-up by eye and the fixed points (2026-12-12)
   ...Object.fromEntries(['floor-pose', 'frame-handles', 'fixed-flow', 'fixed-points', 'patch-track', 'frame-grab', 'anchor-store',
     'site-registry'].map((n) => [`${n}.js`, `${n}.js`])),

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { compareOffered, mountCompareUi } from '../../src/pane/compare-ui.js';
 import { csvRows, csvText, jointsAt, motionOf, shownNumber } from '../../src/pane/compare-rules.js';
+import { DatasetRefusal } from '../../src/pane/lerobot.js';
 import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
 import { armBundle } from '../pscom/helpers/robot-bundle.js';
 
@@ -20,7 +21,7 @@ const OFFERED = { recorded: 0, opened: null, playing: null, host: 'psbx', can: {
 const OPENED = { ...OFFERED, opened: { file: 'a.record.json' } };
 
 /** The compare part mounted in jsdom over a fake hub and a fake stage, with what it asked, drew, said and wrote. */
-function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = {}) {
+function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="menu"><div class="ps-open"></div><p id="after"></p></div><div id="panel" hidden></div></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -31,6 +32,13 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = 
   const calls: unknown[][] = [];
   const saved: { name: string; text: string; type: string }[] = [];
   const frames: ((ms: number) => void)[] = [];
+  /** What the dataset reader was asked for; it answers B for a name with "b" in it, else A. */
+  const read: [string, string][] = [];
+  const dataset = async (name: string, episode: string) => {
+    read.push([name, episode]);
+    if (name === 'lerobot/other') throw new DatasetRefusal('datasetNoRobot', { type: 'unitree_g1' });
+    return { record: name.includes('b') ? B : A, label: `${name}#${episode}` };
+  };
   const hub = { opened: null as unknown };
   const stageState = { picked: null as string | null };
   const api = {
@@ -46,6 +54,7 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = 
     removeGhost: (key: string) => { calls.push(['removeGhost', key]); },
     setHidden: (id: string | null) => { calls.push(['setHidden', id]); },
     picked: () => stageState.picked,
+    fit: () => { calls.push(['fit']); },
   };
   const menu = dom.window.document.getElementById('menu')!;
   const panel = dom.window.document.getElementById('panel')!;
@@ -56,7 +65,16 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = 
     frame: (fn) => { frames.push(fn); return frames.length; },
     cancelFrame: () => { frames.length = 0; },
     save: (name, text, type) => { saved.push({ name, text, type }); },
+    ...(given.dataset ? { dataset } : {}),
   });
+  /** Type a dataset and an episode into the field and press its button. */
+  const paste = async (name: string, episode = '0') => {
+    const form = menu.querySelector('form.ps-dataset') as HTMLFormElement;
+    (form.querySelector('input[name="dataset"]') as HTMLInputElement).value = name;
+    (form.querySelector('input[name="episode"]') as HTMLInputElement).value = episode;
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+  };
   /** Run the frame asked for last, at a time of the page's clock [ms]. */
   const frameAt = (ms: number) => { const fn = frames.pop(); assert.ok(fn, 'a frame was asked for'); frames.length = 0; fn(ms); };
   const button = (key: string) => (menu.querySelector(`[data-word="${key}"]`) ?? panel.querySelector(`[data-word="${key}"]`)) as HTMLButtonElement | null;
@@ -68,7 +86,7 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = 
     dom.window.close();
     for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
   };
-  return { ui, menu, panel, gets, posts, said, calls, saved, frames, frameAt, hub, stageState, button, row, last, done, window: dom.window };
+  return { ui, menu, panel, gets, posts, said, calls, saved, frames, frameAt, hub, stageState, button, row, last, done, read, paste, window: dom.window };
 }
 
 const text = (record: unknown) => JSON.stringify(record);
@@ -111,6 +129,7 @@ test('with a record opened, the file chosen is B: the robot is drawn twice at A\
       ['addGhost', 'compare-b', { product: 'physical-sandbox/arm:1', pose: POSE, colour: '#3d8bff' }],
     ]);
     assert.deepEqual(m.last('setHidden'), ['setHidden', 'arm-1']);
+    assert.equal(m.last('fit'), undefined, 'the eye stays: the robot stood there already');
     assert.equal(m.ui.comparing(), true);
     assert.equal(m.panel.hidden, false);
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'b.record.json']);
@@ -215,6 +234,8 @@ test('a robot that does not stand in the scene is compared all the same: nothing
     await m.ui.chosen(text(B), 'b.json');
     assert.equal(m.ui.comparing(), true);
     assert.deepEqual(m.last('setHidden'), ['setHidden', null]);
+    // nothing of the scene shows where it is: the eye takes the two in
+    assert.ok(m.last('fit'));
   } finally { m.done(); }
 });
 
@@ -414,4 +435,65 @@ test('in English nothing of it is Japanese, and a grasp that was not found is sa
     setLang('ja');
     assert.match(m.panel.textContent ?? '', /手先のずれ（最大）/);
   } finally { m.done(); }
+});
+
+// ---- a LeRobot episode on Hugging Face as a record to compare (2026-12-13) ----
+
+test('with a record opened, a dataset pasted and its button pressed is compared as B: one action, and nothing goes to the hub', async () => {
+  const m = mounted('ja', { dataset: true });
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    const form = m.menu.querySelector('.ps-compare-start form.ps-dataset') as HTMLFormElement;
+    assert.ok(form.querySelector('button[data-word="datasetCompare"]'));
+    assert.equal(form.querySelector('.ps-hint')!.textContent, word('datasetHintCompare'));
+    await m.paste('lerobot/b', '4');
+    assert.deepEqual(m.read, [['lerobot/b', '4']]);
+    assert.ok(m.said.includes(word('datasetReading', { repo: 'lerobot/b', n: 4 })));
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'lerobot/b#4']);
+    assert.deepEqual(m.gets, ['record/opened']);
+    assert.deepEqual(m.posts, []);
+  } finally { m.done(); }
+});
+
+test('with no record opened, two datasets are given one after the other: the first is A, the second B; a file can be either', async () => {
+  const m = mounted('ja', { dataset: true });
+  try {
+    m.ui.setStatus(OFFERED);
+    const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
+    await m.paste('lerobot/a#3');
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(ask.hidden, false);
+    assert.equal(ask.textContent, word('compareChooseB'));
+    assert.equal(m.said.at(-1), word('compareChooseB'));
+    await m.paste('lerobot/b', '4');
+    assert.equal(m.ui.comparing(), true);
+    assert.equal(ask.hidden, true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['lerobot/a#3#0', 'lerobot/b#4']);
+    assert.deepEqual(m.gets, [], 'the hub is not asked: no record is opened');
+    assert.deepEqual(m.posts, []);
+    // a dataset as A, then a file as B
+    await m.paste('lerobot/a', '1');
+    await m.ui.chosen(text(B), 'b.json');
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['lerobot/a#1', 'b.json']);
+  } finally { m.done(); }
+});
+
+test('a dataset that cannot be read is said in its own words and changes nothing; without a reader the field is not there', async () => {
+  const m = mounted('ja', { dataset: true });
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    await m.paste('lerobot/other');
+    assert.equal(m.said.at(-1), word('datasetNoRobot', { type: 'unitree_g1' }));
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.calls.length, 0);
+    assert.deepEqual(m.gets, []);
+  } finally { m.done(); }
+  const n = mounted();
+  try {
+    n.ui.setStatus(OFFERED);
+    assert.equal(n.menu.querySelector('form.ps-dataset'), null);
+  } finally { n.done(); }
 });

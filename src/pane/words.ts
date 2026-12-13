@@ -277,6 +277,25 @@ export const WORDS = {
   compareWhyGripStill: { ja: 'グリッパーがほとんど動いていません', en: 'The gripper hardly moved' },
   compareWhyNoGrasp: { ja: 'つかむ瞬間が見つかりませんでした（しきい値 {v}）', en: 'No grasp was found (threshold {v})' },
 
+  // a LeRobot episode on Hugging Face, read by the page itself (src/pane/lerobot.ts): opened as a record, or compared
+  datasetLabel: { ja: 'Hugging Face のデータセット', en: 'Hugging Face dataset' },
+  datasetEpisode: { ja: 'エピソード', en: 'Episode' },
+  datasetOpen: { ja: 'データセットを開く', en: 'Open the dataset' },
+  datasetCompare: { ja: 'データセットと比べる', en: 'Compare with the dataset' },
+  datasetHintOpen: { ja: 'このブラウザが huggingface.co から直接取得します。取得した動きは、再生のために記録としてこのステージに渡されるだけで、PS.com には送られません', en: 'This browser fetches it straight from huggingface.co. The motion is only handed to this stage as a record, to be played; nothing is sent to PS.com' },
+  datasetHintCompare: { ja: 'このブラウザが huggingface.co から直接取得し、このページの中だけで比べます。ほかには送られません', en: 'This browser fetches it straight from huggingface.co and compares it within this page. It is sent nowhere else' },
+  datasetReading: { ja: '{repo} のエピソード {n} を取得しています…', en: 'Fetching episode {n} of {repo}…' },
+  datasetBadRef: { ja: 'データセットは「org/name」か「org/name#3」、または huggingface.co のアドレスで入力し、エピソードは 0 以上の整数で入力してください', en: 'Enter the dataset as "org/name", "org/name#3" or its huggingface.co address, and the episode as a whole number from 0' },
+  datasetOffline: { ja: 'Hugging Face に接続できませんでした', en: 'Hugging Face could not be reached' },
+  datasetNotFound: { ja: 'この名前の LeRobot のデータセットは見つかりませんでした', en: 'No LeRobot dataset of this name was found' },
+  datasetNotPublic: { ja: 'このデータセットは見つからないか、公開されていません', en: 'This dataset is not there or is not public' },
+  datasetVersion: { ja: 'このデータセットの形式には、まだ対応していません（LeRobot v3.0 に対応しています）', en: 'This dataset\'s format is not supported yet (LeRobot v3.0 is)' },
+  datasetNoFeature: { ja: 'このデータセットには、関節の名前がついた observation.state がありません', en: 'This dataset has no observation.state with joint names' },
+  datasetNoEpisode: { ja: 'エピソード {n} は、このデータセットにありません', en: 'This dataset has no episode {n}' },
+  datasetBadData: { ja: 'このデータセットのファイルは、取得できないか、形が正しくありませんでした', en: 'This dataset\'s files could not be fetched or are not in the right shape' },
+  datasetNoRobot: { ja: 'このデータセットのロボット（{type}）は、まだ関節の対応がありません', en: 'The robot of this dataset ({type}) has no joint mapping yet' },
+  datasetNoLimits: { ja: '{product} の関節の動く範囲が分からないため、角度に変換できませんでした', en: 'The joint limits of {product} are not known, so the values could not be turned into angles' },
+
   // the tabs: one per flow tab that has a scene (src/pane/flow-tabs.ts)
   flowTabs: { ja: 'フローのタブ', en: 'Flow tabs' },
   flowTabShow: { ja: 'フロー「{label}」のロボットを表示', en: 'Show the robots of flow “{label}”' },

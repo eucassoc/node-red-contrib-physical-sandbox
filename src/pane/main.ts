@@ -18,6 +18,7 @@ import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
 import { CameraError, listCameras, openCamera, type OpenCamera } from './video-source.js';
 import { createFeed } from './feed.js';
 import { mountCompareUi } from './compare-ui.js';
+import { createDatasetReader } from './lerobot.js';
 
 type Json = Record<string, any>;
 
@@ -646,9 +647,22 @@ const place = mountPlaceUi({
 });
 holdingRobot = () => place.holding();
 
+// A LeRobot episode on Hugging Face as a record (lerobot.ts): fetched by this page straight from
+// huggingface.co with its own fetch (never the editor's token), the Parquet reader loaded when the
+// first one is read; the robot's limits are its bundle's, had as the stage has a bundle
+const readDataset = createDatasetReader({
+  fetchImpl: (url, init) => globalThis.fetch(url, init),
+  parquet: () => import('hyparquet'),
+  bundleOf: async (product) => {
+    const res = await fetchWithAuth((await resolveBundle(product)).bundleUrl);
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  },
+});
+
 // 記録 ▾ (records-ui.ts)
 const saveMenu = barMenu('records');
-const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
+const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say, dataset: readDataset });
 
 // 「比べる…」 in 記録 ▾, its two robots on the stage and its panel over it (compare-ui.ts): where the hub offers it
 const compare = mountCompareUi({
@@ -659,6 +673,7 @@ const compare = mountCompareUi({
   scene: () => scene,
   say,
   onStart: closeMenus,
+  dataset: readDataset,
 });
 
 // この映像をフローに流す (the ps frames node, 2026-12-12; PS.com's 「この絵を配る」): only while a ps frames
