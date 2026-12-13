@@ -23,6 +23,7 @@ export const refusalText = (e: unknown): string => (e instanceof DatasetRefusal 
 const REFUSALS: Record<string, WordKey> = {
   offline: 'datasetOffline', 'not-found': 'datasetNotFound', 'not-public': 'datasetNotPublic', version: 'datasetVersion',
   'no-feature': 'datasetNoFeature', 'no-episode': 'datasetNoEpisode', 'bad-data': 'datasetBadData',
+  unreadable: 'datasetUnreadable',
 };
 
 /**
@@ -51,7 +52,14 @@ export function limitsOf(bundle: unknown): Record<string, [number, number]> {
 }
 
 /** An episode read: the record, and what it is called (`org/name#3`). */
-export interface DatasetRecord { record: Json; label: string }
+export interface DatasetRecord {
+  record: Json;
+  label: string;
+  /** What the dataset has but is not moved (a gripper whose values are not the finger joint's angle). */
+  held?: string[];
+}
+/** A line to add to what is said when part of the dataset was not moved; '' when all of it was. */
+export const heldText = (got: DatasetRecord): string => (got.held?.length ? word('datasetHeld', { names: got.held.join(', ') }) : '');
 /** Reads what the field names; throws a DatasetRefusal when it cannot. */
 export type DatasetReader = (text: string, episodeText: string) => Promise<DatasetRecord>;
 
@@ -82,8 +90,12 @@ export function createDatasetReader(deps: {
     let bundle: Json;
     try { bundle = await deps.bundleOf(robot.product); } catch { throw new DatasetRefusal('notDrawn', { product: robot.product }); }
     let motion: Json;
-    try { motion = motionOf(read, robot, limitsOf(bundle)); } catch { throw new DatasetRefusal('datasetNoLimits', { product: robot.product }); }
-    return { record: (recordOf as unknown as (o: Json) => Json)({ motion, product: robot.product, repo: ref.repo, episode: ref.episode, createdAt: now() }), label: `${ref.repo}#${ref.episode}` };
+    try { motion = motionOf(read, robot, limitsOf(bundle)); } catch (e) {
+      // Values in other units than the robot's table is for (an arm recorded in degrees) are said, not drawn wrongly
+      throw new DatasetRefusal((e as { code?: unknown })?.code === 'units' ? 'datasetUnits' : 'datasetNoLimits', { product: robot.product });
+    }
+    const held: string[] = Array.isArray(motion.held) ? motion.held : [];
+    return { record: (recordOf as unknown as (o: Json) => Json)({ motion, product: robot.product, repo: ref.repo, episode: ref.episode, createdAt: now() }), label: `${ref.repo}#${ref.episode}`, held };
   };
 }
 

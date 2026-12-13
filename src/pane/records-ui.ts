@@ -12,7 +12,7 @@
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, lang, say as word, onLang, type WordKey } from './words.js';
-import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
+import { datasetField, datasetRefOf, heldText, refusalText, type DatasetReader } from './lerobot.js';
 import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 
 type Json = Record<string, any>;
@@ -169,7 +169,10 @@ export function mountRecordsUi(opts: {
   /** Reads a LeRobot episode on Hugging Face as a record; with it 「記録を開く」 has the dataset's field. */
   dataset?: DatasetReader;
 }): RecordsUi {
-  const { api, say } = opts;
+  const { api } = opts;
+  // What was said last, so a note can be added to it (a dataset's gripper that is not moved)
+  let lastSaid = '';
+  const say = (text: string, title?: string): void => { lastSaid = text; opts.say(text, title); };
   let status: PaneStatus | null = null;
 
   const fail = (e: unknown) => say(e instanceof PaneError ? e.message : word('failed'));
@@ -312,6 +315,8 @@ export function mountRecordsUi(opts: {
     try { got = await read(text, episodeText); } catch (e) { say(refusalText(e)); return; }
     try {
       sayOpened(got.label, await api.post('stream/play', openBody(got.record, got.label, sent)));
+      const note = heldText(got);
+      if (note && lastSaid) say(`${lastSaid} ${note}`);
     } catch (e) {
       fail(e);
     }

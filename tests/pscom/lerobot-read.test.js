@@ -30,7 +30,11 @@ test('the robot a dataset is of is told by its type and its joint names; one wit
   assert.equal(found.product, 'physical-sandbox/so101');
   assert.deepEqual(found.names, NAMES);
   assert.equal(robotFor({ ...INFO, robot_type: 'so101_follower' }).product, 'physical-sandbox/so101');
+  assert.equal(robotFor({ ...INFO, robot_type: 'so_follower' }).product, 'physical-sandbox/so101', 'the type most public recordings carry');
   assert.equal(robotFor({ ...INFO, robot_type: 'unitree_g1' }), null);
+  // the older recordings (type so100, joints main_*) are in other units: not ours to guess
+  assert.equal(robotFor({ ...INFO, robot_type: 'so100' }), null);
+  assert.equal(robotFor({ ...INFO, robot_type: 'so100', features: { 'observation.state': { names: NAMES.map((n) => `main_${n}`) } } }), null);
   const other = { ...INFO, features: { 'observation.state': { names: ['a.pos', 'b.pos'] } } };
   assert.equal(robotFor(other), null, 'the type is known, the joints are not');
   assert.equal(robotFor({ ...INFO, features: {} }), null);
@@ -91,15 +95,35 @@ test('one episode is read: the dataset\'s info, the episode\'s place in its file
   assert.deepEqual(f.asked, [`${f.base}meta/info.json`, `${f.base}meta/episodes/chunk-000/file-000.parquet`, `${f.base}data/chunk-000/file-001.parquet`]);
 });
 
+test('the layout before v3 is read too: one file an episode, named by info.json', async () => {
+  const info = { ...INFO, codebase_version: 'v2.1', total_episodes: 2500, chunks_size: 1000, data_path: 'data/chunk-{episode_chunk:03d}/episode_{episode_index:06d}.parquet' };
+  const data = { 'data/chunk-001/episode_001234.parquet': [row(900, 1234, 0, 5.0, [0, 0, 0, 0, 0, 50]), row(901, 1234, 1, 5.5, [100, -100, 0, 0, 0, 100])] };
+  const f = fakes({ info, episodes: {}, data });
+  const read = await readEpisode({ repo: 'lerobot/demo', episode: 1234 }, f);
+  assert.deepEqual(read.t, [0, 0.5]);
+  assert.deepEqual(read.values, [[0, 0, 0, 0, 0, 50], [100, -100, 0, 0, 0, 100]]);
+  assert.deepEqual(f.asked, [`${f.base}meta/info.json`, `${f.base}data/chunk-001/episode_001234.parquet`]);
+  const code = async (ref, opts) => { try { await readEpisode(ref, opts); } catch (e) { return e.code; } return 'read'; };
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 2500 }, fakes({ info, episodes: {}, data })), 'no-episode');
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 7 }, fakes({ info, episodes: {}, data })), 'bad-data', 'the file info.json names is not there');
+  const other = { 'data/chunk-001/episode_001234.parquet': data['data/chunk-001/episode_001234.parquet'].map((r) => ({ ...r, episode_index: 3n })) };
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 1234 }, fakes({ info, episodes: {}, data: other })), 'bad-data');
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, fakes({ info: { ...info, codebase_version: 'v1.6' } })), 'version');
+});
+
 test('what cannot be read is refused with its reason', async () => {
   const code = async (ref, opts) => { try { await readEpisode(ref, opts); } catch (e) { return e.code; } return 'read'; };
   assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, fakes({ status: { 'meta/info.json': 404 } })), 'not-found');
   assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, fakes({ status: { 'meta/info.json': 401 } })), 'not-public');
   assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, { ...fakes(), fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), 'offline');
-  assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, fakes({ info: { ...INFO, codebase_version: 'v2.1' } })), 'version');
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 0 }, fakes({ info: { ...INFO, codebase_version: 'v4.0' } })), 'version');
   assert.equal(await code({ repo: 'lerobot/demo', episode: 0, key: 'observation.other' }, fakes({ data: DATA })), 'no-feature');
   assert.equal(await code({ repo: 'lerobot/demo', episode: 7 }, fakes({ data: DATA })), 'no-episode');
   assert.equal(await code({ repo: 'lerobot/demo', episode: 1.5 }, fakes({ data: DATA })), 'no-episode');
+  // a table the reader cannot read (a compression it does not know): said, not thrown as it is
+  const f = fakes({ data: DATA });
+  const broken = { ...f, parquet: { ...f.parquet, parquetReadObjects: async (o) => { if (o.columns.includes('timestamp')) throw new Error('parquet unsupported compression codec: ZSTD'); return f.parquet.parquetReadObjects(o); } } };
+  assert.equal(await code({ repo: 'lerobot/demo', episode: 1 }, broken), 'unreadable');
   // rows that are not the episode's, or not as many as its meta says
   const wrong = { 'data/chunk-000/file-001.parquet': DATA['data/chunk-000/file-001.parquet'].map((r) => ({ ...r, episode_index: 0n })) };
   assert.equal(await code({ repo: 'lerobot/demo', episode: 1 }, fakes({ data: wrong })), 'bad-data');
@@ -114,6 +138,12 @@ test('the episode as a motion of the robot, and as a record the stage opens', as
   assert.deepEqual(Object.keys(motion.joints), NAMES);
   assert.ok(Math.abs(motion.joints.shoulder_pan[1] - 1.91986) < 1e-12);
   assert.ok(Math.abs(motion.joints.gripper[0] - (-0.174533 + 0.5 * (1.74533 + 0.174533))) < 1e-12);
+  // values far outside what the table expects (an arm recorded in degrees): refused, not drawn wrongly
+  const withValue = (j, v) => ({ ...read, values: read.values.map((row) => row.map((x, k) => (k === j ? v : x))) });
+  assert.throws(() => motionOf(withValue(4, 123), robot, MAP.limits), (e) => e.code === 'units');
+  assert.throws(() => motionOf(withValue(5, -12), robot, MAP.limits), (e) => e.code === 'units');
+  assert.throws(() => motionOf(withValue(0, NaN), robot, MAP.limits), (e) => e.code === 'units');
+  assert.doesNotThrow(() => motionOf(withValue(4, 104), robot, MAP.limits), 'a little over the end is the arm\'s calibration');
   const record = recordOf({ motion, product: 'physical-sandbox/so101:1', repo: 'lerobot/demo', episode: 1 });
   assert.equal(record.schemaVersion, 3);
   assert.equal(record.name, 'lerobot/demo #1');
@@ -126,4 +156,70 @@ test('the episode as a motion of the robot, and as a record the stage opens', as
   assert.equal(record.siteFrameId, 'local');
   assert.deepEqual(record.frame, { frameId: 'site', up: '+Y', unit: 'm' });
   assert.deepEqual(record.equipment.site, { id: 'local' });
+});
+
+// ---- the OpenArm: joints in radians under the makers' own names ----
+
+const OA_LIMITS = Object.fromEntries(['left', 'right'].flatMap((side) => [
+  ...[1, 2, 3, 4, 5, 6, 7].map((n) => [`openarm_${side}_joint${n}`, [-3.5, 3.5]]),
+  [`openarm_${side}_finger_joint1`, side === 'left' ? [0, 0.7854] : [-0.7854, 0]],
+  [`openarm_${side}_finger_joint2`, side === 'left' ? [0, 0.7854] : [-0.7854, 0]],
+]));
+const oaInfo = (robot_type, names) => ({ ...INFO, robot_type, features: { 'observation.state': { names } } });
+const BIMANUAL = ['right', 'left'].flatMap((side) => [...[1, 2, 3, 4, 5, 6, 7].map((n) => `${side}_joint${n}.pos`), `${side}_gripper.pos`]);
+const UMEOW = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => [`RJ${n}.pos`, `LJ${n}.pos`]);
+const V1 = ['left', 'right'].flatMap((side) => [...[1, 2, 3, 4, 5, 6, 7].map((n) => `openarm_${side}_joint${n}.pos`), `${side}_gripper.width_m`]);
+
+test('an OpenArm dataset is told by its type and names; its arm joints are radians as they are', () => {
+  for (const [type, names] of [['openarm_bimanual', BIMANUAL], ['openarm_umeow', UMEOW], ['openarmv1', V1]]) {
+    const robot = robotFor(oaInfo(type, names));
+    assert.equal(robot?.product, 'physical-sandbox/openarm', type);
+    const read = { t: [0, 0.1], names: robot.names, values: [names.map((_, j) => 0.001 * j), names.map((_, j) => -0.001 * j)] };
+    const motion = motionOf(read, robot, OA_LIMITS);
+    for (const side of ['left', 'right']) for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.equal(motion.joints[`openarm_${side}_joint${n}`].length, 2, `${type} ${side} ${n}`);
+  }
+  // which column goes to which joint
+  const at = (type, names, column, joint) => {
+    const robot = robotFor(oaInfo(type, names));
+    const row = names.map(() => 0);
+    row[names.indexOf(column)] = 0.5;
+    return motionOf({ t: [0], names: robot.names, values: [row] }, robot, OA_LIMITS).joints[joint]?.[0];
+  };
+  assert.equal(at('openarm_bimanual', BIMANUAL, 'left_joint4.pos', 'openarm_left_joint4'), 0.5);
+  assert.equal(at('openarm_umeow', UMEOW, 'RJ3.pos', 'openarm_right_joint3'), 0.5);
+  assert.equal(at('openarm_umeow', UMEOW, 'LJ7.pos', 'openarm_left_joint7'), 0.5);
+  assert.equal(at('openarmv1', V1, 'openarm_right_joint1.pos', 'openarm_right_joint1'), 0.5);
+  // names of another maker under a known type, or a known layout under another type: refused
+  assert.equal(robotFor(oaInfo('openarm_bimanual', UMEOW)), null);
+  assert.equal(robotFor(oaInfo('openarm_follower', BIMANUAL)), null);
+});
+
+test('an OpenArm gripper moves only where its values are the finger joint\'s; otherwise it is held and said so', () => {
+  const bimanual = robotFor(oaInfo('openarm_bimanual', BIMANUAL));
+  const row = BIMANUAL.map(() => 0);
+  row[BIMANUAL.indexOf('right_gripper.pos')] = -0.6;
+  row[BIMANUAL.indexOf('left_gripper.pos')] = 0.7;
+  const motion = motionOf({ t: [0], names: bimanual.names, values: [row] }, bimanual, OA_LIMITS);
+  assert.deepEqual([motion.joints.openarm_right_finger_joint1, motion.joints.openarm_right_finger_joint2], [[-0.6], [-0.6]]);
+  assert.deepEqual([motion.joints.openarm_left_finger_joint1, motion.joints.openarm_left_finger_joint2], [[0.7], [0.7]]);
+  assert.deepEqual(motion.held, []);
+  for (const [type, names, held] of [['openarm_umeow', UMEOW, ['LJ8', 'RJ8']], ['openarmv1', V1, ['left_gripper.width_m', 'right_gripper.width_m']]]) {
+    const robot = robotFor(oaInfo(type, names));
+    const m = motionOf({ t: [0], names: robot.names, values: [names.map(() => 0.03)] }, robot, OA_LIMITS);
+    assert.deepEqual(m.held, held, type);
+    assert.equal(Object.keys(m.joints).some((n) => /finger/.test(n)), false, `${type}: no finger joint is moved`);
+  }
+  assert.deepEqual(motionOf({ t: [0], names: NAMES, values: [[0, 0, 0, 0, 0, 50]] }, robotFor(INFO), MAP.limits).held, []);
+});
+
+test('OpenArm values that are not radians of the joint (far outside its limits) refuse the episode', () => {
+  const robot = robotFor(oaInfo('openarm_bimanual', BIMANUAL));
+  const row = BIMANUAL.map(() => 0);
+  const bad = [...row];
+  bad[BIMANUAL.indexOf('right_joint2.pos')] = 45; // degrees
+  assert.throws(() => motionOf({ t: [0], names: robot.names, values: [bad] }, robot, OA_LIMITS), (e) => e.code === 'units');
+  const over = [...row];
+  over[BIMANUAL.indexOf('right_gripper.pos')] = -0.84; // a little past the limit, as real recordings are
+  assert.doesNotThrow(() => motionOf({ t: [0], names: robot.names, values: [over] }, robot, OA_LIMITS));
+  assert.throws(() => motionOf({ t: [0], names: robot.names, values: [row] }, robot, {}), (e) => e.code === 'no-limits');
 });

@@ -16,7 +16,7 @@ import {
   jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, shownNumber, standingOf, type Motion, type Pose,
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
-import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
+import { datasetField, datasetRefOf, heldText, refusalText, type DatasetReader } from './lerobot.js';
 import { PaneError } from './comms-client.js';
 import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 import { buttonOf, labelOf, onLang, say as word, type WordKey } from './words.js';
@@ -96,7 +96,10 @@ export function mountCompareUi(opts: {
   cancelFrame?: (handle: number) => void;
   save?: (name: string, text: string, type: string) => void;
 }): CompareUi {
-  const { api, stage, panel, say } = opts;
+  const { api, stage, panel } = opts;
+  // What was said last, so a note can be added to it (a dataset's gripper that is not moved)
+  let lastSaid = '';
+  const say = (text: string, title?: string): void => { lastSaid = text; opts.say(text, title); };
   const frame = opts.frame ?? ((fn) => requestAnimationFrame(fn));
   const cancelFrame = opts.cancelFrame ?? ((handle) => cancelAnimationFrame(handle));
   const save = opts.save ?? saveFile;
@@ -232,6 +235,8 @@ export function mountCompareUi(opts: {
           let got;
           try { got = await reader(text, episodeText); } catch (e) { say(refusalText(e)); return; }
           await take(got, false);
+          const note = heldText(got);
+          if (note && lastSaid) say(`${lastSaid} ${note}`);
         },
       }).block, () => true);
     }

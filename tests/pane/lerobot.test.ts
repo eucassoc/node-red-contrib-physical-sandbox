@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { DatasetRefusal, createDatasetReader, datasetField, datasetRefOf, limitsOf, refusalText } from '../../src/pane/lerobot.js';
+import { DatasetRefusal, createDatasetReader, datasetField, datasetRefOf, heldText, limitsOf, refusalText } from '../../src/pane/lerobot.js';
 import { isRecord, motionOf } from '../../src/pane/compare-rules.js';
 import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
 import { INFO, SO101_BUNDLE, fakeHub } from '../helpers/lerobot-fakes.js';
@@ -61,6 +61,17 @@ test('an episode is read as a record of the catalog\'s robot: its joints in radi
   assert.equal(r.loads(), 1);
 });
 
+test('a gripper the dataset has but that is not moved is said by name; nothing is said when all of it moves', async () => {
+  const got = await reader().read('lerobot/demo#1', '0');
+  assert.deepEqual(got.held, []);
+  assert.equal(heldText(got), '');
+  setLang('ja');
+  assert.equal(heldText({ ...got, held: ['RJ8', 'LJ8'] }), 'グリッパー（RJ8, LJ8）は、値の意味を確認できていないため動かしていません');
+  setLang('en');
+  assert.doesNotMatch(heldText({ ...got, held: ['RJ8'] }), /[ぁ-んァ-ヶ一-龠]/);
+  setLang(null);
+});
+
 test('the Parquet reader is not loaded for a text that names no dataset', async () => {
   const r = reader();
   await assert.rejects(r.read('not a dataset', '0'), (e: unknown) => e instanceof DatasetRefusal && e.key === 'datasetBadRef');
@@ -76,7 +87,7 @@ test('each refusal has its own sentence, in Japanese and in English', async () =
   assert.deepEqual(await key(reader({ offline: true })), ['datasetOffline', {}]);
   assert.deepEqual(await key(reader({ status: 404 })), ['datasetNotFound', {}]);
   assert.deepEqual(await key(reader({ status: 401 })), ['datasetNotPublic', {}]);
-  assert.deepEqual(await key(reader({ info: { ...INFO, codebase_version: 'v2.1' } })), ['datasetVersion', {}]);
+  assert.deepEqual(await key(reader({ info: { ...INFO, codebase_version: 'v1.6' } })), ['datasetVersion', {}]);
   assert.deepEqual(await key(reader({ info: { ...INFO, features: {} } })), ['datasetNoFeature', {}]);
   assert.deepEqual(await key(reader(), 'lerobot/demo', '7'), ['datasetNoEpisode', { n: 7 }]);
   assert.deepEqual(await key(reader({ info: { ...INFO, data_path: '../elsewhere.parquet' } })), ['datasetBadData', {}]);
@@ -92,7 +103,7 @@ test('each refusal has its own sentence, in Japanese and in English', async () =
   assert.equal(refusalText(new DatasetRefusal('datasetNoEpisode', { n: 7 })), word('datasetNoEpisode', { n: 7 }));
   assert.equal(refusalText(new Error('anything else')), word('failed'));
   setLang('en');
-  for (const k of ['datasetBadRef', 'datasetOffline', 'datasetNotFound', 'datasetNotPublic', 'datasetVersion', 'datasetNoFeature', 'datasetNoEpisode', 'datasetBadData', 'datasetNoRobot', 'datasetNoLimits'] as const) {
+  for (const k of ['datasetBadRef', 'datasetOffline', 'datasetNotFound', 'datasetNotPublic', 'datasetVersion', 'datasetNoFeature', 'datasetNoEpisode', 'datasetBadData', 'datasetNoRobot', 'datasetNoLimits', 'datasetUnits', 'datasetUnreadable'] as const) {
     assert.doesNotMatch(refusalText(new DatasetRefusal(k, { n: 1, type: 'x', product: 'p' })), /[ぁ-んァ-ヶ一-龠]/, k);
   }
   setLang(null);

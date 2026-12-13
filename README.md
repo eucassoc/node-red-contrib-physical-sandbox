@@ -159,8 +159,9 @@ was put on).
   largest gap jumps there. "Export" saves `compare.json` and `compare.csv`. With no record opened, choose
   two. Paste a public LeRobot dataset on Hugging Face (`org/name`, `org/name#3`, or its address) into
   "Hugging Face dataset" and press once: the browser reads that one episode straight from huggingface.co
-  and compares it (LeRobot v3.0, and the SO-101 for now; a dataset of a robot with no joint table is
-  refused). The figures are those of `psbx compare` in [psbx](https://github.com/eucassoc/physical-sandbox).
+  and compares it (LeRobot v2 and v3; the SO-100/SO-101 arm and the OpenArm in three makers' layouts for
+  now. A dataset of a robot with no joint table, or whose values are in other units, is refused; a gripper
+  whose values are not known to be the finger's angle is left still and named). The figures are those of `psbx compare` in [psbx](https://github.com/eucassoc/physical-sandbox).
 
 ## On a hit: each node's setting
 
