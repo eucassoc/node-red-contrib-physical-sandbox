@@ -574,6 +574,8 @@ export function mountCompareUi(opts: {
   }
 
   function setStatus(next: PaneStatus): void {
+    // Another record opened while comparing: the stage now plays that one, so the comparison ends
+    if (shown && JSON.stringify(next.opened ?? null) !== JSON.stringify(status?.opened ?? null)) stop();
     status = next;
     const offered = compareOffered(status);
     if (offered && !startUi) {

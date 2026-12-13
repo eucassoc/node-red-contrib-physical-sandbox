@@ -422,6 +422,19 @@ test('比べるのをやめる takes the two robots and the panel away and shows
   } finally { m.done(); }
 });
 
+test('another record opened while comparing ends the comparison: what is shown is the record that plays', async () => {
+  const m = await comparing();
+  try {
+    m.ui.setStatus({ ...OFFERED }); // the same status again (the hub says it often): nothing changes
+    assert.equal(m.ui.comparing(), true);
+    m.calls.length = 0;
+    m.ui.setStatus({ ...OPENED, opened: { file: 'another.record.json' } });
+    assert.equal(m.ui.comparing(), false);
+    assert.deepEqual(m.calls, [['removeGhost', 'compare-a'], ['removeGhost', 'compare-b'], ['setHidden', null]]);
+    assert.equal(m.panel.hidden, true);
+  } finally { m.done(); }
+});
+
 test('in English nothing of it is Japanese, and a grasp that was not found is said with why', async () => {
   const m = mounted('en');
   try {
