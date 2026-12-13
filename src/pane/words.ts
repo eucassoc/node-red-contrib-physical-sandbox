@@ -263,6 +263,11 @@ export const WORDS = {
   compareChart: { ja: '手先のずれの移り変わり', en: 'Tool-tip gap over time' },
   compareToolMax: { ja: '手先のずれ（最大）', en: 'Tool-tip gap (max)' },
   compareToolMean: { ja: '手先のずれ（平均）', en: 'Tool-tip gap (mean)' },
+  // a robot with two or more arms: each arm's own gap ({arm}: 左腕, 右腕, or the chain's own name)
+  compareArmMax: { ja: '手先のずれ・{arm}（最大）', en: 'Tool-tip gap, {arm} (max)' },
+  compareArmMean: { ja: '手先のずれ・{arm}（平均）', en: 'Tool-tip gap, {arm} (mean)' },
+  compareArmLeft: { ja: '左腕', en: 'Left arm' },
+  compareArmRight: { ja: '右腕', en: 'Right arm' },
   compareShape: { ja: '道の形のずれ', en: 'Path shape gap' },
   compareDuration: { ja: '長さ', en: 'Duration' },
   compareJerk: { ja: 'なめらかさ（躍度）', en: 'Smoothness (jerk)' },
@@ -305,7 +310,7 @@ export const WORDS = {
   datasetNoFeature: { ja: 'このデータセットには、関節の名前がついた observation.state がありません', en: 'This dataset has no observation.state with joint names' },
   datasetNoEpisode: { ja: 'エピソード {n} は、このデータセットにありません', en: 'This dataset has no episode {n}' },
   datasetBadData: { ja: 'このデータセットのファイルは、取得できないか、形が正しくありませんでした', en: 'This dataset\'s files could not be fetched or are not in the right shape' },
-  datasetNoRobot: { ja: 'このデータセットのロボット（{type}）は、まだ関節の対応がありません', en: 'The robot of this dataset ({type}) has no joint mapping yet' },
+  datasetNoRobot: { ja: 'このデータセットのロボット（{type}）は、まだ関節の対応がありません。今対応しているロボット: {robots}', en: 'The robot of this dataset ({type}) has no joint mapping yet. Robots supported now: {robots}' },
   datasetNoLimits: { ja: '{product} の関節の動く範囲が分からないため、角度に変換できませんでした', en: 'The joint limits of {product} are not known, so the values could not be turned into angles' },
 
   // the tabs: one per flow tab that has a scene (src/pane/flow-tabs.ts)

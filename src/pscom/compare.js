@@ -1,10 +1,11 @@
-// Copied from app/src/compare.js of ps-com (commit 0b81b73).
+// Copied from app/src/compare.js of ps-com (commit ff3bbfd).
 // Copied 2026-12-13, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * The gaps between two motions of one robot: how far apart the tool tips are at the same time, how
  * far apart the two paths are whatever the timing (dynamic time warping), each joint's gap, the
- * durations, the jerk and the grasps.
+ * durations, the jerk and the grasps. A robot with two or more arms (the bundle's `chains`) also gets
+ * the same-time gap of each arm's own tip.
  *
  * **This follows psbx's `comparison.py`** (physical-sandbox, `src/physical_sandbox/comparison.py`,
  * with the forward kinematics of `machine.py` and the placement of `scene.py`), step for step, so
@@ -111,12 +112,12 @@ function times(a, b) {
 
 const turned = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
 
-/** The joints from the root link down to the tool link, each ready to be posed. */
-function chainOf(bundle) {
+/** The joints from the root link down to `link` (the tool link when none is given), each ready to be posed. */
+function chainOf(bundle, to = toolLinkOf(bundle)) {
   const { root, jointTo } = treeOf(bundle);
   const chain = [];
   const seen = new Set();
-  for (let link = toolLinkOf(bundle); link !== root && jointTo.has(link) && !seen.has(link); link = jointTo.get(link).parent) {
+  for (let link = to; link !== root && jointTo.has(link) && !seen.has(link); link = jointTo.get(link).parent) {
     seen.add(link);
     const joint = jointTo.get(link);
     const axis = Array.isArray(joint.axis) ? joint.axis : [0, 0, 1];
@@ -176,6 +177,45 @@ function placer(placed) {
 export function toolTip(bundle, joints, placed) {
   const value = (name) => (Number.isFinite(joints?.[name]) ? joints[name] : 0);
   return placer(placed)(tipOf(chainOf(bundle), value));
+}
+
+/**
+ * The robot's arms as its bundle names them (`chains`): `[{ name, tipLink }]` in the bundle's order,
+ * each with a name of its own and a tip link the robot has. psbx's `Machine.chains`, by the same
+ * rule; a chain is never guessed from the links.
+ *
+ * @param {{ chains?: Array<object> }} bundle the robot's bundle.json
+ * @returns {{ name: string, tipLink: string }[]}
+ */
+export function chainsOf(bundle) {
+  const { root, jointTo } = treeOf(bundle);
+  const out = [];
+  const seen = new Set();
+  for (const chain of Array.isArray(bundle?.chains) ? bundle.chains : []) {
+    const [name, tipLink] = [chain?.name, chain?.tipLink];
+    if (typeof name !== 'string' || !name || seen.has(name) || typeof tipLink !== 'string') continue;
+    if (tipLink !== root && !jointTo.has(tipLink)) continue;
+    seen.add(name);
+    out.push({ name, tipLink });
+  }
+  return out;
+}
+
+/**
+ * Where a link's origin is, in the site frame, for the given joint values: as `toolTip`, for any link
+ * of the robot (an arm's tip). An Error when the robot has no such link.
+ *
+ * @param {object} bundle the robot's bundle.json
+ * @param {string} link
+ * @param {Record<string, number>} [joints]
+ * @param {{ x: number, y: number, yaw: number }} [placed]
+ * @returns {[number, number, number]}
+ */
+export function linkTip(bundle, link, joints, placed) {
+  const { root, jointTo } = treeOf(bundle);
+  if (link !== root && !jointTo.has(link)) throw new Error(`${link} is not a link of the robot`);
+  const value = (name) => (Number.isFinite(joints?.[name]) ? joints[name] : 0);
+  return placer(placed)(tipOf(chainOf(bundle, link), value));
 }
 
 // ---- a motion on a clock ----
@@ -401,7 +441,10 @@ function findGrasps(bundle, motions, gripThreshold) {
  * Everything is measured on the `stepS` clock (each motion laid on it linearly, from 0 to the longer
  * duration; the shorter one holds its last pose), so the jerk is that of the tool tip on that clock:
  * a coarse step smooths it, and a motion with fewer than 4 samples of the clock has none (null).
- * The result has the keys and nesting of psbx's `Comparison.to_dict()`, in its order.
+ * The result has the keys and nesting of psbx's `Comparison.to_dict()`, in its order. For a robot
+ * with two or more chains it ends with `chains`: each arm's own tool-tip gap by the chain's name,
+ * `{ tip_link, max, mean, at_s, tool_gap_m }`, measured as `tool_deviation_m` is at the chain's tip
+ * link (`tool_gap_m` on `series.t`). The single tool's figures are the same with and without it.
  *
  * Refused with an Error whose `code` says why: `bad-step` (a step that is not positive),
  * `bad-motion` (times that are not rising, a joint without one value per time, a value that is not
@@ -471,6 +514,17 @@ export function compareMotions({ bundle, a, b, placed, stepS = 1 / 30, gripThres
     reasons.grasps = found.note;
   }
 
+  // a robot with two or more arms: the same-time gap of each arm's own tip
+  const arms = chainsOf(bundle);
+  const chains = {};
+  for (const arm of arms.length >= 2 ? arms : []) {
+    const armChain = chainOf(bundle, arm.tipLink);
+    const tipAt = (pose) => place(tipOf(armChain, (name) => (index.has(name) ? pose[index.get(name)] : 0)));
+    const armGap = t.map((_, i) => distance(tipAt(posesA[i]), tipAt(posesB[i])));
+    const ka = argmax(armGap);
+    chains[arm.name] = { tip_link: arm.tipLink, max: armGap[ka], mean: mean(armGap), at_s: t[ka], tool_gap_m: armGap };
+  }
+
   return {
     labels: { a: labels?.a ?? '', b: labels?.b ?? '' },
     step_s: stepS,
@@ -485,5 +539,6 @@ export function compareMotions({ bundle, a, b, placed, stepS = 1 / 30, gripThres
     series: { t, tool_gap_m: gap },
     unknown,
     unknown_reasons: reasons,
+    ...(arms.length >= 2 ? { chains } : {}),
   };
 }

@@ -12,7 +12,7 @@
 import type { Api } from './comms-client.js';
 import type { PaneStatus } from './records-ui.js';
 import {
-  DEFAULT_COLOURS, PALETTE, candidates, chartPath, chooseCandidate, csvRows, csvText, durationOf, isColour, isRecord,
+  ARM_COLOURS, DEFAULT_COLOURS, PALETTE, armsOf, candidates, chartPath, chooseCandidate, csvRows, csvText, durationOf, isColour, isRecord,
   jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, poseOfStanding, shownNumber, standingOf, type Motion, type Pose,
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
@@ -64,6 +64,10 @@ function whyOf(d: Json, name: string): string {
   if (d.grip_threshold === null) return word('compareWhyGripStill');
   return word('compareWhyNoGrasp', { v: shownNumber(d.grip_threshold) });
 }
+
+/** What an arm is called: the words for the left and the right one, any other chain by its own name. */
+const ARM_WORDS: Record<string, WordKey> = { left_arm: 'compareArmLeft', right_arm: 'compareArmRight' };
+const armName = (name: string): string => (Object.hasOwn(ARM_WORDS, name) ? word(ARM_WORDS[name]) : name);
 
 /** Save a text as a file from the browser. */
 function saveFile(name: string, text: string, type: string): void {
@@ -472,21 +476,45 @@ export function mountCompareUi(opts: {
     return box;
   }
 
-  function chartOf(d: Json): { chart: SVGElement; marker: SVGElement } {
+  /** The tool gap over the time: one line, or for a robot with two or more arms one line each, named under it. */
+  function chartOf(d: Json): { chart: SVGElement; marker: SVGElement; legend: HTMLElement | null } {
     const chart = document.createElementNS(SVG, 'svg');
     chart.setAttribute('class', 'ps-compare-chart');
     chart.setAttribute('viewBox', `0 0 ${CHART.width} ${CHART.height}`);
     chart.setAttribute('preserveAspectRatio', 'none');
     chart.setAttribute('role', 'img');
     chart.setAttribute('aria-label', word('compareChart'));
-    const line = document.createElementNS(SVG, 'path');
-    line.setAttribute('d', chartPath(d.series, CHART.width, CHART.height));
+    const arms = armsOf(d);
+    let legend: HTMLElement | null = null;
+    if (arms.length) {
+      // On one scale, so that the arms can be told apart by how far each is off
+      const top = Math.max(...arms.map((arm) => arm.max));
+      legend = el('div', 'ps-compare-legend');
+      arms.forEach((arm, i) => {
+        const colour = ARM_COLOURS[i % ARM_COLOURS.length];
+        const line = document.createElementNS(SVG, 'path');
+        line.setAttribute('d', chartPath({ t: d.series.t, tool_gap_m: arm.tool_gap_m }, CHART.width, CHART.height, top));
+        line.setAttribute('stroke', colour);
+        line.style.stroke = colour; // over the page's one colour for a line
+        chart.append(line);
+        const entry = el('span');
+        const mark = el('i');
+        mark.dataset.colour = colour;
+        mark.style.background = colour;
+        entry.append(mark, armName(arm.name));
+        legend!.append(entry);
+      });
+    } else {
+      const line = document.createElementNS(SVG, 'path');
+      line.setAttribute('d', chartPath(d.series, CHART.width, CHART.height));
+      chart.append(line);
+    }
     const marker = document.createElementNS(SVG, 'line');
     marker.setAttribute('class', 'ps-compare-marker');
     marker.setAttribute('y1', '0');
     marker.setAttribute('y2', String(CHART.height));
-    chart.append(line, marker);
-    return { chart, marker };
+    chart.append(marker);
+    return { chart, marker, legend };
   }
 
   function tableOf(d: Json): HTMLTableElement {
@@ -510,16 +538,29 @@ export function mountCompareUi(opts: {
       return tr;
     };
     const seconds = (v: number) => v.toFixed(2);
-    const tool = d.tool_deviation_m;
-    // The largest gap: pressed, the clock goes to its time and stops there
-    const max = row('toolMax', word('compareToolMax'), word('compareMaxValue', { v: shownNumber(tool.max), t: seconds(tool.at_s) }));
-    max.classList.add('ps-compare-jump');
-    max.tabIndex = 0;
-    max.title = word('compareJump');
-    const jump = (): void => { pause(); goTo(tool.at_s); };
-    max.addEventListener('click', jump);
-    max.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); jump(); } });
-    row('toolMean', word('compareToolMean'), word('compareMetres', { v: shownNumber(tool.mean) }));
+    // A largest gap: pressed, the clock goes to its time and stops there
+    const maxRow = (name: string, head: string, gap: { max: number; at_s: number }): void => {
+      const max = row(name, head, word('compareMaxValue', { v: shownNumber(gap.max), t: seconds(gap.at_s) }));
+      max.classList.add('ps-compare-jump');
+      max.tabIndex = 0;
+      max.title = word('compareJump');
+      const jump = (): void => { pause(); goTo(gap.at_s); };
+      max.addEventListener('click', jump);
+      max.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); jump(); } });
+    };
+    const arms = armsOf(d);
+    if (arms.length) {
+      // A robot with two or more arms: each arm's own gap. The single tool's two rows would only say
+      // one of the arms again, so they are left to the files written
+      for (const arm of arms) {
+        maxRow(`arm-${arm.name}-max`, word('compareArmMax', { arm: armName(arm.name) }), arm);
+        row(`arm-${arm.name}-mean`, word('compareArmMean', { arm: armName(arm.name) }), word('compareMetres', { v: shownNumber(arm.mean) }));
+      }
+    } else {
+      const tool = d.tool_deviation_m;
+      maxRow('toolMax', word('compareToolMax'), tool);
+      row('toolMean', word('compareToolMean'), word('compareMetres', { v: shownNumber(tool.mean) }));
+    }
     row('shape', word('compareShape'), word('compareMetres', { v: shownNumber(d.shape_deviation_m) }));
     row('duration', word('compareDuration'), word('compareDurationValue', { a: seconds(d.duration_s.a), b: seconds(d.duration_s.b), diff: seconds(d.duration_s.diff) }));
     row('jerk', word('compareJerk'), word('compareJerkValue', { a: shownNumber(d.jerk.a), b: shownNumber(d.jerk.b) }));
@@ -554,7 +595,7 @@ export function mountCompareUi(opts: {
     const clock = el('span', 'ps-compare-clock');
     clockRow.append(playButton, seek, clock);
 
-    const { chart, marker } = chartOf(d);
+    const { chart, marker, legend } = chartOf(d);
 
     const actions = el('div', 'ps-row');
     const exportButton = buttonOf('compareExport');
@@ -567,7 +608,7 @@ export function mountCompareUi(opts: {
     stopButton.addEventListener('click', stop);
     actions.append(exportButton, stopButton);
 
-    panel.replaceChildren(head, clockRow, chart, tableOf(d), actions);
+    panel.replaceChildren(head, clockRow, chart, ...(legend ? [legend] : []), tableOf(d), actions);
     panel.hidden = false;
     live = { play: playButton, seek, clock, marker };
     showTime();

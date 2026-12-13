@@ -3,11 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_COLOURS, PALETTE, candidates, chartPath, chooseCandidate, csvRows, csvText, durationOf, isColour,
+  ARM_COLOURS, armsOf, DEFAULT_COLOURS, PALETTE, candidates, chartPath, chooseCandidate, csvRows, csvText, durationOf, isColour,
   isRecord, jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, shownNumber, standingOf,
 } from '../../src/pane/compare-rules.js';
 import { compareMotions } from '../../src/pscom/compare.js';
 import { armBundle } from '../pscom/helpers/robot-bundle.js';
+import { readFileSync } from 'node:fs';
+
+/** The two-arm robot of the conformance file (psbx's tests/fixtures/arm2x), and a comparison of it. */
+const TWO = JSON.parse(readFileSync(new URL('../fixtures/compare-conformance.json', import.meta.url), 'utf8')).two_arm;
+const twoArms = () => { const c = TWO.cases[1]; return compareMotions({ bundle: TWO.bundle, a: c.a, b: c.b, placed: c.placed }) as Record<string, any>; };
 
 const device = (id: string, product = 'physical-sandbox/arm:1', extra: Record<string, unknown> = {}) => ({ id, product, parent: 'site', ...extra });
 const trace = (deviceId: string, samples: unknown[]) => ({ deviceId, samples });
@@ -227,4 +232,41 @@ test('compare.csv: the heading, one line per row, empty where there is no value,
     'unknown.grasps,,,,"none, at ""0.02"""',
     '',
   ].join('\r\n'));
+});
+
+// ---- a robot with two or more arms: each arm's own tool-tip gap (2026-12-13) ----
+
+test('the arms of a comparison: each chain with its gap, in the bundle\'s order; none for a robot with one tool', () => {
+  const d = twoArms();
+  assert.deepEqual(armsOf(d).map((a) => a.name), ['left_arm', 'right_arm']);
+  assert.deepEqual(armsOf(d)[1], { name: 'right_arm', ...d.chains.right_arm });
+  assert.deepEqual(armsOf(compared()), []);
+  assert.deepEqual(armsOf({}), []);
+});
+
+test('the lines of the arms are drawn on one scale, in colours that are not the two robots\'', () => {
+  const series = { t: [0, 1, 2], tool_gap_m: [0, 0.1, 0.05] };
+  // against a top of 0.2 the same line is half as high
+  assert.equal(chartPath(series, 100, 40), 'M0,40 L50,0 L100,20');
+  assert.equal(chartPath(series, 100, 40, 0.2), 'M0,40 L50,20 L100,30');
+  assert.ok(ARM_COLOURS.length >= 2 && new Set(ARM_COLOURS).size === ARM_COLOURS.length);
+  for (const colour of ARM_COLOURS) {
+    assert.equal(isColour(colour), true);
+    assert.equal((PALETTE as readonly string[]).includes(colour), false, `${colour} is one a robot can have`);
+  }
+});
+
+test('compare.csv of a two-arm robot: every row as before, then each arm\'s largest gap (with its time and its tip link) and mean', () => {
+  const d = twoArms();
+  const { chains, ...single } = d;
+  const rows = csvRows(d);
+  const before = csvRows(single);
+  assert.deepEqual(rows.slice(0, before.length), before);
+  assert.deepEqual(rows.slice(before.length), [
+    { item: 'chains.left_arm.tool_deviation.max', value: chains.left_arm.max, unit: 'm', at_s: chains.left_arm.at_s, note: 'left_tip_link' },
+    { item: 'chains.left_arm.tool_deviation.mean', value: chains.left_arm.mean, unit: 'm', at_s: null, note: '' },
+    { item: 'chains.right_arm.tool_deviation.max', value: chains.right_arm.max, unit: 'm', at_s: chains.right_arm.at_s, note: 'right_tip_link' },
+    { item: 'chains.right_arm.tool_deviation.mean', value: chains.right_arm.mean, unit: 'm', at_s: null, note: '' },
+  ]);
+  assert.equal(before.at(-1)!.item.startsWith('unknown.'), true);
 });

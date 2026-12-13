@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareMotions, toolLinkOf, toolTip } from '../../src/pscom/compare.js';
+import { chainsOf, compareMotions, linkTip, toolLinkOf, toolTip } from '../../src/pscom/compare.js';
 
 const CONFORMANCE = JSON.parse(readFileSync(new URL('../fixtures/compare-conformance.json', import.meta.url), 'utf8'));
 const { bundle, cases } = CONFORMANCE;
@@ -67,6 +67,53 @@ for (const c of cases) {
     assertMatches(compareMotions(optionsOf(c)), c.expect);
   });
 }
+
+// The two-arm robot of the same file: each arm's own gap (expect.chains) beside the single tool's
+const TWO = CONFORMANCE.two_arm;
+
+test('the conformance file has a two-arm robot, and its one-arm cases have no per-arm figures', () => {
+  assert.equal(TWO.robot, 'tests/fixtures/arm2x');
+  assert.ok(TWO.cases.length >= 3);
+  assert.deepEqual(chainsOf(TWO.bundle), [{ name: 'left_arm', tipLink: 'left_tip_link' }, { name: 'right_arm', tipLink: 'right_tip_link' }]);
+  for (const c of cases) assert.equal('chains' in c.expect, false, c.name);
+  assert.deepEqual(chainsOf(bundle), []);
+});
+
+for (const c of TWO.cases) {
+  test(`psbx's numbers, two arms: ${c.name}: the tool link, and where it and each arm's tip are`, () => {
+    assert.equal(toolLinkOf(TWO.bundle), c.tool.link);
+    const near = (got, want, what) => got.forEach((v, axis) => assert.ok(Math.abs(v - want[axis]) <= 1e-6, `${what} axis ${axis}: ${v} is not ${want[axis]}`));
+    c.tool.at_s.forEach((s, i) => near(toolTip(TWO.bundle, jointsAt(c.a, s), c.placed), c.tool.position[i], `tool ${i}`));
+    for (const [name, tips] of Object.entries(c.tips)) {
+      tips.at_s.forEach((s, i) => near(linkTip(TWO.bundle, tips.link, jointsAt(c.a, s), c.placed), tips.position[i], `${name} ${i}`));
+    }
+  });
+
+  test(`psbx's numbers, two arms: ${c.name}: the comparison, with each arm's gap`, () => {
+    const result = compareMotions({ ...optionsOf(c), bundle: TWO.bundle });
+    assert.deepEqual(Object.keys(result).at(-1), 'chains');
+    assertMatches(result, c.expect);
+  });
+}
+
+test('per-arm figures need two chains or more, each with a name of its own and a tip link the robot has', () => {
+  const c = TWO.cases[0];
+  const withChains = (chains) => compareMotions({ ...optionsOf(c), bundle: { ...TWO.bundle, chains } });
+  const [left, right] = TWO.bundle.chains;
+  assert.equal('chains' in withChains([left]), false, 'one chain');
+  assert.equal('chains' in withChains(undefined), false, 'no chains');
+  assert.equal('chains' in withChains([left, { ...right, tipLink: 'nobody_link' }]), false, 'a tip link that is no link');
+  assert.equal('chains' in withChains([left, { ...right, name: 'left_arm' }, { tipLink: 'right_tip_link' }, 'right']), false, 'a name twice, none, not a chain');
+  // in the bundle's order, whatever else the chain says
+  assert.deepEqual(Object.keys(withChains([{ name: 'right_arm', tipLink: 'right_tip_link' }, left]).chains), ['right_arm', 'left_arm']);
+  // every other figure is the same with and without them
+  const { chains, ...rest } = withChains([left, right]);
+  assert.deepEqual(rest, withChains([]));
+  assert.deepEqual(Object.keys(chains.left_arm), ['tip_link', 'max', 'mean', 'at_s', 'tool_gap_m']);
+  // the root link can be a tip (it does not move), a link off the tree cannot
+  assert.deepEqual(linkTip(TWO.bundle, TWO.bundle.rootLink, {}, { x: 1, y: 2, yaw: 0.5 }), [1, 2, 0]);
+  assert.throws(() => linkTip(TWO.bundle, 'nobody_link', {}), /nobody_link/);
+});
 
 // A two-link arm on the x axis: `swing` turns about +z at the base, `reach` slides along x.
 const joint = (name, type, parent, child, xyz, axis = [0, 0, 1], limits = [-1, 1]) => (

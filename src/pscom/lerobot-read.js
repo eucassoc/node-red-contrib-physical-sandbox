@@ -1,4 +1,4 @@
-// Copied from app/src/lerobot-read.js of ps-com (commit c868f38).
+// Copied from app/src/lerobot-read.js of ps-com (commit ff3bbfd).
 // Copied 2026-12-13, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 // A LeRobot dataset on Hugging Face read as a motion, by the page itself: which dataset and episode
@@ -100,6 +100,40 @@ export function robotFor(info, key = 'observation.state') {
   // every joint the table moves must be in the dataset: a part of the robot alone is another layout
   if ([...Object.keys(robot.map), ...Object.keys(direct)].some((n) => !names.includes(n))) return null;
   return { product: robot.product, names, map: robot.map, direct, held: held.filter((n) => names.includes(n)) };
+}
+
+/** A word in a dataset's robot_type → the robot of the catalog it may be of. The type is free text
+ *  (franka, franka_panda, panda_single, ur5e, Unitree_G1_Dex3 …), so this only says which robot's joint
+ *  names to look for: robotByNames then needs the names to be that robot's own. */
+const CATALOG_WORDS = [
+  [/franka|panda/, 'physical-sandbox/panda'],
+  [/(^|[^a-z0-9])ur5/, 'physical-sandbox/ur5'],
+  [/(^|[^a-z0-9])g1($|[^0-9])/, 'physical-sandbox/g1'],
+  [/openarm/, 'physical-sandbox/openarm'],
+];
+
+/** The catalog robot a dataset's type names, or null. */
+export function catalogProductFor(info) {
+  const type = typeof info?.robot_type === 'string' ? info.robot_type.toLowerCase() : '';
+  return CATALOG_WORDS.find(([word]) => word.test(type))?.[1] ?? null;
+}
+
+/** The robots datasets are read for, as the page names them when it refuses another. */
+export const readableRobots = () => ['SO-100', 'SO-101', 'OpenArm', 'Panda', 'UR5', 'G1'];
+
+const HAND = /gripper|finger|hand/i;
+
+/** A robot told by its joints' own names, with no table written by hand: every name of the dataset
+ *  (".pos" and "_rad" dropped) is a moving joint of the catalog robot (`limits`: its {name: [lower, upper]}),
+ *  at least three of them, and is then taken as radians as it is; motionOf refuses values far outside the
+ *  joint's limits. A gripper under a name that is not a joint of the robot is held. Anything else: null. */
+export function robotByNames(info, product, limits, key = 'observation.state') {
+  const names = jointNames(info, key)?.map((n) => n.replace(/_rad$/, ''));
+  if (!names || !limits) return null;
+  const joints = names.filter((n) => Object.hasOwn(limits, n));
+  const held = names.filter((n) => !Object.hasOwn(limits, n));
+  if (joints.length < 3 || new Set(names).size !== names.length || held.some((n) => !HAND.test(n))) return null;
+  return { product, names, map: {}, direct: Object.fromEntries(joints.map((n) => [n, [n]])), held };
 }
 
 /** Rows of dataset values → rows of radians, through `map` onto `limits` ({name: [lower, upper]}).

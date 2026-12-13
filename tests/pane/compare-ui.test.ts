@@ -22,7 +22,7 @@ const OFFERED = { recorded: 0, opened: null, playing: null, host: 'psbx', can: {
 const OPENED = { ...OFFERED, opened: { file: 'a.record.json' } };
 
 /** The compare part mounted in jsdom over a fake hub and a fake stage, with what it asked, drew, said and wrote. */
-function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean } = {}) {
+function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean; bundle?: unknown } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="menu"><div class="ps-open"></div><p id="after"></p></div><div id="panel" hidden></div></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -54,7 +54,7 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dat
     url: (p: string) => p,
   } as any;
   const stage = {
-    addGhost: async (key: string, o: any) => { calls.push(['addGhost', key, o]); if (given.fails) throw new Error('no such robot'); return armBundle(); },
+    addGhost: async (key: string, o: any) => { calls.push(['addGhost', key, o]); if (given.fails) throw new Error('no such robot'); return given.bundle ?? armBundle(); },
     setGhostColour: (key: string, colour: string) => { calls.push(['setGhostColour', key, colour]); },
     setGhostJoints: (key: string, joints: unknown) => { calls.push(['setGhostJoints', key, joints]); },
     removeGhost: (key: string) => { calls.push(['removeGhost', key]); },
@@ -687,5 +687,103 @@ test('with no record opened, the first record given is A and the next B, whichev
     assert.equal(m.ui.comparing(), true);
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['t5 #0', 'bob/dance:3']);
     assert.equal(m.gets.includes('record/opened'), false);
+  } finally { m.done(); }
+});
+
+// ---- a robot with two or more arms: the tool-tip gap of each (2026-12-13) ----
+
+import { readFileSync } from 'node:fs';
+import { ARM_COLOURS } from '../../src/pane/compare-rules.js';
+
+/** The two-arm robot of the conformance file, and two records of it (its second case). */
+const TWO = JSON.parse(readFileSync(new URL('../fixtures/compare-conformance.json', import.meta.url), 'utf8')).two_arm;
+const twoRecord = (motion: { t: number[]; joints: Record<string, number[]> }) => recordOf([arm('arm-1')], [{
+  deviceId: 'arm-1', samples: motion.t.map((t, i) => ({ t, joints: Object.fromEntries(Object.entries(motion.joints).map(([n, v]) => [n, v[i]])) })),
+}]);
+async function comparingTwoArms(language = 'ja', bundle: unknown = TWO.bundle) {
+  const m = mounted(language, { bundle });
+  m.ui.setStatus(OFFERED);
+  m.button('compare')!.click();
+  await m.ui.chosen(text(twoRecord(TWO.cases[1].a)), 'a.json');
+  await m.ui.chosen(text(twoRecord(TWO.cases[1].b)), 'b.json');
+  return m;
+}
+
+test('a two-arm robot: the table gives each arm\'s tool-tip gap, largest and mean, in place of the single tool\'s; a largest one pressed goes to its time', async () => {
+  const m = await comparingTwoArms();
+  try {
+    const d = m.ui.result()!;
+    const head = (name: string) => m.row(name)!.querySelector('th')!.textContent!;
+    const cell = (name: string) => m.row(name)!.querySelector('td')!.textContent!;
+    assert.equal(head('arm-left_arm-max'), '手先のずれ・左腕（最大）');
+    assert.equal(head('arm-left_arm-mean'), '手先のずれ・左腕（平均）');
+    assert.equal(head('arm-right_arm-max'), '手先のずれ・右腕（最大）');
+    assert.equal(head('arm-right_arm-mean'), '手先のずれ・右腕（平均）');
+    assert.equal(cell('arm-left_arm-max'), word('compareMaxValue', { v: shownNumber(d.chains.left_arm.max), t: d.chains.left_arm.at_s.toFixed(2) }));
+    assert.equal(cell('arm-right_arm-mean'), word('compareMetres', { v: shownNumber(d.chains.right_arm.mean) }));
+    // the single tool's two rows would say one arm again: not shown (its other rows are)
+    assert.equal(m.row('toolMax'), null);
+    assert.equal(m.row('toolMean'), null);
+    assert.ok(m.row('shape') && m.row('duration') && m.row('jerk') && m.row('joints'));
+    // the arms come first, in the bundle's order
+    assert.deepEqual([...m.panel.querySelectorAll('tr')].slice(0, 4).map((tr) => (tr as HTMLElement).dataset.row), ['arm-left_arm-max', 'arm-left_arm-mean', 'arm-right_arm-max', 'arm-right_arm-mean']);
+    const seek = m.panel.querySelector('input[type=range]') as HTMLInputElement;
+    assert.notEqual(d.chains.left_arm.at_s, d.chains.right_arm.at_s);
+    m.row('arm-left_arm-max')!.click();
+    assert.equal(Number(seek.value), d.chains.left_arm.at_s);
+    assert.ok(m.button('play'), 'paused');
+    m.row('arm-right_arm-max')!.click();
+    assert.equal(Number(seek.value), d.chains.right_arm.at_s);
+    assert.equal(m.row('arm-left_arm-mean')!.classList.contains('ps-compare-jump'), false);
+  } finally { m.done(); }
+});
+
+test('a two-arm robot: the chart has one line for each arm on one scale, each in its own colour, named under it', async () => {
+  const m = await comparingTwoArms();
+  try {
+    const d = m.ui.result()!;
+    const lines = [...m.panel.querySelectorAll('svg path')];
+    assert.equal(lines.length, 2);
+    assert.deepEqual(lines.map((l) => l.getAttribute('stroke')), [ARM_COLOURS[0], ARM_COLOURS[1]]);
+    // the right arm's gap is the larger here: its line reaches the top, the left arm's does not
+    assert.ok(d.chains.right_arm.max > d.chains.left_arm.max);
+    const tops = lines.map((l) => Math.min(...l.getAttribute('d')!.split(' ').map((p) => Number(p.split(',')[1]))));
+    assert.equal(tops[1], 0);
+    assert.ok(tops[0] > 0);
+    const legend = [...m.panel.querySelectorAll('.ps-compare-legend > span')] as HTMLElement[];
+    assert.deepEqual(legend.map((e) => e.textContent), ['左腕', '右腕']);
+    assert.deepEqual(legend.map((e) => (e.querySelector('i') as HTMLElement).dataset.colour), [ARM_COLOURS[0], ARM_COLOURS[1]]);
+    assert.ok(m.panel.querySelector('.ps-compare-marker'));
+  } finally { m.done(); }
+});
+
+test('a robot with one tool keeps its single rows, one line and no legend', async () => {
+  const m = await comparing();
+  try {
+    assert.ok(m.row('toolMax') && m.row('toolMean'));
+    assert.equal(m.panel.querySelector('[data-row^="arm-"]'), null);
+    assert.equal(m.panel.querySelectorAll('svg path').length, 1);
+    assert.equal(m.panel.querySelector('.ps-compare-legend'), null);
+  } finally { m.done(); }
+});
+
+test('a two-arm robot: the files keep the single tool\'s figures and add each arm\'s after them; an arm of another name is called by it', async () => {
+  const chains = [{ ...TWO.bundle.chains[0], name: 'torso_left' }, TWO.bundle.chains[1]];
+  const m = await comparingTwoArms('en', { ...TWO.bundle, chains });
+  try {
+    assert.equal(m.row('arm-torso_left-max')!.querySelector('th')!.textContent, 'Tool-tip gap, torso_left (max)');
+    assert.equal(m.row('arm-right_arm-max')!.querySelector('th')!.textContent, 'Tool-tip gap, Right arm (max)');
+    assert.equal(m.row('arm-right_arm-mean')!.querySelector('th')!.textContent, 'Tool-tip gap, Right arm (mean)');
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-legend > span')].map((e) => e.textContent), ['torso_left', 'Right arm']);
+    assert.doesNotMatch(m.panel.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
+    m.button('compareExport')!.click();
+    const d = m.ui.result()!;
+    const kept = JSON.parse(m.saved[0].text);
+    assert.deepEqual(kept.tool_deviation_m, d.tool_deviation_m);
+    assert.deepEqual(Object.keys(kept).at(-1), 'chains');
+    assert.deepEqual(Object.keys(kept.chains), ['torso_left', 'right_arm']);
+    const lines = m.saved[1].text.trimEnd().split('\r\n');
+    assert.ok(lines.includes(`tool_deviation.max,${d.tool_deviation_m.max},m,${d.tool_deviation_m.at_s},`));
+    assert.deepEqual(lines.slice(-4).map((l) => l.split(',')[0]), ['chains.torso_left.tool_deviation.max', 'chains.torso_left.tool_deviation.mean', 'chains.right_arm.tool_deviation.max', 'chains.right_arm.tool_deviation.mean']);
   } finally { m.done(); }
 });

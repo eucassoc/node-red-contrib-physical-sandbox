@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { DatasetRefusal, createDatasetReader, datasetField, datasetRefOf, heldText, limitsOf, refusalText } from '../../src/pane/lerobot.js';
 import { isRecord, motionOf } from '../../src/pane/compare-rules.js';
 import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
-import { INFO, SO101_BUNDLE, fakeHub } from '../helpers/lerobot-fakes.js';
+import { INFO, NAMES, SO101_BUNDLE, fakeHub } from '../helpers/lerobot-fakes.js';
 
 test('the dataset and the episode: the number after # in the text first, else the episode field, else 0', () => {
   assert.deepEqual(datasetRefOf('lerobot/demo', '4'), { repo: 'lerobot/demo', episode: 4 });
@@ -72,6 +72,17 @@ test('a gripper the dataset has but that is not moved is said by name; nothing i
   setLang(null);
 });
 
+test('a robot of the catalog whose joints the dataset names as the catalog does is taken as radians, with no table of its own', async () => {
+  // the fake dataset's joints are the SO arm's; called a UR5 here, with a "UR5" bundle of those joint names
+  const bundle = { joints: NAMES.map((name) => ({ name, type: 'revolute', lower: -200, upper: 200 })) };
+  const r = reader({ info: { ...INFO, robot_type: 'ur5e' } }, bundle);
+  const got = await r.read('lerobot/demo#1', '0');
+  assert.deepEqual(r.products, ['physical-sandbox/ur5']);
+  assert.equal(got.record.equipment.devices[0].product, 'physical-sandbox/ur5');
+  const motion = motionOf(got.record, 'ur5-1')!;
+  assert.deepEqual(motion.joints.shoulder_pan, [0, 100], 'the values as they are');
+});
+
 test('the Parquet reader is not loaded for a text that names no dataset', async () => {
   const r = reader();
   await assert.rejects(r.read('not a dataset', '0'), (e: unknown) => e instanceof DatasetRefusal && e.key === 'datasetBadRef');
@@ -92,14 +103,17 @@ test('each refusal has its own sentence, in Japanese and in English', async () =
   assert.deepEqual(await key(reader(), 'lerobot/demo', '7'), ['datasetNoEpisode', { n: 7 }]);
   assert.deepEqual(await key(reader({ info: { ...INFO, data_path: '../elsewhere.parquet' } })), ['datasetBadData', {}]);
   // a robot with no table of joints is said by its type, never guessed
-  assert.deepEqual(await key(reader({ info: { ...INFO, robot_type: 'unitree_g1' } })), ['datasetNoRobot', { type: 'unitree_g1' }]);
-  assert.deepEqual(await key(reader({ info: { ...INFO, robot_type: undefined } })), ['datasetNoRobot', { type: '?' }]);
+  const READ = 'SO-100, SO-101, OpenArm, Panda, UR5, G1';
+  assert.deepEqual(await key(reader({ info: { ...INFO, robot_type: 'aloha' } })), ['datasetNoRobot', { type: 'aloha', robots: READ }]);
+  assert.deepEqual(await key(reader({ info: { ...INFO, robot_type: undefined } })), ['datasetNoRobot', { type: '?', robots: READ }]);
+  // a robot of the catalog by a word in its type, whose joints are not named as the catalog's are
+  assert.deepEqual(await key(reader({ info: { ...INFO, robot_type: 'unitree_g1' } }, { joints: [{ name: 'left_hip_pitch_joint', type: 'revolute', lower: -1, upper: 1 }] })), ['datasetNoRobot', { type: 'unitree_g1', robots: READ }]);
   // the catalog's robot cannot be had, or its bundle has no limits for a joint
   assert.deepEqual(await key(reader({}, null)), ['notDrawn', { product: 'physical-sandbox/so101' }]);
   assert.deepEqual(await key(reader({}, { joints: [] })), ['datasetNoLimits', { product: 'physical-sandbox/so101' }]);
 
   setLang('ja');
-  assert.equal(refusalText(new DatasetRefusal('datasetNoRobot', { type: 'unitree_g1' })), 'このデータセットのロボット（unitree_g1）は、まだ関節の対応がありません');
+  assert.equal(refusalText(new DatasetRefusal('datasetNoRobot', { type: 'aloha', robots: 'SO-101, OpenArm' })), 'このデータセットのロボット（aloha）は、まだ関節の対応がありません。今対応しているロボット: SO-101, OpenArm');
   assert.equal(refusalText(new DatasetRefusal('datasetNoEpisode', { n: 7 })), word('datasetNoEpisode', { n: 7 }));
   assert.equal(refusalText(new Error('anything else')), word('failed'));
   setLang('en');

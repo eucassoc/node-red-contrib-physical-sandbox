@@ -4,7 +4,7 @@
  * catalog's robot by its bundle's limits, and hands back a record like one read from a file — for
  * 「記録を開く」 and for 「比べる」. Nothing of the dataset goes to the hub from here.
  */
-import { motionOf, parseDatasetRef, readEpisode, recordOf, robotFor } from '../pscom/lerobot-read.js';
+import { catalogProductFor, motionOf, parseDatasetRef, readEpisode, readableRobots, recordOf, robotByNames, robotFor } from '../pscom/lerobot-read.js';
 import { buttonOf, labelOf, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
@@ -84,11 +84,20 @@ export function createDatasetReader(deps: {
       if (!Object.hasOwn(REFUSALS, code)) throw e;
       throw new DatasetRefusal(REFUSALS[code], code === 'no-episode' ? { n: ref.episode } : {});
     }
-    // A robot whose joints we have no table for is said, never guessed
-    const robot = robotFor(read.info);
-    if (!robot) throw new DatasetRefusal('datasetNoRobot', { type: typeof read.info?.robot_type === 'string' && read.info.robot_type ? read.info.robot_type : '?' });
+    // The robot: one with a table of its own (the SO arm, the OpenArm), else a robot of the catalog that
+    // the dataset's type names and whose joints the dataset names as the catalog does. Any other is said
+    // by its type, with the robots that are read: never guessed
+    const noRobot = (): DatasetRefusal => new DatasetRefusal('datasetNoRobot', {
+      type: typeof read.info?.robot_type === 'string' && read.info.robot_type ? read.info.robot_type : '?',
+      robots: (readableRobots() as string[]).join(', '),
+    });
+    let robot: Json | null = robotFor(read.info);
+    const product: string | null = robot?.product ?? catalogProductFor(read.info);
+    if (!product) throw noRobot();
     let bundle: Json;
-    try { bundle = await deps.bundleOf(robot.product); } catch { throw new DatasetRefusal('notDrawn', { product: robot.product }); }
+    try { bundle = await deps.bundleOf(product); } catch { throw new DatasetRefusal('notDrawn', { product }); }
+    robot ??= robotByNames(read.info, product, limitsOf(bundle));
+    if (!robot) throw noRobot();
     let motion: Json;
     try { motion = motionOf(read, robot, limitsOf(bundle)); } catch (e) {
       // Values in other units than the robot's table is for (an arm recorded in degrees) are said, not drawn wrongly

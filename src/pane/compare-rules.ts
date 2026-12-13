@@ -176,14 +176,26 @@ export function shownNumber(value: unknown): string {
 }
 
 /** The chart's line (an SVG path) through the tool gap over the time, in a box `width` by `height`. */
-export function chartPath(series: { t: number[]; tool_gap_m: number[] }, width: number, height: number): string {
+export function chartPath(series: { t: number[]; tool_gap_m: number[] }, width: number, height: number, scale?: number): string {
   const { t, tool_gap_m: gap } = series;
   if (!Array.isArray(t) || t.length < 2) return '';
   const span = t[t.length - 1] - t[0] || 1;
-  const top = Math.max(...gap) || 1;
+  // `scale`: the gap drawn at the top, when several lines share the box
+  const top = (scale ?? Math.max(...gap)) || 1;
   const round = (v: number) => Math.round(v * 100) / 100;
   return t.map((time, i) => `${i ? 'L' : 'M'}${round(((time - t[0]) / span) * width)},${round(height - (gap[i] / top) * height)}`).join(' ');
 }
+
+/** One arm of a robot with two or more (compare.js's `chains`): its name and its own tool-tip gap. */
+export interface Arm { name: string; tip_link: string; max: number; mean: number; at_s: number; tool_gap_m: number[] }
+
+/** The arms a comparison has figures for, in the bundle's order; none for a robot with one tool. */
+export function armsOf(d: Json): Arm[] {
+  return Object.entries((d?.chains ?? {}) as Record<string, Omit<Arm, 'name'>>).map(([name, c]) => ({ name, ...c }));
+}
+
+/** The colours of the arms' lines in the chart: none of them one a robot can be given (PALETTE). */
+export const ARM_COLOURS = ['#e8eaee', '#ff7ab6', '#b6f07a', '#c9a7ff'] as const;
 
 /**
  * The rows of compare.csv: every scalar of the comparison and each thing it cannot tell yet, as
@@ -212,6 +224,11 @@ export function csvRows(d: Json): CsvRow[] {
     add(`grasps.${i}.b_s`, g.b_s, 's');
   });
   for (const name of d.unknown as string[]) add(`unknown.${name}`, null, '', null, d.unknown_reasons[name] ?? '');
+  // A robot with two or more arms: each arm's own gap, after every row written before (the tip link in the note)
+  for (const arm of armsOf(d)) {
+    add(`chains.${arm.name}.tool_deviation.max`, arm.max, 'm', arm.at_s, arm.tip_link);
+    add(`chains.${arm.name}.tool_deviation.mean`, arm.mean, 'm');
+  }
   return rows;
 }
 

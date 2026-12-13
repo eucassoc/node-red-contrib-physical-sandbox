@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mapJoints, motionOf, parseDatasetRef, readEpisode, recordOf, robotFor } from '../../src/pscom/lerobot-read.js';
+import { catalogProductFor, mapJoints, motionOf, parseDatasetRef, readableRobots, readEpisode, recordOf, robotByNames, robotFor } from '../../src/pscom/lerobot-read.js';
 
 const MAP = JSON.parse(readFileSync(new URL('../fixtures/lerobot-map-conformance.json', import.meta.url), 'utf8'));
 const NAMES = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper'];
@@ -222,4 +222,43 @@ test('OpenArm values that are not radians of the joint (far outside its limits) 
   over[BIMANUAL.indexOf('right_gripper.pos')] = -0.84; // a little past the limit, as real recordings are
   assert.doesNotThrow(() => motionOf({ t: [0], names: robot.names, values: [over] }, robot, OA_LIMITS));
   assert.throws(() => motionOf({ t: [0], names: robot.names, values: [row] }, robot, {}), (e) => e.code === 'no-limits');
+});
+
+// ---- a robot of the catalog told by its joints' own names (no table written by hand) ----
+
+const PANDA_LIMITS = Object.fromEntries([...[1, 2, 3, 4, 5, 6, 7].map((n) => [`panda_joint${n}`, [-2.9, 2.9]]), ['panda_finger_joint1', [0, 0.04]], ['panda_finger_joint2', [0, 0.04]]]);
+
+test('which robot of the catalog a dataset may be of is told by a word in its type; no word, no robot', () => {
+  for (const [type, product] of [['franka', 'panda'], ['franka_panda', 'panda'], ['panda_single', 'panda'], ['Franka_2F85', 'panda'], ['ur5', 'ur5'], ['ur5e', 'ur5'], ['Unitree_G1_Dex3', 'g1'], ['unitree_g1', 'g1'], ['openarm_follower', 'openarm']]) {
+    assert.equal(catalogProductFor({ robot_type: type }), `physical-sandbox/${product}`, type);
+  }
+  for (const type of ['unknown', 'humanoid', 'aloha', 'gr1', 'ag1x', '', undefined, 5]) assert.equal(catalogProductFor({ robot_type: type }), null, String(type));
+});
+
+test('a dataset whose joint names are the catalog robot\'s is read as radians; anything else of it is refused', () => {
+  const info = (names) => ({ robot_type: 'franka', features: { 'observation.state': { names } } });
+  const seven = [1, 2, 3, 4, 5, 6, 7].map((n) => `panda_joint${n}`);
+  for (const names of [seven, seven.map((n) => `${n}.pos`), seven.map((n) => `${n}_rad`)]) {
+    const robot = robotByNames(info(names), 'physical-sandbox/panda', PANDA_LIMITS);
+    assert.equal(robot?.product, 'physical-sandbox/panda');
+    const motion = motionOf({ t: [0, 1], names: robot.names, values: [[0, 0.1, 0.2, -1.5, 0, 1.5, 0.7], [0.1, 0.1, 0.2, -1.6, 0, 1.5, 0.7]] }, robot, PANDA_LIMITS);
+    assert.deepEqual(motion.joints.panda_joint4, [-1.5, -1.6]);
+    assert.deepEqual(motion.held, []);
+  }
+  // a gripper under a name that is not a joint of the robot is held and named; one that is a joint moves
+  const held = robotByNames(info([...seven, 'gripper']), 'physical-sandbox/panda', PANDA_LIMITS);
+  assert.deepEqual(held.held, ['gripper']);
+  const fingers = robotByNames(info([...seven, 'panda_finger_joint1']), 'physical-sandbox/panda', PANDA_LIMITS);
+  assert.deepEqual(motionOf({ t: [0], names: fingers.names, values: [[0, 0, 0, 0, 0, 0, 0, 0.02]] }, fingers, PANDA_LIMITS).joints.panda_finger_joint1, [0.02]);
+  // names that are not the robot's (numbers, another maker's), too few of them, or none: not this robot
+  for (const names of [['motor_0', 'motor_1', 'motor_2'], ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7'], [...seven, 'x', 'y'], seven.slice(0, 2), [], undefined]) {
+    assert.equal(robotByNames(info(names), 'physical-sandbox/panda', PANDA_LIMITS), null, String(names));
+  }
+  // values that are not radians of the joints (degrees) refuse the episode
+  const robot = robotByNames(info(seven), 'physical-sandbox/panda', PANDA_LIMITS);
+  assert.throws(() => motionOf({ t: [0], names: robot.names, values: [[0, 10, 20, -90, 0, 90, 45]] }, robot, PANDA_LIMITS), (e) => e.code === 'units');
+});
+
+test('the robots that are read are listed, for the page to say when it refuses', () => {
+  assert.deepEqual(readableRobots(), ['SO-100', 'SO-101', 'OpenArm', 'Panda', 'UR5', 'G1']);
 });
