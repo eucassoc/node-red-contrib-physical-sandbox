@@ -12,6 +12,8 @@ export const WORDS = {
   // this computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12)
   openCamera: { ja: 'カメラを使う', en: 'Use a camera' },
   cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像は PS.com には送られません。この Node-RED に送られるのも、「この映像をフローに流す」を押している間だけです', en: 'A camera connected to this computer as the background. The picture is never sent to PS.com, and goes to this Node-RED only while "Send this picture to the flow" is pressed' },
+  // the same, where the pane is not Node-RED's (psbx's stage): there is no flow to send the picture to
+  cameraHintAlone: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像はこのパソコンの中だけで使われ、PS.com には送られません', en: 'A camera connected to this computer as the background. The picture is used on this computer only and is never sent to PS.com' },
   camera: { ja: 'カメラ', en: 'Camera' },
   cameraN: { ja: 'カメラ {n}', en: 'Camera {n}' },
   cameraShown: { ja: 'カメラの映像を背景にしました', en: 'The camera is now the background' },
@@ -179,6 +181,13 @@ export const WORDS = {
   openedPlaying: { ja: '{file} を開きました', en: 'Opened {file}' },
   openNotRecord: { ja: '{file} は記録として開けませんでした', en: '{file} could not be opened as a record' },
   stopPlaying: { ja: '停止', en: 'Stop' },
+  // the episodes of the trials run into the work folder (psbx sim trial run): the words are the ps trial node's
+  trialEpisodes: { ja: '試験の回を開く…', en: 'Open an episode of a trial…' },
+  trialSuccess: { ja: 'できた', en: 'succeeded' },
+  trialFail: { ja: 'できなかった', en: 'failed' },
+  trialUnknown: { ja: '分からない', en: 'unknown' },
+  episodeLine: { ja: '{trial} #{n}（{result}）', en: '{trial} #{n} ({result})' },
+  episodeWhy: { ja: '{result}: {reason}', en: '{result}: {reason}' },
   playAgain: { ja: 'もう一度再生', en: 'Play again' },
   // what is playing, when it is not a record of PS.com or a file (src/plugin/hub.ts)
   sourceAgent: { ja: 'エージェントのメッセージ', en: 'the agent\'s messages' },

@@ -9,7 +9,7 @@ import { mountFloorUi } from './floor-ui.js';
 import { mountFloorTools, type FloorTools } from './floor-tools.js';
 import { mountFlowTabs } from './flow-tabs.js';
 import { mountPlaceUi } from './place-ui.js';
-import { collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
+import { cameraHintKey, collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
 import { buttonOf, labelOf, lang, onLang, say as word, setLang, type WordKey } from './words.js';
 import { ADDRESS_LINKS, findFineAddress, foundLineKey, type FineAddress } from './address-search.js';
@@ -413,6 +413,18 @@ backgroundHint.className = 'ps-hint';
 const cameraButton = buttonOf('openCamera', 'ps-button ps-menu-item');
 const cameraHint = labelOf('cameraHint', 'p');
 cameraHint.className = 'ps-hint';
+// Where the pane is not Node-RED's (the hub's status says its host), the hint does not speak of a flow
+let cameraHintAlone: HTMLElement | null = null;
+function setCameraHint(status: PaneStatus): void {
+  const alone = cameraHintKey(status) === 'cameraHintAlone';
+  if (alone && !cameraHintAlone) {
+    cameraHintAlone = labelOf('cameraHintAlone', 'p');
+    cameraHintAlone.className = 'ps-hint';
+    cameraHint.after(cameraHintAlone);
+  }
+  cameraHint.hidden = alone;
+  if (cameraHintAlone) cameraHintAlone.hidden = !alone;
+}
 cameraButton.addEventListener('click', () => {
   closeMenus();
   showFound(null);
@@ -755,6 +767,7 @@ const handlers: PaneHandlers = {
     // A ps frames node deployed (or none): the button shows, and while pressed the picture goes
     feed.setFeed((status as PaneStatus).feed);
     records.setStatus(status as PaneStatus);
+    setCameraHint(status as PaneStatus);
     flowTabs.setStatus(status);
     drawBands(status as PaneStatus);
     // Nothing is moved by hand while a record plays (as on PS.com's video screen)

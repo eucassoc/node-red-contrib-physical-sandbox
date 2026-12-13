@@ -30,7 +30,7 @@ export interface PaneStatus {
   defaultSite?: string;
   /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
   host?: string;
-  can?: { open?: boolean };
+  can?: { open?: boolean; trials?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
     mode: CollisionMode;
@@ -89,6 +89,23 @@ export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: 
 /** Whether the pane itself opens records (a host with no `ps play` node: psbx's stage). */
 export const openOffered = (status: PaneStatus | null): boolean => status?.can?.open === true;
 
+/** Whether the hub lists the episodes of trials (psbx: the trials run into the work folder). */
+export const trialsOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.trials === true;
+
+/** An episode of a trial as the hub lists it. */
+export interface Episode { trial: string; episode: number; result: 'success' | 'fail' | 'unknown'; reason?: string }
+
+const RESULT_WORDS: Record<Episode['result'], WordKey> = { success: 'trialSuccess', fail: 'trialFail', unknown: 'trialUnknown' };
+
+/** An episode's line in the list: its trial, its number, how it ended (and why, when it did not succeed). */
+export function episodeLine(e: Episode): string {
+  const result = word(RESULT_WORDS[e.result] ?? 'trialUnknown');
+  return word('episodeLine', { trial: e.trial, n: e.episode, result: e.reason ? word('episodeWhy', { result, reason: e.reason }) : result });
+}
+
+/** Which hint stands under 「カメラを使う」: Node-RED's speaks of the flow, another host's does not. */
+export const cameraHintKey = (status: PaneStatus | null): 'cameraHint' | 'cameraHintAlone' => (status?.host ? 'cameraHintAlone' : 'cameraHint');
+
 /** What 「記録を開く」 sends: the record, the name of its file, and the two boxes (位置, 動き). */
 export function openBody(record: unknown, file: string, boxes: { position: boolean; motion: boolean }): Json {
   return { record, file, position: boxes.position, motion: boxes.motion };
@@ -142,6 +159,8 @@ export interface RecordsUi {
   setStatus(status: PaneStatus): void;
   /** Open a record given as its file's text (「記録を開く」, once a file is chosen). */
   openText(text: string, file: string): Promise<void>;
+  /** Ask the hub for the episodes of its trials again and list them (nothing where it lists none). */
+  refreshEpisodes(): Promise<void>;
 }
 
 export function mountRecordsUi(opts: {
@@ -212,12 +231,53 @@ export function mountRecordsUi(opts: {
   // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
 
   // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
-  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; boxes: () => { position: boolean; motion: boolean } };
+  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; boxes: () => { position: boolean; motion: boolean } };
   let openUi: OpenUi | null = null;
   const boxesNow = () => openUi?.boxes() ?? { position: true, motion: true };
 
   /** What the hub answers a play with: the names of the record's robots that had no partner standing. */
   const unmatchedOf = (answer: Json): string[] => (Array.isArray(answer.unmatched) ? answer.unmatched.filter((n: unknown) => typeof n === 'string') : []);
+
+  /** After a play was asked for: what was opened, and the robots whose motion was not sent. */
+  function sayOpened(file: string, answer: Json): void {
+    const unmatched = unmatchedOf(answer);
+    const opened = word('openedPlaying', { file });
+    say(unmatched.length ? `${opened} ${word('sendUnmatched', { names: unmatched.join(word('nameSeparator')) })}` : opened);
+  }
+
+  let episodes: Episode[] = [];
+  let episodesAsked = -Infinity;
+  const EPISODES_EVERY_MS = 5000;
+
+  async function refreshEpisodes(): Promise<void> {
+    if (!openUi || !trialsOffered(status)) return;
+    episodesAsked = Date.now();
+    let rows: unknown = [];
+    try { rows = (await api.get('trials')).episodes; } catch { rows = []; }
+    episodes = (Array.isArray(rows) ? rows : []).filter((e): e is Episode => typeof e?.trial === 'string' && Number.isInteger(e?.episode) && typeof e?.result === 'string');
+    const select = openUi.episodes;
+    const title = document.createElement('option');
+    title.value = '';
+    title.textContent = word('trialEpisodes');
+    select.replaceChildren(title, ...episodes.map((e, i) => {
+      const option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = episodeLine(e);
+      return option;
+    }));
+    select.selectedIndex = 0;
+    select.hidden = episodes.length === 0;
+  }
+
+  async function openEpisode(e: Episode): Promise<void> {
+    const sent = boxesNow();
+    if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+    try {
+      sayOpened(`${e.trial} #${e.episode}`, await api.post('stream/play', { trial: e.trial, episode: e.episode, ...sent }));
+    } catch (err) {
+      fail(err);
+    }
+  }
 
   async function openText(text: string, file: string): Promise<void> {
     const sent = boxesNow();
@@ -226,10 +286,7 @@ export function mountRecordsUi(opts: {
     try { record = JSON.parse(text); } catch { record = null; }
     if (typeof record !== 'object' || record === null || Array.isArray(record)) { say(word('openNotRecord', { file })); return; }
     try {
-      const answer = await api.post('stream/play', openBody(record, file, sent));
-      const unmatched = unmatchedOf(answer);
-      const opened = word('openedPlaying', { file });
-      say(unmatched.length ? `${opened} ${word('sendUnmatched', { names: unmatched.join(word('nameSeparator')) })}` : opened);
+      sayOpened(file, await api.post('stream/play', openBody(record, file, sent)));
     } catch (e) {
       fail(e);
     }
@@ -243,7 +300,17 @@ export function mountRecordsUi(opts: {
     const againButton = buttonOf('playAgain');
     stopButton.hidden = true;
     againButton.hidden = true;
-    openRow.append(openButton, stopButton, againButton);
+    // The episodes of the trials the hub lists (psbx: run into the work folder), one opened by choosing it
+    const episodeSelect = el('select', 'ps-select');
+    episodeSelect.name = 'episode';
+    episodeSelect.hidden = true;
+    episodeSelect.addEventListener('change', async () => {
+      const chosen = episodes[Number(episodeSelect.value)];
+      const picked = episodeSelect.value !== '' && chosen;
+      episodeSelect.selectedIndex = 0; // back to its title: the same one can be chosen again
+      if (picked) await openEpisode(chosen);
+    });
+    openRow.append(openButton, episodeSelect, stopButton, againButton);
     // What of the record goes to the stage: PS.com's two boxes (record-send.js)
     const sendRow = el('div', 'ps-row');
     const sendTitle = labelOf('sendTitle', 'span');
@@ -281,7 +348,7 @@ export function mountRecordsUi(opts: {
       if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
       try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
     });
-    return { block: openBlock, stop: stopButton, again: againButton, boxes };
+    return { block: openBlock, stop: stopButton, again: againButton, episodes: episodeSelect, boxes };
   }
 
   opts.saveRoot.append(openedText, recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
@@ -374,10 +441,13 @@ export function mountRecordsUi(opts: {
       openUi.block.hidden = !openOffered(status);
       openUi.stop.hidden = !status.playing;
       openUi.again.hidden = Boolean(status.playing) || !status.opened;
+      // The list is asked for again now and then: a trial may have been run since
+      if (!trialsOffered(status)) openUi.episodes.hidden = true;
+      else if (Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
     }
   }
 
   onLang(() => { if (status) setStatus(status); });
 
-  return { setStatus, openText };
+  return { setStatus, openText, refreshEpisodes };
 }

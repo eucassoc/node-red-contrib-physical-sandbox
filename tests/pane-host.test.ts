@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { mountRecordsUi, openBody, openOffered } from '../src/pane/records-ui.js';
+import { cameraHintKey, episodeLine, mountRecordsUi, openBody, openOffered, trialsOffered } from '../src/pane/records-ui.js';
 import { PaneError } from '../src/pane/comms-client.js';
 import { forgetLangListeners, setLang, say as word } from '../src/pane/words.js';
 
@@ -33,7 +33,7 @@ function mounted(language = 'ja') {
     dom.window.close();
     for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
   };
-  return { ui, root, posts, said, shown, done, answers: (fn: typeof answer) => { answer = fn; }, window: dom.window };
+  return { ui, root, posts, said, shown, done, api, answers: (fn: typeof answer) => { answer = fn; }, window: dom.window };
 }
 
 test('opening a record is offered only where the hub says it can', () => {
@@ -117,4 +117,50 @@ test('on psbx what plays can be stopped, and the opened record played again', as
     assert.match(m.root.textContent ?? '', /Open a record/);
     assert.doesNotMatch(m.root.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
   } finally { m.done(); }
+});
+
+test('the episodes of a trial are offered where the hub can list them, each said by how it ended', async () => {
+  assert.equal(trialsOffered({ host: 'psbx', can: { open: true } } as any), false);
+  assert.equal(trialsOffered({ host: 'psbx', can: { open: true, trials: true } } as any), true);
+  setLang('ja');
+  assert.equal(episodeLine({ trial: 'pick', episode: 0, result: 'success' }), 'pick #0（できた）');
+  assert.equal(episodeLine({ trial: 'pick', episode: 3, result: 'fail', reason: 'dropped' }), 'pick #3（できなかった: dropped）');
+  assert.equal(episodeLine({ trial: 'pick', episode: 4, result: 'unknown' }), 'pick #4（分からない）');
+  setLang('en');
+  assert.equal(episodeLine({ trial: 'pick', episode: 3, result: 'fail', reason: 'dropped' }), 'pick #3 (failed: dropped)');
+  setLang(null);
+
+  const m = mounted();
+  try {
+    const gets: string[] = [];
+    m.api.get = async (path: string) => { gets.push(path); return { episodes: [{ trial: 'pick', episode: 0, result: 'success' }, { trial: 'pick', episode: 1, result: 'fail', reason: 'timeout' }] }; };
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    assert.equal((m.root.querySelector('select[name="episode"]') as HTMLSelectElement).hidden, true, 'no list where the hub lists none');
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true, trials: true } } as any);
+    const select = m.root.querySelector('select[name="episode"]') as HTMLSelectElement;
+    await m.ui.refreshEpisodes();
+    assert.deepEqual(gets.at(-1), 'trials');
+    assert.deepEqual([...select.options].map((o) => o.textContent), [word('trialEpisodes'), 'pick #0（できた）', 'pick #1（できなかった: timeout）']);
+    m.answers(() => ({ source: 'pick #1', count: 3, duration: 2, unmatched: [] }));
+    select.selectedIndex = 2;
+    select.dispatchEvent(new m.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(m.posts, [['stream/play', { trial: 'pick', episode: 1, position: true, motion: true }]]);
+    assert.equal(m.said.at(-1), word('openedPlaying', { file: 'pick #1' }));
+    assert.equal(select.selectedIndex, 0, 'back to its title, so the same one can be chosen again');
+    // none run yet: the list says so and is not offered
+    m.api.get = async () => ({ episodes: [] });
+    await m.ui.refreshEpisodes();
+    assert.equal(select.hidden, true);
+  } finally { m.done(); }
+});
+
+test('on a host that is not Node-RED the camera hint does not speak of a flow', () => {
+  setLang('ja');
+  assert.match(cameraHintKey(null), /^cameraHint$/);
+  assert.equal(cameraHintKey({ host: 'psbx' } as any), 'cameraHintAlone');
+  assert.doesNotMatch(word('cameraHintAlone'), /Node-RED|フロー/);
+  setLang('en');
+  assert.doesNotMatch(word('cameraHintAlone'), /Node-RED|flow/);
+  setLang(null);
 });
