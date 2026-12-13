@@ -13,6 +13,7 @@ import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, lang, say as word, onLang, type WordKey } from './words.js';
 import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
+import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 
 type Json = Record<string, any>;
 
@@ -96,20 +97,8 @@ export const trialsOffered = (status: PaneStatus | null): boolean => openOffered
 /** Whether the hub opens records of PS.com by name (psbx: with the sign-in of `psbx login`, or none for a public one). */
 export const pscomOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.pscom === true;
 
-/** One of the signed-in person's records as the hub lists it, and its line in the list. */
-export interface OwnRecord { ref: string; version: string; title?: string }
-export const ownRecordLine = (r: OwnRecord): string => (r.title ? word('ownRecordLine', { title: r.title, ref: r.ref }) : r.ref);
-
-/** An episode of a trial as the hub lists it. */
-export interface Episode { trial: string; episode: number; result: 'success' | 'fail' | 'unknown'; reason?: string }
-
-const RESULT_WORDS: Record<Episode['result'], WordKey> = { success: 'trialSuccess', fail: 'trialFail', unknown: 'trialUnknown' };
-
-/** An episode's line in the list: its trial, its number, how it ended (and why, when it did not succeed). */
-export function episodeLine(e: Episode): string {
-  const result = word(RESULT_WORDS[e.result] ?? 'trialUnknown');
-  return word('episodeLine', { trial: e.trial, n: e.episode, result: e.reason ? word('episodeWhy', { result, reason: e.reason }) : result });
-}
+// The lists a record is chosen from are shared with 「比べる」 (record-lists.ts)
+export { episodeLine, ownRecordLine, type Episode, type OwnRecord };
 
 /** Which hint stands under 「カメラを使う」: Node-RED's speaks of the flow, another host's does not. */
 export const cameraHintKey = (status: PaneStatus | null): 'cameraHint' | 'cameraHintAlone' => (status?.host ? 'cameraHintAlone' : 'cameraHint');
@@ -265,21 +254,8 @@ export function mountRecordsUi(opts: {
   async function refreshEpisodes(): Promise<void> {
     if (!openUi || !trialsOffered(status)) return;
     episodesAsked = Date.now();
-    let rows: unknown = [];
-    try { rows = (await api.get('trials')).episodes; } catch { rows = []; }
-    episodes = (Array.isArray(rows) ? rows : []).filter((e): e is Episode => typeof e?.trial === 'string' && Number.isInteger(e?.episode) && typeof e?.result === 'string');
-    const select = openUi.episodes;
-    const title = document.createElement('option');
-    title.value = '';
-    title.textContent = word('trialEpisodes');
-    select.replaceChildren(title, ...episodes.map((e, i) => {
-      const option = document.createElement('option');
-      option.value = String(i);
-      option.textContent = episodeLine(e);
-      return option;
-    }));
-    select.selectedIndex = 0;
-    select.hidden = episodes.length === 0;
+    episodes = await listEpisodes(api);
+    fillList(openUi.episodes, 'trialEpisodes', episodes, episodeLine);
   }
 
   let ownRows: OwnRecord[] = [];
@@ -288,21 +264,8 @@ export function mountRecordsUi(opts: {
   async function refreshOwn(): Promise<void> {
     if (!openUi || !pscomOffered(status)) return;
     ownAsked = Date.now();
-    let rows: unknown = [];
-    try { rows = (await api.get('records/mine')).rows; } catch { rows = []; }
-    ownRows = (Array.isArray(rows) ? rows : []).filter((r): r is OwnRecord => typeof r?.ref === 'string' && typeof r?.version === 'string');
-    const select = openUi.own;
-    const title = document.createElement('option');
-    title.value = '';
-    title.textContent = word('ownRecords');
-    select.replaceChildren(title, ...ownRows.map((r, i) => {
-      const option = document.createElement('option');
-      option.value = String(i);
-      option.textContent = ownRecordLine(r);
-      return option;
-    }));
-    select.selectedIndex = 0;
-    select.hidden = ownRows.length === 0;
+    ownRows = await listOwn(api);
+    fillList(openUi.own, 'ownRecords', ownRows, ownRecordLine);
   }
 
   async function openRef(ref: string): Promise<void> {
@@ -366,12 +329,7 @@ export function mountRecordsUi(opts: {
     const episodeSelect = el('select', 'ps-select');
     episodeSelect.name = 'episode';
     episodeSelect.hidden = true;
-    episodeSelect.addEventListener('change', async () => {
-      const chosen = episodes[Number(episodeSelect.value)];
-      const picked = episodeSelect.value !== '' && chosen;
-      episodeSelect.selectedIndex = 0; // back to its title: the same one can be chosen again
-      if (picked) await openEpisode(chosen);
-    });
+    onChosen(episodeSelect, () => episodes, openEpisode);
     openRow.append(openButton, episodeSelect, stopButton, againButton);
     // A record of PS.com by its name, and the signed-in person's own from a list
     const pscomForm = el('form', 'ps-row');
@@ -395,12 +353,7 @@ export function mountRecordsUi(opts: {
       refInput.value = '';
       await openRef(ref);
     });
-    ownSelect.addEventListener('change', async () => {
-      const chosen = ownRows[Number(ownSelect.value)];
-      const picked = ownSelect.value !== '' && chosen;
-      ownSelect.selectedIndex = 0;
-      if (picked) await openRef(chosen.ref);
-    });
+    onChosen(ownSelect, () => ownRows, (chosen) => openRef(chosen.ref));
     // What of the record goes to the stage: PS.com's two boxes (record-send.js)
     const sendRow = el('div', 'ps-row');
     const sendTitle = labelOf('sendTitle', 'span');

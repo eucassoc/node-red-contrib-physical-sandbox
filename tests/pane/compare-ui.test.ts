@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import { compareOffered, mountCompareUi } from '../../src/pane/compare-ui.js';
 import { csvRows, csvText, jointsAt, motionOf, shownNumber } from '../../src/pane/compare-rules.js';
 import { DatasetRefusal } from '../../src/pane/lerobot.js';
+import { PaneError } from '../../src/pane/comms-client.js';
 import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
 import { armBundle } from '../pscom/helpers/robot-bundle.js';
 
@@ -39,10 +40,15 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dat
     if (name === 'lerobot/other') throw new DatasetRefusal('datasetNoRobot', { type: 'unitree_g1' });
     return { record: name.includes('b') ? B : A, label: `${name}#${episode}` };
   };
-  const hub = { opened: null as unknown };
+  const hub = { opened: null as unknown, get: null as ((path: string) => unknown) | null };
   const stageState = { picked: null as string | null };
   const api = {
-    get: async (path: string) => { gets.push(path); return path === 'record/opened' && hub.opened ? hub.opened : {}; },
+    get: async (path: string) => {
+      gets.push(path);
+      const given = hub.get?.(path);
+      if (given !== undefined) return given;
+      return path === 'record/opened' && hub.opened ? hub.opened : {};
+    },
     post: async (...args: unknown[]) => { posts.push(args); return {}; },
     upload: async (...args: unknown[]) => { posts.push(args); return {}; },
     url: (p: string) => p,
@@ -496,4 +502,162 @@ test('a dataset that cannot be read is said in its own words and changes nothing
     n.ui.setStatus(OFFERED);
     assert.equal(n.menu.querySelector('form.ps-dataset'), null);
   } finally { n.done(); }
+});
+
+// ---- an episode of a trial, or a record of PS.com, as a record to compare (2026-12-13) ----
+
+const TRIALS = { ...OFFERED, can: { open: true, compare: true, trials: true } };
+const PSCOM = { ...OFFERED, can: { open: true, compare: true, pscom: true } };
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+
+test('the ways to give a record stand in one row, each unfolding its own input, one at a time; a way the hub does not offer is not there', async () => {
+  const m = mounted('ja', { dataset: true });
+  try {
+    m.ui.setStatus(OFFERED);
+    assert.equal(m.button('compareFromTrial')!.hidden, true);
+    assert.equal(m.button('compareFromPscom')!.hidden, true);
+    assert.equal(m.button('compareFromDataset')!.hidden, false);
+    const folds = () => [...m.menu.querySelectorAll('.ps-compare-fold')].map((e) => (e as HTMLElement).hidden);
+    assert.deepEqual(folds(), [true, true, true], 'all folded to begin with');
+    m.ui.setStatus({ ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
+    assert.equal(m.button('compareFromTrial')!.hidden, false);
+    assert.equal(m.button('compareFromPscom')!.hidden, false);
+    assert.equal(m.button('compare')!.parentElement, m.button('compareFromTrial')!.parentElement, 'in one row with the file button');
+    m.button('compareFromDataset')!.click();
+    assert.deepEqual(folds(), [true, true, false]);
+    assert.equal(m.button('compareFromDataset')!.getAttribute('aria-expanded'), 'true');
+    m.button('compareFromTrial')!.click();
+    assert.deepEqual(folds(), [false, true, true]);
+    m.button('compareFromTrial')!.click();
+    assert.deepEqual(folds(), [true, true, true], 'pressed again: folded');
+    // the hub stops offering one that is unfolded
+    m.button('compareFromPscom')!.click();
+    m.ui.setStatus(OFFERED);
+    assert.deepEqual(folds(), [true, true, true]);
+    await settle(); // the lists asked for when unfolded
+  } finally { m.done(); }
+  const n = mounted();
+  try {
+    n.ui.setStatus(TRIALS);
+    assert.equal(n.button('compareFromDataset'), null, 'no reader: no dataset way');
+  } finally { n.done(); }
+});
+
+test('where the hub lists the episodes of trials, one chosen is compared as B: read from the hub, called by its trial and number', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus({ ...TRIALS, opened: { file: 'a.record.json' } });
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.hub.get = (path) => {
+      if (path === 'trials') return { episodes: [{ trial: 't5', episode: 0, result: 'success' }, { trial: 't5', episode: 1, result: 'fail', reason: 'dropped' }] };
+      if (path.startsWith('trials/record?')) return { record: B, file: 't5 #1' };
+      return undefined;
+    };
+    const select = m.menu.querySelector('.ps-compare-start select[name="episode"]') as HTMLSelectElement;
+    m.button('compareFromTrial')!.click();
+    await settle();
+    assert.deepEqual([...select.options].map((o) => o.textContent), [word('compareTrialEpisodes'), 't5 #0（できた）', 't5 #1（できなかった: dropped）']);
+    select.selectedIndex = 2;
+    select.dispatchEvent(new m.window.Event('change'));
+    await settle();
+    assert.deepEqual(m.gets, ['trials', 'trials/record?trial=t5&episode=1', 'record/opened']);
+    assert.ok(m.said.includes(word('compareReading', { name: 't5 #1' })));
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 't5 #1']);
+    assert.equal(select.selectedIndex, 0, 'back to its title');
+    assert.deepEqual(m.posts, [], 'nothing is played or sent');
+    // a trial whose name needs it is written safely into the address
+    m.hub.get = (path) => (path === 'trials' ? { episodes: [{ trial: 'pick & place', episode: 2, result: 'unknown' }] } : path.startsWith('trials/record?') ? { record: B } : undefined);
+    m.button('compareFromTrial')!.click();
+    m.button('compareFromTrial')!.click();
+    await settle();
+    select.selectedIndex = 1;
+    select.dispatchEvent(new m.window.Event('change'));
+    await settle();
+    assert.ok(m.gets.includes('trials/record?trial=pick%20%26%20place&episode=2'));
+    assert.equal(m.panel.querySelectorAll('.ps-compare-label')[1].textContent, 'pick & place #2');
+  } finally { m.done(); }
+});
+
+test('where the hub reads records of PS.com, one is compared by its name or from one\'s own list; what the hub refuses is said in its words', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus({ ...PSCOM, opened: { file: 'a.record.json' } });
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.hub.get = (path) => {
+      if (path === 'records/mine') return { signedIn: true, rows: [{ ref: 'ada/walk', version: '2', title: '歩く' }] };
+      if (path === 'records/get?ref=bob%2Fdance') return { record: B, ref: 'bob/dance', version: '3', latest: '3', own: false };
+      if (path === 'records/get?ref=ada%2Fwalk') return { record: B, ref: 'ada/walk', version: '2', latest: '2', own: true };
+      if (path.startsWith('records/get?')) throw new PaneError('ada/secret は PS.com にありません', 'not-found', 404);
+      return undefined;
+    };
+    const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
+    const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
+    assert.equal(input.placeholder, 'handle/name');
+    m.button('compareFromPscom')!.click();
+    await settle();
+    // by its name
+    input.value = '  bob/dance ';
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'bob/dance:3']);
+    assert.equal(input.value, '');
+    // one's own, from the list
+    const own = form.querySelector('select[name="own"]') as HTMLSelectElement;
+    assert.deepEqual([...own.options].map((o) => o.textContent), [word('compareOwnRecords'), '歩く（ada/walk）']);
+    own.selectedIndex = 1;
+    own.dispatchEvent(new m.window.Event('change'));
+    await settle();
+    assert.equal(m.panel.querySelectorAll('.ps-compare-label')[1].textContent, 'ada/walk:2');
+    // refused: the hub's own words, and the comparison shown stays
+    input.value = 'ada/secret';
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(m.said.at(-1), 'ada/secret は PS.com にありません');
+    assert.equal(m.panel.querySelectorAll('.ps-compare-label')[1].textContent, 'ada/walk:2');
+    // nothing typed: nothing asked
+    const asked = m.gets.length;
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(m.gets.length, asked);
+    assert.deepEqual(m.posts, []);
+  } finally { m.done(); }
+});
+
+test('with no record opened, the first record given is A and the next B, whichever way each comes; what the hub gives that is no record is refused', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus({ ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
+    m.hub.get = (path) => {
+      if (path === 'trials') return { episodes: [{ trial: 't5', episode: 0, result: 'success' }] };
+      if (path.startsWith('trials/record?')) return { record: A };
+      if (path === 'records/mine') return { signedIn: false, rows: [] };
+      if (path === 'records/get?ref=bob%2Fdance') return { record: B, ref: 'bob/dance', version: '3' };
+      if (path === 'records/get?ref=bob%2Fold') return { record: { ...B, schemaVersion: 2 }, ref: 'bob/old', version: '1' };
+      return undefined;
+    };
+    const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
+    m.button('compareFromTrial')!.click();
+    await settle();
+    const select = m.menu.querySelector('.ps-compare-start select[name="episode"]') as HTMLSelectElement;
+    select.selectedIndex = 1;
+    select.dispatchEvent(new m.window.Event('change'));
+    await settle();
+    assert.equal(ask.textContent, word('compareChooseB'));
+    assert.equal(m.ui.comparing(), false);
+    const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
+    const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
+    assert.equal((form.querySelector('select[name="own"]') as HTMLSelectElement).hidden, true, 'signed out: no list');
+    input.value = 'bob/old';
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(m.said.at(-1), word('compareNotRecord', { file: 'bob/old:1' }));
+    assert.equal(m.ui.comparing(), false);
+    input.value = 'bob/dance';
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['t5 #0', 'bob/dance:3']);
+    assert.equal(m.gets.includes('record/opened'), false);
+  } finally { m.done(); }
 });

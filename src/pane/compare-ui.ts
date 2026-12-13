@@ -4,8 +4,9 @@
  * stage. Offered only where the hub's status says `can.compare`.
  *
  * Record A is the opened one (`GET record/opened`), else given first; record B is given next. Each
- * is a record file, or a LeRobot episode on Hugging Face read by the page (lerobot.ts). Nothing of
- * it goes to the hub or into a record: the numbers are worked out here, and the two files written
+ * is a record file, an episode of a trial or a record of PS.com read through the hub (where its
+ * status says `can.trials`, `can.pscom`), or a LeRobot episode on Hugging Face read by the page
+ * (lerobot.ts). Nothing of it goes to the hub or into a record: the numbers are worked out here, and the two files written
  * (compare.json, compare.csv) are saved by the browser.
  */
 import type { Api } from './comms-client.js';
@@ -16,6 +17,8 @@ import {
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
 import { datasetField, datasetRefOf, refusalText, type DatasetReader } from './lerobot.js';
+import { PaneError } from './comms-client.js';
+import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 import { buttonOf, labelOf, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
@@ -113,7 +116,31 @@ export function mountCompareUi(opts: {
   // ---- 記録 ▾: the button, what the chooser asks for, the chooser ----
 
   // Made the first time the hub says it can (an older hub's 記録 holds nothing new)
-  let startUi: { block: HTMLElement; ask: HTMLElement; input: HTMLInputElement } | null = null;
+  /** A way to give a record that is folded under the row of buttons: its button, its input, what it does when unfolded. */
+  type Fold = { button: HTMLButtonElement; fold: HTMLElement; offered: () => boolean; opened?: () => void | Promise<void> };
+  let startUi: { block: HTMLElement; ask: HTMLElement; input: HTMLInputElement; folds: Fold[] } | null = null;
+
+  /** One way unfolded (the others folded), or none. */
+  function unfold(which: Fold | null): void {
+    for (const f of startUi?.folds ?? []) {
+      const open = f === which;
+      f.fold.hidden = !open;
+      f.button.setAttribute('aria-expanded', String(open));
+    }
+    void which?.opened?.();
+  }
+
+  /** A record the hub read (an episode of a trial, a record of PS.com) taken as a chosen file is. */
+  async function fromHub(path: string, name: string, labelOf_: (answer: Json) => string): Promise<void> {
+    begin();
+    say(word('compareReading', { name }));
+    let answer: Json;
+    // What the hub refuses (a private record, no such episode) is said in its own words
+    try { answer = await api.get(path); } catch (e) { say(e instanceof PaneError ? e.message : word('failed')); return; }
+    const label = labelOf_(answer);
+    if (!isRecord(answer.record)) { say(word('compareNotRecord', { file: label })); return; }
+    await take({ record: answer.record, label }, false);
+  }
 
   function showAsk(side: Side | null): void {
     if (side) asking = side;
@@ -138,10 +165,64 @@ export function mountCompareUi(opts: {
       begin();
       input.click();
     });
+    // The other ways, each a small button in the row that unfolds its own input under it (one at a time)
+    const folds: Fold[] = [];
+    const way = (key: WordKey, content: HTMLElement, offered: () => boolean, opened?: () => void | Promise<void>): void => {
+      const toggle = buttonOf(key, 'ps-button ps-small');
+      toggle.setAttribute('aria-expanded', 'false');
+      const fold = el('div', 'ps-compare-fold');
+      fold.hidden = true;
+      fold.append(content);
+      const made: Fold = { button: toggle, fold, offered, opened };
+      toggle.addEventListener('click', () => unfold(fold.hidden ? made : null));
+      row.append(toggle);
+      block.append(fold);
+      folds.push(made);
+    };
+
+    // An episode of a trial, from the hub's list (asked for when it is unfolded)
+    let episodes: Episode[] = [];
+    const episodeSelect = el('select', 'ps-select');
+    episodeSelect.name = 'episode';
+    episodeSelect.hidden = true;
+    onChosen(episodeSelect, () => episodes, (e) => fromHub(
+      `trials/record?trial=${encodeURIComponent(e.trial)}&episode=${e.episode}`, `${e.trial} #${e.episode}`, () => `${e.trial} #${e.episode}`));
+    way('compareFromTrial', episodeSelect, () => status?.can?.trials === true, async () => {
+      episodes = await listEpisodes(api);
+      fillList(episodeSelect, 'compareTrialEpisodes', episodes, episodeLine);
+    });
+
+    // A record of PS.com by its name, or one's own from a list: read by the hub, never by the page
+    let ownRows: OwnRecord[] = [];
+    const pscomForm = el('form', 'ps-row');
+    pscomForm.dataset.form = 'pscom';
+    const refInput = el('input');
+    Object.assign(refInput, { name: 'ref', type: 'text', autocomplete: 'off', placeholder: 'handle/name' });
+    const pscomButton = buttonOf('comparePscom');
+    pscomButton.type = 'submit';
+    const ownSelect = el('select', 'ps-select');
+    ownSelect.name = 'own';
+    ownSelect.hidden = true;
+    pscomForm.append(refInput, pscomButton, ownSelect);
+    const readRef = (ref: string) => fromHub(`records/get?ref=${encodeURIComponent(ref)}`, ref,
+      (answer) => (typeof answer.ref === 'string' && answer.version !== undefined && answer.version !== null ? `${answer.ref}:${answer.version}` : ref));
+    pscomForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const ref = refInput.value.trim();
+      if (!ref) return;
+      refInput.value = '';
+      await readRef(ref);
+    });
+    onChosen(ownSelect, () => ownRows, (r) => readRef(r.ref));
+    way('compareFromPscom', pscomForm, () => status?.can?.pscom === true, async () => {
+      ownRows = await listOwn(api);
+      fillList(ownSelect, 'compareOwnRecords', ownRows, ownRecordLine);
+    });
+
     // A LeRobot episode on Hugging Face in place of a file: pasted, and compared with one press
     const reader = opts.dataset;
     if (reader) {
-      block.append(datasetField({
+      way('compareFromDataset', datasetField({
         button: 'datasetCompare',
         hint: 'datasetHintCompare',
         go: async (text, episodeText) => {
@@ -152,14 +233,14 @@ export function mountCompareUi(opts: {
           try { got = await reader(text, episodeText); } catch (e) { say(refusalText(e)); return; }
           await take(got, false);
         },
-      }).block);
+      }).block, () => true);
     }
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       input.value = ''; // the same file can be chosen again
       if (file) await chosen(await file.text(), file.name);
     });
-    return { block, ask, input };
+    return { block, ask, input, folds };
   }
 
   /** A record is about to be given: A is the opened one; with none opened A is asked for first. */
@@ -496,7 +577,14 @@ export function mountCompareUi(opts: {
       const open = opts.menuRoot.querySelector('.ps-open');
       if (open) open.after(startUi.block); else opts.menuRoot.prepend(startUi.block);
     }
-    if (startUi) startUi.block.hidden = !offered;
+    if (startUi) {
+      startUi.block.hidden = !offered;
+      // A way the hub does not offer (any more) has no button, and is folded
+      for (const f of startUi.folds) {
+        f.button.hidden = !f.offered();
+        if (f.button.hidden && !f.fold.hidden) unfold(null);
+      }
+    }
   }
 
   // Written again in the new language; the labels made with labelOf follow by themselves
