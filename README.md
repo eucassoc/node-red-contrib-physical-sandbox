@@ -160,8 +160,9 @@ was put on).
   arm (left arm, right arm), with a line for each in the chart. "Export" saves `compare.json` and `compare.csv`. With no record opened, choose
   two. Paste a public LeRobot dataset on Hugging Face (`org/name`, `org/name#3`, or its address) into
   "Hugging Face dataset" and press once: the browser reads that one episode straight from huggingface.co
-  and compares it (LeRobot v2 and v3; the SO-100/SO-101 arm, the OpenArm in three makers' layouts, and a
-  Panda, a UR5, a G1 or an OpenArm whose joints the dataset names as the catalog's robot does. A dataset of a robot with no joint table, or whose values are in other units, is refused; a gripper
+  and compares it (LeRobot v2 and v3; the SO-100/SO-101 arm, the OpenArm in three makers' layouts, the Unitree G1's
+  two arms as Unitree's recorder names them, and a Panda, a UR5, a G1 or an OpenArm whose joints the dataset
+  names as the catalog's robot does. A dataset of a robot with no joint table, or whose values are in other units, is refused; a gripper
   whose values are not known to be the finger's angle is left still and named). The figures are those of `psbx compare` in [psbx](https://github.com/eucassoc/physical-sandbox).
 
 ## On a hit: each node's setting

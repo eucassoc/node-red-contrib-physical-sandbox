@@ -66,7 +66,9 @@ test('a gripper the dataset has but that is not moved is said by name; nothing i
   assert.deepEqual(got.held, []);
   assert.equal(heldText(got), '');
   setLang('ja');
-  assert.equal(heldText({ ...got, held: ['RJ8', 'LJ8'] }), 'グリッパー（RJ8, LJ8）は、値の意味を確認できていないため動かしていません');
+  assert.equal(heldText({ ...got, held: ['RJ8', 'LJ8'] }), '手・グリッパー（RJ8, LJ8）は、値の意味を確認できていないため動かしていません');
+  // many (the fingers of two hands): the first two and how many there are
+  assert.equal(heldText({ ...got, held: ['a', 'b', 'c', 'd', 'e'] }), '手・グリッパー（a, b ほか 3 個）は、値の意味を確認できていないため動かしていません');
   setLang('en');
   assert.doesNotMatch(heldText({ ...got, held: ['RJ8'] }), /[ぁ-んァ-ヶ一-龠]/);
   setLang(null);

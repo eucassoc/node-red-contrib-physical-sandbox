@@ -203,7 +203,7 @@ test('an OpenArm gripper moves only where its values are the finger joint\'s; ot
   assert.deepEqual([motion.joints.openarm_right_finger_joint1, motion.joints.openarm_right_finger_joint2], [[-0.6], [-0.6]]);
   assert.deepEqual([motion.joints.openarm_left_finger_joint1, motion.joints.openarm_left_finger_joint2], [[0.7], [0.7]]);
   assert.deepEqual(motion.held, []);
-  for (const [type, names, held] of [['openarm_umeow', UMEOW, ['LJ8', 'RJ8']], ['openarmv1', V1, ['left_gripper.width_m', 'right_gripper.width_m']]]) {
+  for (const [type, names, held] of [['openarm_umeow', UMEOW, ['RJ8', 'LJ8']], ['openarmv1', V1, ['left_gripper.width_m', 'right_gripper.width_m']]]) {
     const robot = robotFor(oaInfo(type, names));
     const m = motionOf({ t: [0], names: robot.names, values: [names.map(() => 0.03)] }, robot, OA_LIMITS);
     assert.deepEqual(m.held, held, type);
@@ -261,4 +261,37 @@ test('a dataset whose joint names are the catalog robot\'s is read as radians; a
 
 test('the robots that are read are listed, for the page to say when it refuses', () => {
   assert.deepEqual(readableRobots(), ['SO-100', 'SO-101', 'OpenArm', 'Panda', 'UR5', 'G1']);
+});
+
+// ---- the Unitree G1 as Unitree's own recorder names its arms (kLeftShoulderPitch …) ----
+
+const G1_ARM = ['ShoulderPitch', 'ShoulderRoll', 'ShoulderYaw', 'Elbow', 'WristRoll', 'WristPitch', 'WristYaw'];
+const G1_K = [...G1_ARM.map((n) => `kLeft${n}`), ...G1_ARM.map((n) => `kRight${n}`)];
+const G1_URDF = (side) => ['shoulder_pitch', 'shoulder_roll', 'shoulder_yaw', 'elbow', 'wrist_roll', 'wrist_pitch', 'wrist_yaw'].map((n) => `${side}_${n}_joint`);
+const G1_LIMITS = Object.fromEntries([...G1_URDF('left'), ...G1_URDF('right')].map((n) => [n, [-3.1, 2.7]]));
+
+test('a G1 dataset names its arm joints as Unitree does; they are radians of the catalog robot\'s joints, and the hands are held', () => {
+  const dex3 = [...G1_K, 'kLeftHandThumb0', 'kLeftHandIndex1', 'kRightHandThumb0', 'kRightHandMiddle1'];
+  // the names come as a list inside a list in these datasets
+  for (const [type, names] of [['Unitree_G1_Dex3', [dex3]], ['Unitree_G1_Inspire', [[...G1_K, 'kLeftHandPinky', 'kRightHandThumbRotation']]], ['unitree_g1', G1_K]]) {
+    const robot = robotFor({ robot_type: type, features: { 'observation.state': { names } } });
+    assert.equal(robot?.product, 'physical-sandbox/g1', type);
+    const flat = names.flat();
+    const row = flat.map((_, j) => 0.01 * j);
+    const motion = motionOf({ t: [0], names: robot.names, values: [row] }, robot, G1_LIMITS);
+    assert.deepEqual(Object.keys(motion.joints).sort(), [...G1_URDF('left'), ...G1_URDF('right')].sort(), type);
+    assert.equal(motion.joints.left_elbow_joint[0], 0.03);
+    assert.equal(motion.joints.right_shoulder_pitch_joint[0], 0.07);
+    assert.equal(motion.joints.right_wrist_yaw_joint[0], 0.13);
+    assert.deepEqual(motion.held, flat.slice(14), type);
+  }
+  // one arm alone, a name that is neither an arm joint nor of a hand, or another robot's type: not this table
+  const info = (type, names) => ({ robot_type: type, features: { 'observation.state': { names } } });
+  assert.equal(robotFor(info('Unitree_G1_Dex3', G1_K.slice(0, 7))), null);
+  assert.equal(robotFor(info('Unitree_G1_Dex3', [...G1_K, 'kWaistYaw'])), null);
+  assert.equal(robotFor(info('Unitree_H1', G1_K)), null);
+  assert.equal(robotFor(info('Unitree_G1_Dex3', [G1_K, G1_K])), null, 'two lists of names are not one list');
+  // degrees refuse the episode
+  const robot = robotFor(info('Unitree_G1_Dex3', G1_K));
+  assert.throws(() => motionOf({ t: [0], names: robot.names, values: [G1_K.map(() => 40)] }, robot, G1_LIMITS), (e) => e.code === 'units');
 });

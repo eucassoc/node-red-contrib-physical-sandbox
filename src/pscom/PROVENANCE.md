@@ -24,7 +24,7 @@ the same text as its source. Four exceptions, all marked:
 
 - `record-send.js` (2026-12-12): what a record sends to the stage, its position, its motion, or both; `ps play`'s "Send to the pane" uses it.
 - `compare.js` (2026-12-13, from commit `ff3bbfd`): the gaps between two motions of one robot, for 「比べる」.
-- `lerobot-read.js` (2026-12-13, from commit `ff3bbfd`): a LeRobot episode on Hugging Face read as a motion. It is handed its Parquet reader (hyparquet, which the pane bundles).
+- `lerobot-read.js` (2026-12-13, from commit `5ba6fd9`): a LeRobot episode on Hugging Face read as a motion. It is handed its Parquet reader (hyparquet, which the pane bundles).
 
 | Here | PS.com (app/src/) |
 | --- | --- |

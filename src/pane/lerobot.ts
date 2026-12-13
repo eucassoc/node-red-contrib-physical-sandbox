@@ -59,7 +59,12 @@ export interface DatasetRecord {
   held?: string[];
 }
 /** A line to add to what is said when part of the dataset was not moved; '' when all of it was. */
-export const heldText = (got: DatasetRecord): string => (got.held?.length ? word('datasetHeld', { names: got.held.join(', ') }) : '');
+export function heldText(got: DatasetRecord): string {
+  const held = got.held ?? [];
+  if (!held.length) return '';
+  // Many (the fingers of two hands): the first two and how many more
+  return word('datasetHeld', { names: held.length > 3 ? word('datasetHeldMany', { first: held.slice(0, 2).join(', '), n: held.length - 2 }) : held.join(', ') });
+}
 /** Reads what the field names; throws a DatasetRefusal when it cannot. */
 export type DatasetReader = (text: string, episodeText: string) => Promise<DatasetRecord>;
 

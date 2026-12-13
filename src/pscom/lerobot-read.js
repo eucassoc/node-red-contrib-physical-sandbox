@@ -1,4 +1,4 @@
-// Copied from app/src/lerobot-read.js of ps-com (commit ff3bbfd).
+// Copied from app/src/lerobot-read.js of ps-com (commit 5ba6fd9).
 // Copied 2026-12-13, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 // A LeRobot dataset on Hugging Face read as a motion, by the page itself: which dataset and episode
@@ -29,6 +29,19 @@ const openarm = (types, arm, gripper, gripperIsFingerAngle) => ({
   ])),
   held: gripperIsFingerAngle ? [] : SIDES.map(gripper),
 });
+/** The Unitree G1 as Unitree's own recorder names its arm joints (the SDK's joint index: kLeftShoulderPitch …
+ *  kRightWristYaw): radians of the catalog robot's joints of the same names. The type is free text with G1
+ *  in it (Unitree_G1_Dex3, Unitree_G1_Inspire …). The hands (kLeftHand…, kRightHand…) differ by the hand
+ *  fitted and are not on the catalog robot: held. */
+const G1_ARM = { ShoulderPitch: 'shoulder_pitch', ShoulderRoll: 'shoulder_roll', ShoulderYaw: 'shoulder_yaw', Elbow: 'elbow', WristRoll: 'wrist_roll', WristPitch: 'wrist_pitch', WristYaw: 'wrist_yaw' };
+const G1 = {
+  product: 'physical-sandbox/g1',
+  type: /(^|[^a-z0-9])g1($|[^0-9])/i,
+  map: {},
+  direct: Object.fromEntries(['Left', 'Right'].flatMap((side) => Object.entries(G1_ARM).map(([k, joint]) => [`k${side}${k}`, [`${side.toLowerCase()}_${joint}_joint`]]))),
+  heldLike: /^k(Left|Right)Hand[A-Za-z0-9]+$/,
+};
+
 const OPENARMS = [
   openarm(['openarm_bimanual'], (side, n) => `${side}_joint${n}`, (side) => `${side}_gripper`, true),
   openarm(['openarm_umeow'], (side, n) => `${side[0].toUpperCase()}J${n}`, (side) => `${side[0].toUpperCase()}J8`, false),
@@ -49,6 +62,7 @@ const ROBOTS = [
     },
   },
   ...OPENARMS,
+  G1,
 ];
 
 const OVER = 0.1;
@@ -82,7 +96,9 @@ export function parseDatasetRef(text) {
 
 /** The feature's joint names as the robot's (LeRobot writes "shoulder_pan.pos"). */
 function jointNames(info, key) {
-  const names = info?.features?.[key]?.names;
+  let names = info?.features?.[key]?.names;
+  // Some recorders write the list inside a list of one
+  if (Array.isArray(names) && names.length === 1 && Array.isArray(names[0])) [names] = names;
   if (!Array.isArray(names) || !names.length || names.some((n) => typeof n !== 'string')) return null;
   return names.map((n) => n.replace(/\.pos$/, ''));
 }
@@ -92,14 +108,15 @@ function jointNames(info, key) {
 export function robotFor(info, key = 'observation.state') {
   const names = jointNames(info, key);
   if (!names) return null;
-  const robot = ROBOTS.find((r) => r.types.includes(info.robot_type));
+  const type = typeof info.robot_type === 'string' ? info.robot_type : '';
+  const robot = ROBOTS.find((r) => (r.types ? r.types.includes(type) : r.type.test(type)));
   if (!robot) return null;
   const direct = robot.direct ?? {};
-  const held = robot.held ?? [];
-  if (names.some((n) => !robot.map[n] && !direct[n] && !held.includes(n))) return null;
+  const isHeld = (n) => (robot.held ?? []).includes(n) || robot.heldLike?.test(n) === true;
+  if (names.some((n) => !robot.map[n] && !direct[n] && !isHeld(n)) || new Set(names).size !== names.length) return null;
   // every joint the table moves must be in the dataset: a part of the robot alone is another layout
   if ([...Object.keys(robot.map), ...Object.keys(direct)].some((n) => !names.includes(n))) return null;
-  return { product: robot.product, names, map: robot.map, direct, held: held.filter((n) => names.includes(n)) };
+  return { product: robot.product, names, map: robot.map, direct, held: names.filter(isHeld) };
 }
 
 /** A word in a dataset's robot_type → the robot of the catalog it may be of. The type is free text
