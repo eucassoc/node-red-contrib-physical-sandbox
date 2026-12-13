@@ -307,7 +307,10 @@ episode's result (without one the field's own events do), and the output folder
 
 What comes out is what happened on this field from these starts; it says nothing about a real machine. The
 records and results stay in that folder on this computer. `examples/trial-to-pane.json` is a flow to import:
-a trial of five episodes whose failed episodes play in the pane.
+a trial of five episodes whose successful episodes play in the pane (one of them starts out of reach and fails;
+an episode the arm could not even begin, `unreachable`, has no motion to play). The `ps trial` node's psbx command
+has to be the psbx that has `sim`: give its full path (for example `<your venv>/bin/psbx`) when another `psbx` comes
+first on the PATH.
 
 ## `ps frames`: the pane's picture into the flow
 

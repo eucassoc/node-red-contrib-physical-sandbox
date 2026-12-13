@@ -61,7 +61,7 @@
     "y": 100,
     "wires": [
       [
-        "failed",
+        "chosen",
         "each"
       ],
       [
@@ -70,16 +70,16 @@
     ]
   },
   {
-    "id": "failed",
+    "id": "chosen",
     "type": "switch",
     "z": "t1",
-    "name": "failed only",
+    "name": "succeeded only",
     "property": "payload.result",
     "propertyType": "msg",
     "rules": [
       {
         "t": "eq",
-        "v": "fail",
+        "v": "success",
         "vt": "str"
       }
     ],
