@@ -30,7 +30,7 @@ export interface PaneStatus {
   defaultSite?: string;
   /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
   host?: string;
-  can?: { open?: boolean; trials?: boolean };
+  can?: { open?: boolean; trials?: boolean; pscom?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
     mode: CollisionMode;
@@ -91,6 +91,13 @@ export const openOffered = (status: PaneStatus | null): boolean => status?.can?.
 
 /** Whether the hub lists the episodes of trials (psbx: the trials run into the work folder). */
 export const trialsOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.trials === true;
+
+/** Whether the hub opens records of PS.com by name (psbx: with the sign-in of `psbx login`, or none for a public one). */
+export const pscomOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.pscom === true;
+
+/** One of the signed-in person's records as the hub lists it, and its line in the list. */
+export interface OwnRecord { ref: string; version: string; title?: string }
+export const ownRecordLine = (r: OwnRecord): string => (r.title ? word('ownRecordLine', { title: r.title, ref: r.ref }) : r.ref);
 
 /** An episode of a trial as the hub lists it. */
 export interface Episode { trial: string; episode: number; result: 'success' | 'fail' | 'unknown'; reason?: string }
@@ -161,6 +168,8 @@ export interface RecordsUi {
   openText(text: string, file: string): Promise<void>;
   /** Ask the hub for the episodes of its trials again and list them (nothing where it lists none). */
   refreshEpisodes(): Promise<void>;
+  /** Ask the hub for the signed-in person's PS.com records again and list them. */
+  refreshOwn(): Promise<void>;
 }
 
 export function mountRecordsUi(opts: {
@@ -231,7 +240,7 @@ export function mountRecordsUi(opts: {
   // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
 
   // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
-  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; boxes: () => { position: boolean; motion: boolean } };
+  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; pscom: HTMLFormElement; own: HTMLSelectElement; boxes: () => { position: boolean; motion: boolean } };
   let openUi: OpenUi | null = null;
   const boxesNow = () => openUi?.boxes() ?? { position: true, motion: true };
 
@@ -248,6 +257,7 @@ export function mountRecordsUi(opts: {
   let episodes: Episode[] = [];
   let episodesAsked = -Infinity;
   const EPISODES_EVERY_MS = 5000;
+  const OWN_EVERY_MS = 30000; // PS.com is asked: not at every status
 
   async function refreshEpisodes(): Promise<void> {
     if (!openUi || !trialsOffered(status)) return;
@@ -267,6 +277,40 @@ export function mountRecordsUi(opts: {
     }));
     select.selectedIndex = 0;
     select.hidden = episodes.length === 0;
+  }
+
+  let ownRows: OwnRecord[] = [];
+  let ownAsked = -Infinity;
+
+  async function refreshOwn(): Promise<void> {
+    if (!openUi || !pscomOffered(status)) return;
+    ownAsked = Date.now();
+    let rows: unknown = [];
+    try { rows = (await api.get('records/mine')).rows; } catch { rows = []; }
+    ownRows = (Array.isArray(rows) ? rows : []).filter((r): r is OwnRecord => typeof r?.ref === 'string' && typeof r?.version === 'string');
+    const select = openUi.own;
+    const title = document.createElement('option');
+    title.value = '';
+    title.textContent = word('ownRecords');
+    select.replaceChildren(title, ...ownRows.map((r, i) => {
+      const option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = ownRecordLine(r);
+      return option;
+    }));
+    select.selectedIndex = 0;
+    select.hidden = ownRows.length === 0;
+  }
+
+  async function openRef(ref: string): Promise<void> {
+    const sent = boxesNow();
+    if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+    try {
+      const answer = await api.post('stream/play', { ref, ...sent });
+      sayOpened(typeof answer.source === 'string' ? answer.source : ref, answer);
+    } catch (err) {
+      fail(err);
+    }
   }
 
   async function openEpisode(e: Episode): Promise<void> {
@@ -311,6 +355,34 @@ export function mountRecordsUi(opts: {
       if (picked) await openEpisode(chosen);
     });
     openRow.append(openButton, episodeSelect, stopButton, againButton);
+    // A record of PS.com by its name, and the signed-in person's own from a list
+    const pscomForm = el('form', 'ps-row');
+    pscomForm.dataset.form = 'pscom';
+    pscomForm.hidden = true;
+    const refInput = el('input');
+    refInput.name = 'ref';
+    refInput.type = 'text';
+    refInput.autocomplete = 'off';
+    refInput.placeholder = 'handle/name';
+    const pscomButton = buttonOf('openPscom');
+    pscomButton.type = 'submit';
+    const ownSelect = el('select', 'ps-select');
+    ownSelect.name = 'own';
+    ownSelect.hidden = true;
+    pscomForm.append(refInput, pscomButton, ownSelect);
+    pscomForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const ref = refInput.value.trim();
+      if (!ref) return;
+      refInput.value = '';
+      await openRef(ref);
+    });
+    ownSelect.addEventListener('change', async () => {
+      const chosen = ownRows[Number(ownSelect.value)];
+      const picked = ownSelect.value !== '' && chosen;
+      ownSelect.selectedIndex = 0;
+      if (picked) await openRef(chosen.ref);
+    });
     // What of the record goes to the stage: PS.com's two boxes (record-send.js)
     const sendRow = el('div', 'ps-row');
     const sendTitle = labelOf('sendTitle', 'span');
@@ -333,7 +405,7 @@ export function mountRecordsUi(opts: {
     fileInput.type = 'file';
     fileInput.accept = '.json,application/json';
     fileInput.hidden = true;
-    openBlock.append(openRow, sendRow, sendHint, fileInput);
+    openBlock.append(openRow, pscomForm, sendRow, sendHint, fileInput);
     const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
 
     openButton.addEventListener('click', () => { fileInput.click(); });
@@ -348,7 +420,7 @@ export function mountRecordsUi(opts: {
       if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
       try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
     });
-    return { block: openBlock, stop: stopButton, again: againButton, episodes: episodeSelect, boxes };
+    return { block: openBlock, stop: stopButton, again: againButton, episodes: episodeSelect, pscom: pscomForm, own: ownSelect, boxes };
   }
 
   opts.saveRoot.append(openedText, recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
@@ -444,10 +516,12 @@ export function mountRecordsUi(opts: {
       // The list is asked for again now and then: a trial may have been run since
       if (!trialsOffered(status)) openUi.episodes.hidden = true;
       else if (Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
+      openUi.pscom.hidden = !pscomOffered(status);
+      if (pscomOffered(status) && Date.now() - ownAsked > OWN_EVERY_MS) void refreshOwn();
     }
   }
 
   onLang(() => { if (status) setStatus(status); });
 
-  return { setStatus, openText, refreshEpisodes };
+  return { setStatus, openText, refreshEpisodes, refreshOwn };
 }

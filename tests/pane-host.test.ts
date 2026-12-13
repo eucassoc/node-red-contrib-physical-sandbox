@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { cameraHintKey, episodeLine, mountRecordsUi, openBody, openOffered, trialsOffered } from '../src/pane/records-ui.js';
+import { cameraHintKey, episodeLine, mountRecordsUi, openBody, openOffered, ownRecordLine, pscomOffered, trialsOffered } from '../src/pane/records-ui.js';
 import { PaneError } from '../src/pane/comms-client.js';
 import { forgetLangListeners, setLang, say as word } from '../src/pane/words.js';
 
@@ -163,4 +163,49 @@ test('on a host that is not Node-RED the camera hint does not speak of a flow', 
   setLang('en');
   assert.doesNotMatch(word('cameraHintAlone'), /Node-RED|flow/);
   setLang(null);
+});
+
+test('where the hub opens records of PS.com, one is opened by its name and one\'s own are listed', async () => {
+  assert.equal(pscomOffered({ host: 'psbx', can: { open: true } } as any), false);
+  assert.equal(pscomOffered({ host: 'psbx', can: { open: true, pscom: true } } as any), true);
+  setLang('ja');
+  assert.equal(ownRecordLine({ ref: 'ada/walk', version: '2', title: '歩く' }), '歩く（ada/walk）');
+  assert.equal(ownRecordLine({ ref: 'ada/walk', version: '2' }), 'ada/walk');
+  setLang(null);
+
+  const m = mounted();
+  try {
+    m.api.get = async (path: string) => (path === 'records/mine' ? { signedIn: true, rows: [{ ref: 'ada/walk', version: '2', title: '歩く' }, { ref: 'ada/run', version: '1' }] } : { episodes: [] });
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    assert.equal((m.root.querySelector('form[data-form="pscom"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true, pscom: true } } as any);
+    const form = m.root.querySelector('form[data-form="pscom"]') as HTMLFormElement;
+    const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
+    assert.equal(form.hidden, false);
+    assert.equal(input.placeholder, 'handle/name');
+    // by its name
+    m.answers(() => ({ source: 'bob/dance:3', count: 9, duration: 4, unmatched: [] }));
+    input.value = '  bob/dance ';
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(m.posts, [['stream/play', { ref: 'bob/dance', position: true, motion: true }]]);
+    assert.equal(m.said.at(-1), word('openedPlaying', { file: 'bob/dance:3' }));
+    assert.equal(input.value, '');
+    // nothing typed: nothing is sent
+    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(m.posts.length, 1);
+    // one's own, from the list
+    await m.ui.refreshOwn();
+    const select = m.root.querySelector('select[name="own"]') as HTMLSelectElement;
+    assert.deepEqual([...select.options].map((o) => o.textContent), [word('ownRecords'), '歩く（ada/walk）', 'ada/run']);
+    select.selectedIndex = 1;
+    select.dispatchEvent(new m.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(m.posts.at(-1), ['stream/play', { ref: 'ada/walk', position: true, motion: true }]);
+    // signed out: no list
+    m.api.get = async () => ({ signedIn: false, rows: [] });
+    await m.ui.refreshOwn();
+    assert.equal(select.hidden, true);
+  } finally { m.done(); }
 });

@@ -181,6 +181,10 @@ export const WORDS = {
   openedPlaying: { ja: '{file} を開きました', en: 'Opened {file}' },
   openNotRecord: { ja: '{file} は記録として開けませんでした', en: '{file} could not be opened as a record' },
   stopPlaying: { ja: '停止', en: 'Stop' },
+  // a record of PS.com by its name, and the signed-in person's own (a host that opens them itself: `status.can.pscom`)
+  openPscom: { ja: 'PS.com の記録を開く', en: 'Open a PS.com record' },
+  ownRecords: { ja: '自分の PS.com の記録…', en: 'My PS.com records…' },
+  ownRecordLine: { ja: '{title}（{ref}）', en: '{title} ({ref})' },
   // the episodes of the trials run into the work folder (psbx sim trial run): the words are the ps trial node's
   trialEpisodes: { ja: '試験の回を開く…', en: 'Open an episode of a trial…' },
   trialSuccess: { ja: 'できた', en: 'succeeded' },
