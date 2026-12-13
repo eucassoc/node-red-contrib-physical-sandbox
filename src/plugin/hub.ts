@@ -108,6 +108,12 @@ export interface Status {
    * person has pressed its button 「この映像をフローに流す」.
    */
   feed: { fps: number; maxSide: number } | null;
+  /**
+   * What this hub can do that a pane offers only when told (the same page is served by other hubs:
+   * psbx's stage says more, a hub before 2026-12-13 says nothing). `compare`: `GET record/opened`
+   * gives the opened record, for 「比べる」.
+   */
+  can: { compare: boolean };
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -1497,6 +1503,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       flows: flowList(),
       shown,
       feed: feedNow(),
+      can: { compare: true },
     };
   }
 

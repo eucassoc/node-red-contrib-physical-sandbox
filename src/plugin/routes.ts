@@ -692,6 +692,15 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
 
   app.post(`${P}/record/save`, write, jsonBody, handle(async (req, res) => { res.json(await actions.save(req.body)); }));
 
+  // The opened record itself, for the pane to compare another with (「比べる」, 2026-12-13: the numbers
+  // are worked out in the pane); nothing (204) when none is opened
+  app.get(`${P}/record/opened`, read, handle((req, res) => {
+    const opened = hub.openedRecord();
+    if (!opened) { res.set('Cache-Control', 'no-store').status(204).end(); return; }
+    const source = 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file };
+    res.set('Cache-Control', 'no-store').json({ record: opened.record, source });
+  }));
+
   app.post(`${P}/record/export`, write, jsonBody, handle((req, res) => {
     const { name, title } = req.body;
     const stem = typeof name === 'string' && NAME.test(name) ? name : 'record';

@@ -113,6 +113,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/plays/command', 'flows.write'],
       ['POST', '/physical-sandbox/frames/feed', 'flows.write'],
       ['GET', '/physical-sandbox/pane/status', 'flows.read'],
+      ['GET', '/physical-sandbox/record/opened', 'flows.read'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
       ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
@@ -710,6 +711,11 @@ test('stream/play opens a record (sent, or from PS.com) and plays it to the pane
     assert.deepEqual([r.json.source, r.json.count, r.json.duration], ['walk.record.json', 2, 1]);
     assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['arm']);
     assert.deepEqual(s.red.retained('ps-pane/status').opened, { file: 'walk.record.json' });
+    // 2026-12-13: the pane compares another record with the opened one, so it is given the record itself
+    const opened = await s.call('GET', '/physical-sandbox/record/opened');
+    assert.equal(opened.status, 200);
+    assert.deepEqual(opened.json, { record: walkRecord, source: { file: 'walk.record.json' } });
+    assert.equal(s.red.retained('ps-pane/status').can.compare, true);
     assert.equal(s.red.published.filter((p) => p.topic === 'ps-pane/state').length, 1, 'the sample at t = 0 at once');
     s.clock.advance(1000);
     assert.equal(s.red.published.filter((p) => p.topic === 'ps-pane/state').length, 2);
