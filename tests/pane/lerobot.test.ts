@@ -109,7 +109,7 @@ test('the field: the dataset, the episode (0 to begin with), one button, and a l
     dom.window.document.body.append(field.block);
     const [text, episode] = [...field.block.querySelectorAll('input')] as HTMLInputElement[];
     assert.equal(text.name, 'dataset');
-    assert.equal(text.placeholder, 'lerobot/svla_so101_pickplace#3');
+    assert.equal(text.placeholder, 'org/name#3');
     assert.equal(episode.type, 'number');
     assert.equal(episode.value, '0');
     assert.equal(episode.min, '0');

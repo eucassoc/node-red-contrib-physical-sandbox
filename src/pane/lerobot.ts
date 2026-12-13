@@ -99,7 +99,7 @@ export function datasetField(o: { button: WordKey; hint: WordKey; go: (text: str
   const name = labelOf('datasetLabel', 'label');
   name.className = 'ps-field ps-dataset-name';
   const text = document.createElement('input');
-  Object.assign(text, { name: 'dataset', type: 'text', autocomplete: 'off', placeholder: 'lerobot/svla_so101_pickplace#3' });
+  Object.assign(text, { name: 'dataset', type: 'text', autocomplete: 'off', placeholder: 'org/name#3' });
   name.append(text);
   const number = labelOf('datasetEpisode', 'label');
   number.className = 'ps-field ps-dataset-episode';
