@@ -152,6 +152,15 @@ was put on).
 - **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record. Its name is free (spaces and any letters; left empty, the time and the robot's name). The name in its address
   (`handle/rec-r-…`) is made as PS.com makes it and shown once saved. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
+- **Compare** ("Record ▾"). The opened record (the one "Record ▾" names first) is A and a record file
+  chosen with "Compare…" is B: the same robot is drawn twice, see-through, in two colours you can change
+  from a palette. A slider moves both, and a table gives the tool-tip gap (the largest and when, the mean),
+  the gap of the path's shape, the lengths, the smoothness, the grasps and each joint. A click on the
+  largest gap jumps there. "Export" saves `compare.json` and `compare.csv`. With no record opened, choose
+  two. Paste a public LeRobot dataset on Hugging Face (`org/name`, `org/name#3`, or its address) into
+  "Hugging Face dataset" and press once: the browser reads that one episode straight from huggingface.co
+  and compares it (LeRobot v3.0, and the SO-101 for now; a dataset of a robot with no joint table is
+  refused). The figures are those of `psbx compare` in [psbx](https://github.com/eucassoc/physical-sandbox).
 
 ## On a hit: each node's setting
 
