@@ -130,8 +130,12 @@ export const WORDS = {
   notLevel: { ja: 'ここには置けません。床や台の上など、水平な面を指してください', en: 'This is not somewhere to place it. Point at the floor or a level surface such as a table top' },
   remove: { ja: '取り除く', en: 'Remove' },
   replace: { ja: '置き直す', en: 'Re-place' },
+  moveTo: { ja: '移動', en: 'Move' },
   removePlaced: { ja: '削除', en: 'Delete' },
-  picked: { ja: '「置き直す」で置き場所を変えます。床をクリックすると、そこへ動きます。← → で向きを変えます（Esc でやめる）', en: 'Re-place puts it somewhere else. Click the floor to move it there. ← → turn it (Esc to cancel)' },
+  // PS.com video.picked / video.pickedStill / video.moving (2026-12-13: sending is 「移動」's; a click away from the robots lets go)
+  picked: { ja: '「移動」で行き先を指定、「置き直す」で置き場所を変えます。← → で向きを変えます。ロボットのない所をクリックすると選択を外します', en: 'Move sends it somewhere, Re-place puts it somewhere else. ← → turn it. Click away from the robots to let go' },
+  pickedStill: { ja: '「置き直す」で置き場所を変えます。← → で向きを変えます。ロボットのない所をクリックすると選択を外します', en: 'Re-place puts it somewhere else. ← → turn it. Click away from the robots to let go' },
+  moving: { ja: '床をクリックすると、そこへ動きます（Esc・右クリック・ロボットをもう一度クリックでやめる）', en: 'Click the floor to move it there (Esc, a right-click or a click on the robot again to stop)' },
   replaceHint: { ja: '置く場所をクリックしてください（Esc でやめる）', en: 'Click where it goes (Esc to cancel)' },
   replaced: { ja: '{name} を動かしました（地面からの高さはそのまま、ID は変わりません）', en: 'Moved {name} (same height above the ground, same id)' },
   notDrawn: { ja: '{product} を読み込めませんでした', en: '{product} could not be loaded' },
@@ -141,7 +145,7 @@ export const WORDS = {
   devices: { ja: '配置済み', en: 'Placed' },
   devicesPrompt: { ja: '配置済み…', en: 'Placed…' },
   devicesNone: { ja: '配置済みの物はありません', en: 'Nothing is placed' },
-  howTo: { ja: 'ロボットをクリックして選び、床をクリックするとそこへ動かします。置くときは上の「配置」から選びます。右クリックか Esc でキャンセル', en: 'Click a robot to select it, then click the floor to send it there. To add one, choose it under Place above. Right-click or Esc cancels' },
+  howTo: { ja: 'ロボットをクリックして選びます。動かすときは「移動」、置くときは上の「配置」から選びます。右クリックか Esc でキャンセル', en: 'Click a robot to select it. To send it somewhere, choose Move; to add one, choose it under Place above. Right-click or Esc cancels' },
   defaultMotion: { ja: '既定の走り方（未登録）で動かしています', en: 'Driving on the default motion (not registered)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
   // the 配置 filter and the catalog's categories (PS.com place.filter, catalog.category.*)

@@ -46,6 +46,8 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       focusOn: (id: string) => { calls.focused.push(id); return true; },
       setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
       setPathsShown: (shown: boolean) => calls.paths.push(shown),
+      // Whether a robot drives (its bundle's locomotion): the arm does not
+      drives: (id: string) => id !== 'so101-1',
       robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
       ...(opts.surfaceAt ? { surfaceAt: opts.surfaceAt, clearSurface: () => { calls.cleared += 1; }, footprintOf: (id: string) => (id === 'so101-1' ? 0.2 : null) } : {}),
     };
@@ -71,7 +73,9 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const key = (k: string) => doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     const settle = () => new Promise((done) => setTimeout(done, 0));
     const menu = () => doc.querySelector('.ps-pick-menu') as HTMLElement;
-    await fn({ bodies, devices: doc.getElementById('devices') as HTMLSelectElement, doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
+    /** Press the picked robot's 「移動」. */
+    const move = () => (menu().querySelector('[data-word="moveTo"]') as HTMLButtonElement).click();
+    await fn({ move, bodies, devices: doc.getElementById('devices') as HTMLSelectElement, doc, posts, said, calls, select, place, ev, click, key, settle, menu, where, setPlaying: (v: boolean) => { playing = v; } });
   } finally {
     setLang(null);
     forgetLangListeners();
@@ -95,24 +99,99 @@ test('配置 lists the robots by where they come from; one chosen is put where t
   });
 });
 
-test('a click on a robot picks it: the ring, and 置き直す and 削除 beside it; a click on the floor sends it there', async () => {
+const shownButtons = (menu: HTMLElement) => [...menu.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);
+
+// 2026-12-13 (PS.com video-rules.js clickPlan): a click on the floor used to send the picked robot there, so
+// only Esc let go of it. Now a click away from the robots lets go, and a robot is sent in the move mode
+test('a click on a robot picks it: the ring, and 置き直す, 移動 and 削除 beside it; a click away from the robots lets go', async () => {
   await mounted(async ({ click, posts, said, calls, menu, settle }) => {
     click(205, 195);
     assert.equal(calls.picked.at(-1), 'scout-1');
     assert.equal(menu().hidden, false);
-    assert.deepEqual([...menu().querySelectorAll('button')].map((b) => b.textContent), ['置き直す', '削除']);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '移動', '削除']);
     assert.equal(said.at(-1), WORDS.picked.ja);
     click(350, 50);
     await settle();
-    assert.deepEqual(posts, [['scene/goto', { id: 'scout-1', to: [1.5, 1.5] }]]);
-    assert.equal(calls.picked.at(-1), null, 'let go once sent, as on PS.com');
+    assert.deepEqual(posts, [], 'a floor click sends nothing');
+    assert.equal(calls.picked.at(-1), null);
+    assert.equal(menu().hidden, true);
+    assert.equal(said.at(-1), '');
+    // the one picked, clicked again, is let go of too
+    click(205, 195);
+    assert.equal(calls.picked.at(-1), 'scout-1');
+    click(205, 195);
+    assert.equal(calls.picked.at(-1), null);
     assert.equal(menu().hidden, true);
   });
 });
 
-test('a robot sent on assumed figures says so, as PS.com\'s band does', async () => {
-  await mounted(async ({ click, said, settle }) => {
+test('移動 starts the move mode: each click on the floor sends the robot there, until Esc, the right button or a click on it again', async () => {
+  await mounted(async ({ click, move, key, ev, posts, said, calls, menu, settle }) => {
     click(205, 195);
+    move();
+    assert.equal(menu().hidden, true);
+    assert.equal(said.at(-1), WORDS.moving.ja);
+    click(350, 50);
+    await settle();
+    assert.deepEqual(posts, [['scene/goto', { id: 'scout-1', to: [1.5, 1.5] }]]);
+    assert.equal(calls.picked.at(-1), 'scout-1', 'still picked: the mode stays');
+    click(500, 100);
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/goto', { id: 'scout-1', to: [3, 1] }]);
+    key('Escape');
+    assert.equal(calls.picked.at(-1), null);
+    click(350, 50);
+    await settle();
+    assert.equal(posts.length, 2, 'out of the mode: a floor click sends nothing');
+    // the right button
+    click(205, 195);
+    move();
+    ev('contextmenu', 300, 300);
+    click(350, 50);
+    await settle();
+    assert.equal(posts.length, 2);
+    // a click on the robot again
+    click(205, 195);
+    move();
+    click(205, 195);
+    assert.equal(calls.picked.at(-1), null);
+    click(350, 50);
+    await settle();
+    assert.equal(posts.length, 2);
+  });
+});
+
+test('in the move mode a click on another robot picks that one, and the mode ends', async () => {
+  await mounted(async ({ click, move, posts, calls, menu, bodies, settle }) => {
+    bodies.set('so101-1', [290, 190, 310, 210]);
+    click(205, 195);
+    move();
+    click(300, 200);
+    assert.equal(calls.picked.at(-1), 'so101-1');
+    assert.equal(menu().hidden, false);
+    click(350, 50);
+    await settle();
+    assert.deepEqual(posts, []);
+  });
+});
+
+test('a robot that does not drive (an arm) and a thing have no 移動, and are told of none', async () => {
+  await mounted(async ({ click, menu, said, bodies, place, where }) => {
+    bodies.set('so101-1', [290, 190, 310, 210]);
+    click(300, 200);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '削除']);
+    assert.equal(said.at(-1), WORDS.pickedStill.ja);
+    where.set('crate', [2, 2]);
+    place.setScene(scene([scout, { id: 'crate', type: 'item', pose: { xyz: [2, 2, 0], rpy: [0, 0, 0] } }]), []);
+    click(400, 0);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '削除']);
+  });
+});
+
+test('a robot sent on assumed figures says so, as PS.com\'s band does', async () => {
+  await mounted(async ({ click, move, said, settle }) => {
+    click(205, 195);
+    move();
     click(350, 50);
     await settle();
     assert.equal(said.at(-1), WORDS.defaultMotion.ja);
@@ -178,13 +257,13 @@ test('← → turn the picked robot 15° where it is drawn now; Delete takes it 
   });
 });
 
-test('while a record plays nothing is moved by hand: no menu, a floor click says why, no drag, no keys', async () => {
+test('while a record plays nothing is moved by hand: no menu, a floor click only lets go, no drag, no keys', async () => {
   await mounted(async ({ click, ev, key, menu, posts, said, calls, settle }) => {
     click(205, 195);
     assert.equal(menu().hidden, true);
     click(350, 50);
     await settle();
-    assert.equal(said.at(-1), WORDS.gotoPlaying.ja);
+    assert.equal(calls.picked.at(-1), null);
     click(205, 195);
     key('ArrowLeft');
     key('Delete');
@@ -217,10 +296,16 @@ test('配置済み lists the robots placed; one chosen is picked (the ring) and 
     devices.dispatchEvent(new (doc.defaultView as any).Event('change', { bubbles: true }));
     assert.equal(calls.picked.at(-1), 'so101-1');
     assert.deepEqual(calls.focused, ['so101-1']);
+    // 2026-12-13: its menu comes up too (where it is drawn), or one chosen here could not be sent or re-placed
+    const menu = doc.querySelector('.ps-pick-menu') as HTMLElement;
+    assert.equal(menu.hidden, false);
+    devices.value = 'scout-1';
+    devices.dispatchEvent(new (doc.defaultView as any).Event('change', { bubbles: true }));
+    assert.deepEqual([...menu.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent), ['置き直す', '移動', '削除']);
     // A product placed without its version is still named
     place.setScene({ site: 'local', devices: [{ id: 's', product: 'physical-sandbox/scout', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }], names: {} } as any, []);
     assert.equal(devices.options[1].textContent, 'Scout（s）');
-    // It is a menu, not a state: back on its prompt, and no 置き直す menu came up beside the pointer
+    // It is a menu, not a state: back on its prompt
     assert.equal(devices.value, '');
     // Nothing placed says so
     place.setScene({ site: 'local', devices: [], names: {} } as any, []);
@@ -241,12 +326,15 @@ test('a click on the body of a robot picks it, far from its feet on the page (PS
   });
 });
 
-test('with a robot picked, the place under the pointer is shown as where it would go: a ring and the way; not over a robot, not while a record plays', async () => {
-  await mounted(async ({ click, calls, ev, key, posts, settle, setPlaying }) => {
+test('in the move mode, the place under the pointer is shown as where it would go: a ring and the way; not over a robot, not while a record plays', async () => {
+  await mounted(async ({ click, move, calls, ev, key, posts, said, settle, setPlaying }) => {
     ev('pointermove', 500, 100);
     assert.equal(calls.aims.length, 0, 'nothing picked: nothing aimed');
     click(205, 195);
     assert.equal(calls.picked.at(-1), 'scout-1');
+    ev('pointermove', 500, 100);
+    assert.ok(calls.aims.every((a: [string | null, unknown]) => a[0] === null), 'picked alone aims nowhere: it is not being sent');
+    move();
     ev('pointermove', 500, 100);
     assert.deepEqual(calls.aims.at(-1), ['scout-1', [3, 1]]);
     // Over another robot: a click there would pick it
@@ -256,17 +344,22 @@ test('with a robot picked, the place under the pointer is shown as where it woul
     setPlaying(true);
     ev('pointermove', 510, 100);
     assert.deepEqual(calls.aims.at(-1), [null, null]);
+    // a record began to play while it was being sent: a floor click says why it does not go
+    click(510, 100);
+    await settle();
+    assert.equal(said.at(-1), WORDS.gotoPlaying.ja);
+    assert.equal(posts.length, 0);
     setPlaying(false);
     ev('pointermove', 500, 100);
     assert.deepEqual(calls.aims.at(-1), ['scout-1', [3, 1]]);
-    // Sent: the aim is gone (the drive's own marks take over)
+    // Sent: the aim is gone until the pointer moves again (the drive's own marks take over)
     click(500, 100);
     await settle();
     assert.deepEqual(posts.at(-1), ['scene/goto', { id: 'scout-1', to: [3, 1] }]);
     assert.deepEqual(calls.aims.at(-1), [null, null]);
+    ev('pointermove', 400, 100);
+    assert.deepEqual(calls.aims.at(-1), ['scout-1', [2, 1]], 'the mode stays: the next place is aimed');
     // Esc lets go of the aim too
-    click(205, 195);
-    ev('pointermove', 500, 100);
     key('Escape');
     assert.deepEqual(calls.aims.at(-1), [null, null]);
   });
@@ -435,14 +528,16 @@ test('the categories are PS.com\'s words; one it has no words for is shown as th
 });
 
 test('a robot sent where it cannot take a corner says so, as PS.com\'s path.cannotTurn, after the default figures', async () => {
-  await mounted(async ({ click, said, settle }) => {
+  await mounted(async ({ click, move, said, settle }) => {
     click(205, 195);
+    move();
     click(350, 50);
     await settle();
     assert.equal(said.at(-1), 'この角は曲がれません（1 か所）');
   }, { answer: (path) => (path === 'scene/goto' ? { kind: 'drive', defaults: false, durationS: 2, cannot: 1 } : {}) });
-  await mounted(async ({ click, said, settle }) => {
+  await mounted(async ({ click, move, said, settle }) => {
     click(205, 195);
+    move();
     click(350, 50);
     await settle();
     assert.equal(said.at(-1), '既定の走り方（未登録）で動かしています。この角は曲がれません（2 か所）');

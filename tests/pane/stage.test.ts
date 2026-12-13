@@ -934,3 +934,26 @@ test('床を表示: over a picture the floor\'s frame is drawn only when asked; 
   assert.equal(line().visible, true);
   stage.dispose();
 });
+
+// 2026-12-13: the picked robot's menu has 「移動」 only for one that drives, by the hub's own rule
+// (plugin/hand-drive.ts handSpecOf): a kind with driving figures, or none said (driven on assumed ones)
+test('whether a robot drives is told by its bundle\'s locomotion; not before it is drawn, and not for a thing', async () => {
+  const withLocomotion = (locomotion: unknown) => {
+    const inner = catalogFetch() as (url: string) => Promise<any>;
+    return async (url: string) => {
+      const response = await inner(url);
+      if (!String(url).endsWith('bundle.json')) return response;
+      const bundle = await response.json();
+      if (locomotion === undefined) delete bundle.locomotion; else bundle.locomotion = locomotion;
+      return { ok: true, status: 200, json: async () => bundle } as any;
+    };
+  };
+  for (const [locomotion, drives] of [['WheeledDifferential', true], ['Flying', true], ['QuadrupedLegged', true], ['Static', false], ['Teleport', false], [undefined, true], ['', true], [3, true]] as const) {
+    const { stage } = makeStage({ fetchImpl: withLocomotion(locomotion) });
+    assert.equal(stage.drives('arm-1'), null, 'not drawn yet');
+    await stage.setScene(scene([arm(), { id: 'crate', type: 'item', parent: 'site' }]));
+    assert.equal(stage.drives('arm-1'), drives, String(locomotion));
+    assert.equal(stage.drives('crate'), null);
+    assert.equal(stage.drives('nobody'), null);
+  }
+});

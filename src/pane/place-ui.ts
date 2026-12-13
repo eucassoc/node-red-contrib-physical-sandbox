@@ -3,10 +3,12 @@
  *
  * - 「配置」 in the bar lists the robots (`GET machines`: the catalog, the psbx cache, local
  *   folders); one chosen is put where the floor is clicked next (`POST scene/place`).
- * - A click on a robot (its body, as PS.com picks) picks it: an orange ring at its feet and 「置き直す」 / 「削除」 beside it.
- * - A click on the floor sends the picked robot there (`POST scene/goto`: the hub drives it, or
- *   turns one that does not drive to face it), and lets it go. Before the click, the place under
- *   the pointer is shown as where it would go: a dotted ring and a dotted way from its feet.
+ * - A click on a robot (its body, as PS.com picks) picks it: an orange ring at its feet and 「置き直す」 / 「移動」 /
+ *   「削除」 beside it. A click away from the robots, or on the one picked again, lets go (2026-12-13:
+ *   a floor click used to send it, so only Esc let go).
+ * - 「移動」 (only for a robot that drives) starts the move mode: the place under the pointer is shown as
+ *   where it would go (a dotted ring and a dotted way from its feet), and each click on the floor sends
+ *   it there (`POST scene/goto`: the hub drives it). Esc, the right button or a click on it again ends it.
  * - A drag on a robot carries it, see-through, and puts it down where it is let go; 「置き直す」
  *   carries it under the pointer until the next click. Esc or the right button puts it back.
  * - ← → turn the picked robot 15° where it stands; Delete or Backspace takes it away; Esc and the
@@ -158,6 +160,18 @@ export function turnedBy(yawDeg: number, key: string): number | null {
   return null;
 }
 
+/**
+ * What a click on the stage does, by what is under it (PS.com video-rules.js clickPlan, 2026-12-13): on a
+ * robot it is picked, on the one picked it is let go of; away from every robot the one picked is let go
+ * of, on the floor or off it; in the move mode a click on the floor sends the robot there.
+ */
+export function clickPlan({ hit, selected, moving, floor }: { hit: string | null; selected: string | null; moving: boolean; floor: boolean }): 'pick' | 'clear' | 'send' | 'none' {
+  if (hit) return hit === selected ? 'clear' : 'pick';
+  if (!selected) return 'none';
+  if (moving) return floor ? 'send' : 'none';
+  return 'clear';
+}
+
 /** What the stage shows of the hand (src/pane/stage.ts). */
 export interface HandStage {
   whereIs(id: string): [number, number] | null;
@@ -184,6 +198,8 @@ export interface HandStage {
   clearSurface?(): void;
   /** How far a robot reaches out from where it stands, over the floor [m]; null when not known. */
   footprintOf?(id: string): number | null;
+  /** Whether a robot drives (its bundle's locomotion: an arm bolted down does not); null while it is not drawn yet. */
+  drives?(id: string): boolean | null;
 }
 
 /** Where a robot would be put: a floor point, and the height of the surface it is on (none: the floor). */
@@ -298,11 +314,14 @@ export function mountPlaceUi(opts: {
     devicesSelect.value = '';
     devicesSelect.blur();
     if (!id || !rowOf(id)) return;
-    // Picked as a click on it picks it, with no menu beside a pointer that is not there
+    // Picked as a click on it picks it; its menu comes up where it is drawn, so it can be sent or re-placed from here
     cancel();
-    pick(id);
-    opts.say(word('picked'));
     stage.focusOn?.(id);
+    const where = stage.whereIs(id);
+    const at = where ? opts.pagePointOf(where) : null;
+    const box = surface.getBoundingClientRect();
+    pick(id, at ? { x: box.left + at.x, y: box.top + at.y } : { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    opts.say(playing() ? '' : word(canMove(id) ? 'picked' : 'pickedStill'));
   });
 
   async function refresh(): Promise<void> {
@@ -355,8 +374,9 @@ export function mountPlaceUi(opts: {
   menu.className = 'ps-pick-menu';
   menu.hidden = true;
   const menuReplace = buttonOf('replace', 'ps-button');
+  const menuMove = buttonOf('moveTo', 'ps-button');
   const menuRemove = buttonOf('removePlaced', 'ps-button ps-danger');
-  menu.append(menuReplace, menuRemove);
+  menu.append(menuReplace, menuMove, menuRemove);
   (opts.menuRoot ?? surface.parentElement)?.append(menu);
 
   const armed = () => carrying !== null || select.value !== '';
@@ -364,6 +384,8 @@ export function mountPlaceUi(opts: {
 
   function showMenu(at: { x: number; y: number }): void {
     if (playing()) { menu.hidden = true; return; }
+    // 「移動」 only for one that drives: an arm bolted down, or a thing, has nowhere to go
+    menuMove.hidden = !(picked && canMove(picked));
     menu.hidden = false;
     // Beside the click, kept inside the stage; over it in the lower part of the picture (PS.com showPickMenu)
     const box = (menu.parentElement ?? surface).getBoundingClientRect();
@@ -382,8 +404,15 @@ export function mountPlaceUi(opts: {
     stage.setAim?.(xy ? picked : null, xy);
   }
 
+  /** The move mode: the robot whose menu's 「移動」 was pressed, until it is let go of. */
+  let moving: string | null = null;
+  const isMoving = (): boolean => moving !== null && moving === picked;
+  /** Whether a floor click can send it: a robot (not a thing) that drives. One not drawn yet is taken to. */
+  const canMove = (id: string): boolean => rowOf(id) !== null && !isItem(id) && stage.drives?.(id) !== false;
+
   function pick(id: string | null, at?: { x: number; y: number }): void {
     if (id !== picked) aim(null);
+    moving = null;
     picked = id;
     stage.setPicked(id);
     if (id && at) showMenu(at);
@@ -480,6 +509,13 @@ export function mountPlaceUi(opts: {
     showArmed();
     opts.say(word('replaceHint'));
   });
+  menuMove.addEventListener('click', () => {
+    const id = picked;
+    menu.hidden = true;
+    if (!id || playing() || !canMove(id)) return;
+    moving = id;
+    opts.say(word('moving'));
+  });
   menuRemove.addEventListener('click', () => {
     menu.hidden = true;
     if (picked && !playing()) void remove(picked);
@@ -532,8 +568,8 @@ export function mountPlaceUi(opts: {
     if (opts.busy?.()) { aim(null); return; }
     const over = robotAt(event.clientX, event.clientY);
     stage.setHovered(over?.id ?? null);
-    // A robot is picked and the pointer is on the floor: a click here sends it, so show where (PS.com updateMoveAim)
-    const sendable = picked !== null && rowOf(picked) !== null && !isItem(picked) && !playing() && !over && !select.value;
+    // In the move mode with the pointer on the floor: a click here sends it, so show where (PS.com updateMoveAim)
+    const sendable = isMoving() && picked !== null && canMove(picked) && !playing() && !over && !select.value;
     aim(sendable ? at() : null);
   });
   surface.addEventListener('pointerleave', () => { aim(null); hideSurface(); });
@@ -579,19 +615,20 @@ export function mountPlaceUi(opts: {
       return;
     }
     const hit = robotAt(event.clientX, event.clientY);
-    if (hit) {
+    const plan = clickPlan({ hit: hit?.id ?? null, selected: picked, moving: isMoving(), floor: point !== null });
+    if (plan === 'pick' && hit) {
       pick(hit.id, { x: event.clientX, y: event.clientY });
-      opts.say(playing() ? '' : word('picked'));
+      opts.say(playing() ? '' : word(canMove(hit.id) ? 'picked' : 'pickedStill'));
       return;
     }
-    const row = rowOf(picked);
-    if (row && point) {
+    if (plan === 'send' && picked && point) {
       if (playing()) { opts.say(word('gotoPlaying')); return; }
-      pick(null);
-      if (rows.find((r) => r.id === row.id) && !isItem(row.id)) await sendTo(row.id, point);
+      // The mode stays: the next click on the floor sends it on from there
+      aim(null);
+      if (canMove(picked)) await sendTo(picked, point);
       return;
     }
-    if (picked) { pick(null); opts.say(''); }
+    if (plan === 'clear') { pick(null); opts.say(''); }
   });
 
   // The right button is AR's cancel (PS.com onContextMenu): it puts a carried robot back and lets go

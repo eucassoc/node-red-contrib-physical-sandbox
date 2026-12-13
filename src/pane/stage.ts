@@ -25,6 +25,7 @@ import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, def
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
+import { DEFAULTS as DRIVE_DEFAULTS } from '../pscom/drive-defaults.js';
 import { poseOf } from '../pscom/solids.js';
 import type { Background3D, Background3DKind, MakeBackground3D } from './background-3d.js';
 
@@ -209,6 +210,8 @@ export interface PaneStage {
   carry(id: string, xy: [number, number] | null, height?: number): void;
   /** How far a robot reaches out from where it stands, over the floor [m] (at least the pick radius); null when not known. */
   footprintOf(id: string): number | null;
+  /** Whether a robot drives (the hub's rule, plugin/hand-drive.ts handSpecOf: by its bundle's locomotion); null while it is not drawn. */
+  drives(id: string): boolean | null;
   /** Where a device is drawn now on the floor (ROS x, y): its latest state, else its pose. */
   whereIs(id: string): [number, number] | null;
   /** The way a device faces now [rad about ROS +Z]: its latest state's yaw, else its pose's. */
@@ -797,6 +800,14 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     return held.get(id)?.size?.radius ?? null;
   }
 
+  function drives(id: string): boolean | null {
+    const data = held.get(id)?.robot?.data as { locomotion?: unknown } | undefined;
+    if (!data) return null;
+    // Nothing said: the hub drives it as a wheeled robot on assumed figures; a kind it has no figures for (Static) stays
+    if (typeof data.locomotion !== 'string' || !data.locomotion) return true;
+    return Object.hasOwn(DRIVE_DEFAULTS, data.locomotion);
+  }
+
   function headingOf(id: string): number | null {
     const h = held.get(id);
     return h ? h.holder.rotation.z : null;
@@ -1332,6 +1343,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setHovered,
     carry,
     footprintOf,
+    drives,
     whereIs,
     headingOf,
     missing: () => missingList.map((m) => ({ ...m })),
