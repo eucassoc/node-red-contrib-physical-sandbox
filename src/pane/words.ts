@@ -167,6 +167,19 @@ export const WORDS = {
   // playback
   saveSignIn: { ja: 'PS.com に保存するには、ps play・ps in ノードの設定の「PS.com アカウント」でログインしてください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, sign in with "PS.com account" in the settings of a ps play or ps in node. Until then a save is kept on this computer as not saved to PS.com' },
   playing: { ja: '再生中: {source}（{d} 秒）', en: 'Playing {source} ({d} s)' },
+  // a host that opens records itself (psbx's stage: the hub's status says `can.open`); the words of the two boxes are PS.com's
+  saveSignInPsbx: { ja: 'PS.com に保存するには、ターミナルで psbx login を実行してください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, run psbx login in a terminal. Until then a save is kept on this computer as not saved to PS.com' },
+  openRecord: { ja: '記録を開く…', en: 'Open a record…' },
+  sendTitle: { ja: 'ステージに送信', en: 'Send to the stage' },
+  sendPosition: { ja: '位置', en: 'Position' },
+  sendMotion: { ja: '動き', en: 'Motion' },
+  sendHint: { ja: '「位置」を外すと、置いてあるロボットは置いた場所のまま、記録の動きをします。', en: 'With Position off, the robots standing keep their places and move as the recording\'s did.' },
+  sendNothing: { ja: '「位置」か「動き」を選んでください', en: 'Choose Position or Motion' },
+  sendUnmatched: { ja: '置かれていないロボットの動きは送っていません（{names}）', en: 'The motion of robots that are not placed was not sent ({names})' },
+  openedPlaying: { ja: '{file} を開きました', en: 'Opened {file}' },
+  openNotRecord: { ja: '{file} は記録として開けませんでした', en: '{file} could not be opened as a record' },
+  stopPlaying: { ja: '停止', en: 'Stop' },
+  playAgain: { ja: 'もう一度再生', en: 'Play again' },
   // what is playing, when it is not a record of PS.com or a file (src/plugin/hub.ts)
   sourceAgent: { ja: 'エージェントのメッセージ', en: 'the agent\'s messages' },
   sourceRecord: { ja: '送られた記録', en: 'a record sent to the pane' },

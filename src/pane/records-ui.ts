@@ -28,6 +28,9 @@ export interface PaneStatus {
   /** The stream holds as many states as it keeps: later ones are shown, not recorded. */
   full?: boolean;
   defaultSite?: string;
+  /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
+  host?: string;
+  can?: { open?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
     mode: CollisionMode;
@@ -83,6 +86,14 @@ export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: 
   return { over: Boolean(opened && 'ref' in opened && opened.own === true && status?.login?.signedIn), asNew: true };
 }
 
+/** Whether the pane itself opens records (a host with no `ps play` node: psbx's stage). */
+export const openOffered = (status: PaneStatus | null): boolean => status?.can?.open === true;
+
+/** What 「記録を開く」 sends: the record, the name of its file, and the two boxes (位置, 動き). */
+export function openBody(record: unknown, file: string, boxes: { position: boolean; motion: boolean }): Json {
+  return { record, file, position: boxes.position, motion: boxes.motion };
+}
+
 export const recordingLine = (status: PaneStatus | null): string => word('recording', { n: Number(status?.recorded ?? 0) });
 
 export const fullLine = (status: PaneStatus | null): string | null => (status?.full ? word('recordingFull', { n: STREAM_MAX }) : null);
@@ -129,6 +140,8 @@ export const unsentLines = (status: PaneStatus | null): { name: string; text: st
 
 export interface RecordsUi {
   setStatus(status: PaneStatus): void;
+  /** Open a record given as its file's text (「記録を開く」, once a file is chosen). */
+  openText(text: string, file: string): Promise<void>;
 }
 
 export function mountRecordsUi(opts: {
@@ -192,6 +205,85 @@ export function mountRecordsUi(opts: {
   // Saving to PS.com needs the sign-in of the nodes' settings; until then a save is kept on this computer
   const saveSignIn = labelOf('saveSignIn', 'p');
   saveSignIn.className = 'ps-hint';
+  saveSignIn.dataset.word = 'saveSignIn';
+  // On psbx signing in is the command's: its hint is made when the hub says it is psbx (Node-RED's pane has none)
+  let saveSignInPsbx: HTMLElement | null = null;
+
+  // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
+
+  // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
+  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; boxes: () => { position: boolean; motion: boolean } };
+  let openUi: OpenUi | null = null;
+  const boxesNow = () => openUi?.boxes() ?? { position: true, motion: true };
+
+  /** What the hub answers a play with: the names of the record's robots that had no partner standing. */
+  const unmatchedOf = (answer: Json): string[] => (Array.isArray(answer.unmatched) ? answer.unmatched.filter((n: unknown) => typeof n === 'string') : []);
+
+  async function openText(text: string, file: string): Promise<void> {
+    const sent = boxesNow();
+    if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+    let record: unknown;
+    try { record = JSON.parse(text); } catch { record = null; }
+    if (typeof record !== 'object' || record === null || Array.isArray(record)) { say(word('openNotRecord', { file })); return; }
+    try {
+      const answer = await api.post('stream/play', openBody(record, file, sent));
+      const unmatched = unmatchedOf(answer);
+      const opened = word('openedPlaying', { file });
+      say(unmatched.length ? `${opened} ${word('sendUnmatched', { names: unmatched.join(word('nameSeparator')) })}` : opened);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  function makeOpenUi(): OpenUi {
+    const openBlock = el('div', 'ps-open');
+    const openRow = el('div', 'ps-row');
+    const openButton = buttonOf('openRecord');
+    const stopButton = buttonOf('stopPlaying');
+    const againButton = buttonOf('playAgain');
+    stopButton.hidden = true;
+    againButton.hidden = true;
+    openRow.append(openButton, stopButton, againButton);
+    // What of the record goes to the stage: PS.com's two boxes (record-send.js)
+    const sendRow = el('div', 'ps-row');
+    const sendTitle = labelOf('sendTitle', 'span');
+    sendTitle.className = 'ps-line';
+    const box = (name: 'position' | 'motion', key: 'sendPosition' | 'sendMotion') => {
+      const label = el('label', 'ps-check');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.name = name;
+      input.checked = true;
+      label.append(input, ' ', labelOf(key, 'span'));
+      return { label, input };
+    };
+    const positionBox = box('position', 'sendPosition');
+    const motionBox = box('motion', 'sendMotion');
+    sendRow.append(sendTitle, positionBox.label, motionBox.label);
+    const sendHint = labelOf('sendHint', 'p');
+    sendHint.className = 'ps-hint';
+    const fileInput = el('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json';
+    fileInput.hidden = true;
+    openBlock.append(openRow, sendRow, sendHint, fileInput);
+    const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
+
+    openButton.addEventListener('click', () => { fileInput.click(); });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = ''; // the same file can be chosen again
+      if (file) await openText(await file.text(), file.name);
+    });
+    stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
+    againButton.addEventListener('click', async () => {
+      const sent = boxes();
+      if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+      try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
+    });
+    return { block: openBlock, stop: stopButton, again: againButton, boxes };
+  }
+
   opts.saveRoot.append(openedText, recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
@@ -263,10 +355,29 @@ export function mountRecordsUi(opts: {
     }
     resendButton.hidden = unsent.length === 0;
 
-    saveSignIn.hidden = Boolean(status.login?.signedIn);
+    // Signing in is the nodes' on Node-RED, the command's on psbx
+    const signedIn = Boolean(status.login?.signedIn);
+    saveSignIn.hidden = signedIn || status.host === 'psbx';
+    if (status.host === 'psbx' && !saveSignInPsbx) {
+      saveSignInPsbx = labelOf('saveSignInPsbx', 'p');
+      saveSignInPsbx.className = 'ps-hint';
+      saveSignInPsbx.dataset.word = 'saveSignInPsbx';
+      saveSignIn.after(saveSignInPsbx);
+    }
+    if (saveSignInPsbx) saveSignInPsbx.hidden = signedIn || status.host !== 'psbx';
+
+    if (openOffered(status) && !openUi) {
+      openUi = makeOpenUi();
+      opts.saveRoot.prepend(openUi.block);
+    }
+    if (openUi) {
+      openUi.block.hidden = !openOffered(status);
+      openUi.stop.hidden = !status.playing;
+      openUi.again.hidden = Boolean(status.playing) || !status.opened;
+    }
   }
 
   onLang(() => { if (status) setStatus(status); });
 
-  return { setStatus };
+  return { setStatus, openText };
 }
