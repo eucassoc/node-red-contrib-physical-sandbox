@@ -30,7 +30,7 @@ export interface PaneStatus {
   defaultSite?: string;
   /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
   host?: string;
-  can?: { open?: boolean; trials?: boolean; pscom?: boolean };
+  can?: { open?: boolean; trials?: boolean; pscom?: boolean; compare?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
     mode: CollisionMode;

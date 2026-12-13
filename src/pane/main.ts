@@ -17,6 +17,7 @@ import { parseLatLon } from '../pscom/geo-frame.js';
 import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
 import { CameraError, listCameras, openCamera, type OpenCamera } from './video-source.js';
 import { createFeed } from './feed.js';
+import { mountCompareUi } from './compare-ui.js';
 
 type Json = Record<string, any>;
 
@@ -649,6 +650,17 @@ holdingRobot = () => place.holding();
 const saveMenu = barMenu('records');
 const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say });
 
+// 「比べる…」 in 記録 ▾, its two robots on the stage and its panel over it (compare-ui.ts): where the hub offers it
+const compare = mountCompareUi({
+  menuRoot: saveMenu.items,
+  panel: byId<HTMLDivElement>('ps-compare'),
+  api,
+  stage,
+  scene: () => scene,
+  say,
+  onStart: closeMenus,
+});
+
 // この映像をフローに流す (the ps frames node, 2026-12-12; PS.com's 「この絵を配る」): only while a ps frames
 // node is deployed, off until the person presses it, red while it is on (feed.ts)
 const feedButton = buttonOf('feed', 'ps-feed');
@@ -767,6 +779,7 @@ const handlers: PaneHandlers = {
     // A ps frames node deployed (or none): the button shows, and while pressed the picture goes
     feed.setFeed((status as PaneStatus).feed);
     records.setStatus(status as PaneStatus);
+    compare.setStatus(status as PaneStatus);
     setCameraHint(status as PaneStatus);
     flowTabs.setStatus(status);
     drawBands(status as PaneStatus);

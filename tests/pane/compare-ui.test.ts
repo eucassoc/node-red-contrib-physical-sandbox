@@ -1,0 +1,417 @@
+// 「比べる」 in the pane (src/pane/compare-ui.ts): offered where the hub says so, two records' motions of one
+// robot drawn twice on the stage, the numbers in a panel, two files written; nothing sent to the hub.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { compareOffered, mountCompareUi } from '../../src/pane/compare-ui.js';
+import { csvRows, csvText, jointsAt, motionOf, shownNumber } from '../../src/pane/compare-rules.js';
+import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
+import { armBundle } from '../pscom/helpers/robot-bundle.js';
+
+const arm = (id: string, extra: Record<string, unknown> = {}) => ({ id, product: 'physical-sandbox/arm:1', parent: 'site', ...extra });
+const moves = (id: string, shoulder: number[], gripper: number[]) => ({ deviceId: id, samples: shoulder.map((v, i) => ({ t: i, joints: { shoulder: v, gripper: gripper[i] } })) });
+const recordOf = (devices: unknown[], traces: unknown[], names?: Record<string, string>) => ({
+  schemaVersion: 3, equipment: { site: { id: 'local' }, devices }, ...(names ? { names } : {}), traces, routes: [],
+});
+const POSE = { xyz: [1, 2, 0], rpy: [0, 0, 0.5] };
+const A = recordOf([arm('arm-1', { pose: POSE })], [moves('arm-1', [0, 0.4, 0.8, 0.8], [0.04, 0.04, 0, 0])]);
+const B = recordOf([arm('arm-1', { pose: { xyz: [5, 5, 0], rpy: [0, 0, 0] } })], [moves('arm-1', [0, 0.2, 0.6, 1, 1], [0.04, 0.04, 0.04, 0, 0])]);
+const OFFERED = { recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true, compare: true } } as any;
+const OPENED = { ...OFFERED, opened: { file: 'a.record.json' } };
+
+/** The compare part mounted in jsdom over a fake hub and a fake stage, with what it asked, drew, said and wrote. */
+function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean } = {}) {
+  const dom = new JSDOM('<!doctype html><body><div id="menu"><div class="ps-open"></div><p id="after"></p></div><div id="panel" hidden></div></body>');
+  const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
+  Object.assign(globalThis, { document: dom.window.document, window: dom.window });
+  setLang(language);
+  const gets: string[] = [];
+  const posts: unknown[] = [];
+  const said: string[] = [];
+  const calls: unknown[][] = [];
+  const saved: { name: string; text: string; type: string }[] = [];
+  const frames: ((ms: number) => void)[] = [];
+  const hub = { opened: null as unknown };
+  const stageState = { picked: null as string | null };
+  const api = {
+    get: async (path: string) => { gets.push(path); return path === 'record/opened' && hub.opened ? hub.opened : {}; },
+    post: async (...args: unknown[]) => { posts.push(args); return {}; },
+    upload: async (...args: unknown[]) => { posts.push(args); return {}; },
+    url: (p: string) => p,
+  } as any;
+  const stage = {
+    addGhost: async (key: string, o: any) => { calls.push(['addGhost', key, o]); if (given.fails) throw new Error('no such robot'); return armBundle(); },
+    setGhostColour: (key: string, colour: string) => { calls.push(['setGhostColour', key, colour]); },
+    setGhostJoints: (key: string, joints: unknown) => { calls.push(['setGhostJoints', key, joints]); },
+    removeGhost: (key: string) => { calls.push(['removeGhost', key]); },
+    setHidden: (id: string | null) => { calls.push(['setHidden', id]); },
+    picked: () => stageState.picked,
+  };
+  const menu = dom.window.document.getElementById('menu')!;
+  const panel = dom.window.document.getElementById('panel')!;
+  const ui = mountCompareUi({
+    menuRoot: menu, panel, api, stage,
+    scene: () => (given.scene ?? { devices: [arm('arm-1')], names: { 'arm-1': 'arm-1' } }) as any,
+    say: (text) => { said.push(text); },
+    frame: (fn) => { frames.push(fn); return frames.length; },
+    cancelFrame: () => { frames.length = 0; },
+    save: (name, text, type) => { saved.push({ name, text, type }); },
+  });
+  /** Run the frame asked for last, at a time of the page's clock [ms]. */
+  const frameAt = (ms: number) => { const fn = frames.pop(); assert.ok(fn, 'a frame was asked for'); frames.length = 0; fn(ms); };
+  const button = (key: string) => (menu.querySelector(`[data-word="${key}"]`) ?? panel.querySelector(`[data-word="${key}"]`)) as HTMLButtonElement | null;
+  const row = (name: string) => panel.querySelector(`[data-row="${name}"]`) as HTMLElement | null;
+  const last = (what: string, key?: string) => calls.filter((c) => c[0] === what && (key === undefined || c[1] === key)).at(-1);
+  const done = () => {
+    setLang(null);
+    forgetLangListeners();
+    dom.window.close();
+    for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
+  };
+  return { ui, menu, panel, gets, posts, said, calls, saved, frames, frameAt, hub, stageState, button, row, last, done, window: dom.window };
+}
+
+const text = (record: unknown) => JSON.stringify(record);
+
+test('比べる is offered only where the hub says it can: an older hub shows nothing new', () => {
+  assert.equal(compareOffered(null), false);
+  assert.equal(compareOffered({ recorded: 0 }), false);
+  assert.equal(compareOffered({ host: 'psbx', can: { open: true } } as any), false);
+  assert.equal(compareOffered({ can: { compare: true } } as any), true);
+  const m = mounted();
+  try {
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null });
+    assert.equal(m.button('compare'), null);
+    assert.equal(m.menu.children.length, 2, 'nothing added to the menu');
+    m.ui.setStatus(OFFERED);
+    const button = m.button('compare')!;
+    assert.equal(button.textContent, '比べる…');
+    assert.equal(button.closest('.ps-compare-start')!.previousElementSibling!.className, 'ps-open', 'under 「記録を開く」');
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null });
+    assert.equal((button.closest('.ps-compare-start') as HTMLElement).hidden, true);
+    m.ui.setStatus(OFFERED);
+    assert.equal((button.closest('.ps-compare-start') as HTMLElement).hidden, false);
+    assert.equal(m.menu.querySelectorAll('[data-word="compare"]').length, 1, 'made once');
+  } finally { m.done(); }
+});
+
+test('with a record opened, the file chosen is B: the robot is drawn twice at A\'s place, the scene\'s own hidden, and nothing goes to the hub', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.button('compare')!.click();
+    assert.equal(m.menu.querySelector('.ps-compare-ask')!.textContent, word('compareChooseB'));
+    await m.ui.chosen(text(B), 'b.record.json');
+    assert.deepEqual(m.gets, ['record/opened']);
+    assert.deepEqual(m.posts, [], 'nothing is sent');
+    const ghosts = m.calls.filter((c) => c[0] === 'addGhost');
+    assert.deepEqual(ghosts, [
+      ['addGhost', 'compare-a', { product: 'physical-sandbox/arm:1', pose: POSE, colour: '#ff8a3d' }],
+      ['addGhost', 'compare-b', { product: 'physical-sandbox/arm:1', pose: POSE, colour: '#3d8bff' }],
+    ]);
+    assert.deepEqual(m.last('setHidden'), ['setHidden', 'arm-1']);
+    assert.equal(m.ui.comparing(), true);
+    assert.equal(m.panel.hidden, false);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'b.record.json']);
+    assert.equal(m.said.at(-1), word('compareStarted', { a: 'a.record.json', b: 'b.record.json' }));
+    // both posed at the start of the common clock
+    assert.deepEqual(m.last('setGhostJoints', 'compare-a'), ['setGhostJoints', 'compare-a', { shoulder: 0, gripper: 0.04 }]);
+    assert.deepEqual(m.last('setGhostJoints', 'compare-b'), ['setGhostJoints', 'compare-b', { shoulder: 0, gripper: 0.04 }]);
+    // the slider runs to the longer of the two
+    assert.equal((m.panel.querySelector('input[type=range]') as HTMLInputElement).max, '4');
+  } finally { m.done(); }
+});
+
+test('with no record opened the chooser asks for A first, then B', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus(OFFERED);
+    m.button('compare')!.click();
+    const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
+    assert.equal(ask.hidden, false);
+    assert.equal(ask.textContent, word('compareChooseA'));
+    await m.ui.chosen(text(A), 'first.json');
+    assert.equal(ask.textContent, word('compareChooseB'));
+    assert.equal(m.said.at(-1), word('compareChooseB'));
+    assert.equal(m.ui.comparing(), false);
+    await m.ui.chosen(text(B), 'second.json');
+    assert.equal(m.ui.comparing(), true);
+    assert.equal(ask.hidden, true);
+    assert.deepEqual(m.gets, [], 'the hub is not asked: no record is opened');
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['first.json', 'second.json']);
+    // pressed again: A is asked for anew
+    m.button('compare')!.click();
+    assert.equal(ask.textContent, word('compareChooseA'));
+  } finally { m.done(); }
+});
+
+test('the status says a record is opened but the hub has none to give: the file chosen is A, and B is asked for', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus(OPENED);
+    m.button('compare')!.click();
+    await m.ui.chosen(text(A), 'first.json');
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.said.at(-1), word('compareChooseB'));
+    await m.ui.chosen(text(B), 'second.json');
+    assert.equal(m.ui.comparing(), true);
+  } finally { m.done(); }
+});
+
+test('a file that is not a version 3 record is refused in words, and so is a pair with no robot to compare', async () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.button('compare')!.click();
+    await m.ui.chosen('{not json', 'broken.json');
+    assert.equal(m.said.at(-1), word('compareNotRecord', { file: 'broken.json' }));
+    await m.ui.chosen(text({ ...B, schemaVersion: 2 }), 'old.json');
+    assert.equal(m.said.at(-1), word('compareNotRecord', { file: 'old.json' }));
+    // B holds another product
+    await m.ui.chosen(text(recordOf([{ id: 'x', product: 'acme/arm:1' }], [moves('x', [0, 1], [0, 0])])), 'other.json');
+    assert.equal(m.said.at(-1), word('compareNoRobot'));
+    // B's robot does not move its joints
+    await m.ui.chosen(text(recordOf([arm('arm-1')], [])), 'still.json');
+    assert.equal(m.said.at(-1), word('compareNoRobot'));
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.calls.length, 0, 'the stage is not touched');
+    assert.equal(m.panel.hidden, true);
+  } finally { m.done(); }
+});
+
+test('of several robots the picked one is compared; with none picked the first, and the pane says which', async () => {
+  const two = (shift: number) => recordOf(
+    [arm('left', { pose: POSE }), arm('right', { pose: { xyz: [3, 0, 0], rpy: [0, 0, 0] } })],
+    [moves('left', [0, 0.4 + shift, 0.8], [0.04, 0.04, 0]), moves('right', [0, 0.1 + shift, 0.2], [0.04, 0.04, 0])],
+  );
+  const scene = { devices: [arm('left'), arm('right')], names: { left: 'left', right: 'right' } };
+  const m = mounted('ja', { scene });
+  try {
+    m.ui.setStatus(OPENED);
+    m.hub.opened = { record: two(0), source: { ref: 'ada/pick', version: '2', own: true } };
+    await m.ui.chosen(text(two(0.1)), 'b.json');
+    assert.equal(m.said.at(-1), word('compareUsing', { name: 'left' }));
+    assert.deepEqual(m.last('setHidden'), ['setHidden', 'left']);
+    assert.equal(m.panel.querySelector('.ps-compare-label')!.textContent, 'ada/pick:2');
+
+    m.stageState.picked = 'right';
+    await m.ui.chosen(text(two(0.1)), 'b.json');
+    assert.equal(m.said.at(-1), word('compareStarted', { a: 'ada/pick:2', b: 'b.json' }));
+    assert.deepEqual(m.last('setHidden'), ['setHidden', 'right']);
+    assert.deepEqual((m.last('addGhost', 'compare-a')![2] as any).pose, { xyz: [3, 0, 0], rpy: [0, 0, 0] });
+    // the comparison before was taken away first
+    assert.ok(m.calls.some((c) => c[0] === 'removeGhost' && c[1] === 'compare-a'));
+  } finally { m.done(); }
+});
+
+test('a robot that does not stand in the scene is compared all the same: nothing is hidden', async () => {
+  const m = mounted('ja', { scene: { devices: [], names: {} } });
+  try {
+    m.ui.setStatus(OFFERED);
+    m.button('compare')!.click();
+    await m.ui.chosen(text(A), 'a.json');
+    await m.ui.chosen(text(B), 'b.json');
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual(m.last('setHidden'), ['setHidden', null]);
+  } finally { m.done(); }
+});
+
+test('a robot that cannot be drawn, or motions that cannot be compared, are said and leave the stage as it was', async () => {
+  const m = mounted('ja', { fails: true });
+  try {
+    m.ui.setStatus(OFFERED);
+    m.button('compare')!.click();
+    await m.ui.chosen(text(A), 'a.json');
+    await m.ui.chosen(text(B), 'b.json');
+    assert.equal(m.said.at(-1), word('notDrawn', { product: 'physical-sandbox/arm:1' }));
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.panel.hidden, true);
+    assert.equal(m.calls.some((c) => c[0] === 'setHidden' && c[1] !== null), false);
+  } finally { m.done(); }
+
+  const n = mounted();
+  try {
+    n.ui.setStatus(OFFERED);
+    n.button('compare')!.click();
+    await n.ui.chosen(text(A), 'a.json');
+    // B names another joint
+    const other = recordOf([arm('arm-1')], [{ deviceId: 'arm-1', samples: [{ t: 0, joints: { elbow: 0 } }, { t: 1, joints: { elbow: 1 } }] }]);
+    await n.ui.chosen(text(other), 'b.json');
+    assert.equal(n.said.at(-1), word('compareDifferentJoints'));
+    assert.equal(n.ui.comparing(), false);
+    assert.deepEqual(n.calls.slice(-2), [['removeGhost', 'compare-a'], ['removeGhost', 'compare-b']]);
+    assert.equal(n.calls.some((c) => c[0] === 'setHidden' && c[1] !== null), false);
+  } finally { n.done(); }
+});
+
+/** A comparison of A and B under way. */
+async function comparing(language = 'ja') {
+  const m = mounted(language);
+  m.ui.setStatus(OFFERED);
+  m.button('compare')!.click();
+  await m.ui.chosen(text(A), 'a.json');
+  await m.ui.chosen(text(B), 'b.json');
+  return m;
+}
+
+test('the page\'s own clock plays both from the start: each posed from its record at the same time, the shorter holding its end', async () => {
+  const m = await comparing();
+  try {
+    const [ma, mb] = [motionOf(A, 'arm-1')!, motionOf(B, 'arm-1')!];
+    const seek = m.panel.querySelector('input[type=range]') as HTMLInputElement;
+    assert.equal(m.button('pause')!.textContent, word('pause'), 'playing');
+    m.frameAt(1000);
+    m.frameAt(2500);
+    assert.deepEqual(m.last('setGhostJoints', 'compare-a')![2], jointsAt(ma, 1.5));
+    assert.deepEqual(m.last('setGhostJoints', 'compare-b')![2], jointsAt(mb, 1.5));
+    assert.equal(Number(seek.value), 1.5);
+    assert.match(m.panel.querySelector('.ps-compare-clock')!.textContent!, /1\.50/);
+    // paused: the clock stands
+    m.button('pause')!.click();
+    assert.equal(m.button('play')!.textContent, word('play'));
+    assert.equal(m.frames.length, 0);
+    // played again, to the end: A (3 s) holds its last pose while B (4 s) goes on, then it stops
+    m.button('play')!.click();
+    m.frameAt(5000);
+    m.frameAt(7000);
+    assert.equal(Number(seek.value), 3.5);
+    assert.deepEqual(m.last('setGhostJoints', 'compare-a')![2], jointsAt(ma, 3));
+    assert.deepEqual(m.last('setGhostJoints', 'compare-b')![2], jointsAt(mb, 3.5));
+    m.frameAt(9000);
+    assert.equal(Number(seek.value), 4);
+    assert.ok(m.button('play'), 'stopped at the end');
+    assert.equal(m.frames.length, 0);
+    // played from the end: from the start again
+    m.button('play')!.click();
+    m.frameAt(20000);
+    assert.equal(Number(seek.value), 0);
+    assert.equal(m.gets.length + m.posts.length, 0, 'no hub call');
+  } finally { m.done(); }
+});
+
+test('the slider moves both; a click on the largest gap goes to its time and pauses', async () => {
+  const m = await comparing();
+  try {
+    const [ma, mb] = [motionOf(A, 'arm-1')!, motionOf(B, 'arm-1')!];
+    const seek = m.panel.querySelector('input[type=range]') as HTMLInputElement;
+    seek.value = '2.5';
+    seek.dispatchEvent(new m.window.Event('input'));
+    assert.deepEqual(m.last('setGhostJoints', 'compare-a')![2], jointsAt(ma, 2.5));
+    assert.deepEqual(m.last('setGhostJoints', 'compare-b')![2], jointsAt(mb, 2.5));
+    const result = m.ui.result()!;
+    const max = m.row('toolMax')!;
+    max.click();
+    assert.equal(Number(seek.value), result.tool_deviation_m.at_s);
+    assert.deepEqual(m.last('setGhostJoints', 'compare-b')![2], jointsAt(mb, result.tool_deviation_m.at_s));
+    assert.ok(m.button('play'), 'paused');
+    assert.equal(m.frames.length, 0);
+    // the chart's marker stands at that time
+    const marker = m.panel.querySelector('.ps-compare-marker')!;
+    const width = Number(m.panel.querySelector('svg')!.getAttribute('viewBox')!.split(' ')[2]);
+    assert.equal(Number(marker.getAttribute('x1')), Math.round((result.tool_deviation_m.at_s / 4) * width * 100) / 100);
+    assert.ok(m.panel.querySelector('svg path')!.getAttribute('d')!.startsWith('M0,'));
+  } finally { m.done(); }
+});
+
+test('the table: the tool gap, the path shape, the durations, the jerk, the grasps, each joint, and what is not known yet with its reason', async () => {
+  const m = await comparing();
+  try {
+    const d = m.ui.result()!;
+    const cell = (name: string) => m.row(name)!.querySelector('td')!.textContent!;
+    const head = (name: string) => m.row(name)!.querySelector('th')!.textContent!;
+    assert.equal(head('toolMax'), '手先のずれ（最大）');
+    assert.equal(cell('toolMax'), word('compareMaxValue', { v: shownNumber(d.tool_deviation_m.max), t: d.tool_deviation_m.at_s.toFixed(2) }));
+    assert.equal(head('toolMean'), '手先のずれ（平均）');
+    assert.equal(head('shape'), '道の形のずれ');
+    assert.equal(head('duration'), '長さ');
+    assert.equal(cell('duration'), word('compareDurationValue', { a: '3.00', b: '4.00', diff: '1.00' }));
+    assert.equal(head('jerk'), 'なめらかさ（躍度）');
+    assert.equal(head('grasps'), 'つかむ瞬間');
+    assert.equal(cell('grasps'), word('compareGraspCounts', { a: 1, b: 1 }));
+    assert.equal(head('grasp-0'), word('compareGraspN', { n: 1 }));
+    assert.equal(head('joints'), '関節');
+    assert.equal(head('joint-shoulder'), 'shoulder');
+    assert.match(cell('joint-shoulder'), /rad/);
+    assert.ok(m.row('joint-gripper'));
+    assert.equal(head('unknown'), 'まだ分からない物');
+    for (const name of ['clearance', 'reach', 'world']) assert.equal(cell(`unknown-${name}`), word('compareWhyDepth'));
+    assert.equal(m.row('unknown-grasps'), null, 'the grasps were found');
+  } finally { m.done(); }
+});
+
+test('each of the two colours is changed from eight swatches or freely, on the stage and in the panel', async () => {
+  const m = await comparing();
+  try {
+    const sides = [...m.panel.querySelectorAll('.ps-compare-side')] as HTMLElement[];
+    assert.equal(sides.length, 2);
+    const swatch = sides[1].querySelector('.ps-compare-swatch') as HTMLButtonElement;
+    const palette = sides[1].querySelector('.ps-compare-palette') as HTMLElement;
+    assert.equal(palette.hidden, true);
+    swatch.click();
+    assert.equal(palette.hidden, false);
+    const colours = [...palette.querySelectorAll('button[data-colour]')] as HTMLButtonElement[];
+    assert.equal(colours.length, 8);
+    colours[2].click();
+    assert.deepEqual(m.last('setGhostColour'), ['setGhostColour', 'compare-b', colours[2].dataset.colour]);
+    assert.equal(swatch.dataset.colour, colours[2].dataset.colour);
+    const free = palette.querySelector('input[type=color]') as HTMLInputElement;
+    free.value = '#123456';
+    free.dispatchEvent(new m.window.Event('input'));
+    assert.deepEqual(m.last('setGhostColour'), ['setGhostColour', 'compare-b', '#123456']);
+    // A's own
+    (sides[0].querySelector('.ps-compare-swatch') as HTMLButtonElement).click();
+    (sides[0].querySelectorAll('button[data-colour]')[3] as HTMLButtonElement).click();
+    assert.equal(m.last('setGhostColour')![1], 'compare-a');
+  } finally { m.done(); }
+});
+
+test('比較を書き出す saves compare.json (the comparison) and compare.csv (its rows) from the browser', async () => {
+  const m = await comparing();
+  try {
+    m.button('compareExport')!.click();
+    assert.deepEqual(m.saved.map((f) => [f.name, f.type]), [['compare.json', 'application/json'], ['compare.csv', 'text/csv']]);
+    const d = m.ui.result()!;
+    assert.deepEqual(JSON.parse(m.saved[0].text), JSON.parse(JSON.stringify(d)));
+    assert.equal(m.saved[1].text, csvText(csvRows(d)));
+    assert.ok(m.saved[1].text.startsWith('item,value,unit,at_s,note\r\n'));
+    assert.equal(m.posts.length, 0);
+    assert.equal(m.said.at(-1), word('compareExported'));
+  } finally { m.done(); }
+});
+
+test('比べるのをやめる takes the two robots and the panel away and shows the scene\'s own again', async () => {
+  const m = await comparing();
+  try {
+    m.calls.length = 0;
+    m.button('compareStop')!.click();
+    assert.deepEqual(m.calls, [['removeGhost', 'compare-a'], ['removeGhost', 'compare-b'], ['setHidden', null]]);
+    assert.equal(m.panel.hidden, true);
+    assert.equal(m.panel.children.length, 0);
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.frames.length, 0);
+    assert.equal(m.ui.result(), null);
+  } finally { m.done(); }
+});
+
+test('in English nothing of it is Japanese, and a grasp that was not found is said with why', async () => {
+  const m = mounted('en');
+  try {
+    m.ui.setStatus(OFFERED);
+    assert.equal(m.button('compare')!.textContent, 'Compare…');
+    m.button('compare')!.click();
+    assert.doesNotMatch(m.menu.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
+    const noGrip = (id: string, values: number[]) => ({ deviceId: id, samples: values.map((v, i) => ({ t: i, joints: { shoulder: v } })) });
+    await m.ui.chosen(text(recordOf([arm('arm-1')], [noGrip('arm-1', [0, 0.4, 0.8, 0.8])])), 'a.json');
+    await m.ui.chosen(text(recordOf([arm('arm-1')], [noGrip('arm-1', [0, 0.2, 0.6, 1, 1])])), 'b.json');
+    assert.equal(m.row('unknown-grasps')!.querySelector('td')!.textContent, word('compareWhyNoGripper'));
+    assert.doesNotMatch(m.panel.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
+    assert.match(m.panel.textContent ?? '', /Tool-tip gap \(max\)/);
+    assert.equal(m.button('compareStop')!.textContent, 'Stop comparing');
+    assert.equal(m.button('compareExport')!.textContent, 'Export the comparison');
+    // the language changes: the panel is written again
+    setLang('ja');
+    assert.match(m.panel.textContent ?? '', /手先のずれ（最大）/);
+  } finally { m.done(); }
+});

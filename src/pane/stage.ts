@@ -28,6 +28,7 @@ import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
 import { DEFAULTS as DRIVE_DEFAULTS } from '../pscom/drive-defaults.js';
 import { poseOf } from '../pscom/solids.js';
 import type { Background3D, Background3DKind, MakeBackground3D } from './background-3d.js';
+import { bare, isColour } from './compare-rules.js';
 
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -204,6 +205,25 @@ export interface PaneStage {
   robotAt(clientX: number, clientY: number): string | null;
   /** The picked robot (a device id): a solid orange ring at its feet, as PS.com's selection ring; null for none. */
   setPicked(id: string | null): void;
+  /** The robot picked now (a device id), or null. */
+  picked(): string | null;
+  /**
+   * A ghost (「比べる」): a robot drawn see-through in one colour at a pose (ROS), beside the scene's
+   * devices and not one of them, under a key of the caller's. Its bundle is the stage's own when it
+   * holds a robot of that product (a version apart is the same), else resolved and fetched as a
+   * device's. Resolves with the bundle; rejects when the robot cannot be had. One asked for again
+   * under its key takes the place of the one before.
+   */
+  addGhost(key: string, o: { product: string; pose: { xyz: Xyz; rpy: Xyz }; colour: string }): Promise<Json>;
+  /** A ghost's colour (`#rrggbb`). */
+  setGhostColour(key: string, colour: string): void;
+  /** A ghost's joints by name; one it does not have is passed over. */
+  setGhostJoints(key: string, joints: Record<string, number>): void;
+  removeGhost(key: string): void;
+  /** For tests: a ghost's joint value. */
+  ghostJointOf(key: string, name: string): number | undefined;
+  /** Hide one of the scene's devices (while its ghosts stand in its place), or none (null): the one hidden before is shown again. */
+  setHidden(id: string | null): void;
   /** The robot under the pointer: an orange dashed ring at its feet, as PS.com's hover ring; null for none. */
   setHovered(id: string | null): void;
   /** A robot carried by hand: drawn see-through (45 %) at `xy` (ROS x, y); null puts it back where it was. */
@@ -249,6 +269,8 @@ const DEFAULT_BOX: Xyz = [0.2, 0.2, 0.2];
 const DEFAULT_BOX_COLOUR = '#8a8a8a';
 /** How far the eye may turn up or down round a 3D background whose up is not known yet [rad]. */
 const FREE_ELEVATION = 1.45;
+/** How see-through a ghost is: two of them over each other are both seen. */
+const GHOST_OPACITY = 0.55;
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isXyz = (v: unknown): v is Xyz => Array.isArray(v) && v.length === 3 && v.every(isNumber);
@@ -533,6 +555,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         holder.name = `device:${device.id}`;
         holder.rotation.order = 'ZYX';
         const isItem = device.type === 'item';
+        holder.visible = device.id !== hiddenId;
         h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null };
         held.set(device.id, h);
         if (isItem) { holder.add(boxOf(device)); site.add(holder); measure(h); }
@@ -761,6 +784,78 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     }
   }
   function setPicked(id: string | null): void { if (id !== pickedId) { pickedId = id; showRings(); } }
+
+  // ---- ghosts: robots drawn see-through beside the scene's, and the device hidden under them (「比べる」) ----
+
+  const ghosts = new Map<string, { holder: any; robot: any; material: any }>();
+  /** A ghost whose build finished after it was taken away or asked for again is thrown away. */
+  const ghostBuilds = new Map<string, number>();
+  let hiddenId: string | null = null;
+
+  function removeGhost(key: string): void {
+    ghostBuilds.delete(key);
+    const ghost = ghosts.get(key);
+    if (!ghost) return;
+    ghost.holder.parent?.remove(ghost.holder);
+    disposeObject(ghost.holder);
+    ghost.material.dispose();
+    ghosts.delete(key);
+  }
+
+  async function addGhost(key: string, o: { product: string; pose: { xyz: Xyz; rpy: Xyz }; colour: string }): Promise<Json> {
+    removeGhost(key);
+    const mine = ++generation;
+    ghostBuilds.set(key, mine);
+    // The stage's own robot of that product, if it holds one: its bundle, and its files for the meshes
+    const own = [...held.values()].find((h) => h.robot && bare(h.device.product) === bare(o.product));
+    const product = own ? String(own.device.product) : o.product;
+    const { bundleUrl, meshUrl } = await opts.resolveBundle(product);
+    let bundle: Json | undefined = own?.robot.data;
+    if (!bundle) {
+      const response = await fetchImpl(bundleUrl);
+      if (!response.ok) throw new Error(`${bundleUrl}: ${response.status}`);
+      bundle = (await response.json()) as Json;
+    }
+    const robot = await build.buildRobot(bundle, { meshUrlOf: meshUrl, fetchImpl, label: product });
+    if (ghostBuilds.get(key) !== mine) { disposeObject(robot.object); return bundle; }
+    // Every mesh in the one see-through colour; its own materials are let go (a ghost never shows them)
+    const material = new THREE.MeshStandardMaterial({ color: isColour(o.colour) ? o.colour : '#888888', transparent: true, opacity: GHOST_OPACITY, depthWrite: false, metalness: 0.1, roughness: 0.6 });
+    robot.rosRoot.traverse((node: any) => {
+      if (!node.isMesh || !node.material) return;
+      for (const was of [node.material].flat()) was.dispose?.();
+      node.material = material;
+    });
+    const holder = new THREE.Group();
+    holder.name = `ghost:${key}`;
+    holder.position.set(o.pose.xyz[0], o.pose.xyz[1], o.pose.xyz[2]);
+    holder.rotation.set(o.pose.rpy[0], o.pose.rpy[1], o.pose.rpy[2], 'ZYX');
+    // As a device: the builder's lift onto the floor is ROS +Z here
+    const lift = new THREE.Group();
+    lift.name = 'lift';
+    lift.position.z = robot.object.position.y;
+    lift.add(robot.rosRoot);
+    holder.add(lift);
+    site.add(holder);
+    ghosts.set(key, { holder, robot, material });
+    return bundle;
+  }
+
+  function setGhostColour(key: string, colour: string): void {
+    if (isColour(colour)) ghosts.get(key)?.material.color.set(colour);
+  }
+
+  function setGhostJoints(key: string, joints: Record<string, number>): void {
+    const robot = ghosts.get(key)?.robot;
+    if (!robot) return;
+    for (const [name, value] of Object.entries(joints ?? {})) {
+      if (isNumber(value) && robot.jointNodes.has(name)) robot.setJoint(name, value);
+    }
+  }
+
+  function setHidden(id: string | null): void {
+    hiddenId = id;
+    for (const h of held.values()) h.holder.visible = h.device.id !== hiddenId;
+  }
   function setHovered(id: string | null): void { if (id !== hoveredId) { hoveredId = id; showRings(); } }
 
   /** A carried robot's own materials, put back when it is let go. */
@@ -900,7 +995,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     scene.updateMatrixWorld(true);
     const standing: Standing[] = [];
     for (const h of held.values()) {
-      if (!h.size) continue;
+      if (!h.size || !h.holder.visible) continue;
       const at = h.holder.getWorldPosition(new THREE.Vector3());
       standing.push({ id: h.device.id, at: [at.x, at.y, at.z], radius: h.size.radius, height: h.size.height });
     }
@@ -1340,6 +1435,13 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     setAim,
     robotAt,
     setPicked,
+    picked: () => pickedId,
+    addGhost,
+    setGhostColour,
+    setGhostJoints,
+    removeGhost,
+    ghostJointOf: (key, name) => ghosts.get(key)?.robot.jointNodes.get(name)?.value,
+    setHidden,
     setHovered,
     carry,
     footprintOf,
@@ -1362,6 +1464,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       for (const [type, fn] of handlers) canvas.removeEventListener?.(type, fn);
       observer?.disconnect();
       for (const h of held.values()) unmark(h);
+      for (const ghost of ghosts.values()) ghost.material.dispose();
       disposeObject(scene);
       markMaterials.hit.dispose();
       markMaterials.stopped.dispose();

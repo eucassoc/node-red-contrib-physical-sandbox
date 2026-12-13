@@ -957,3 +957,129 @@ test('whether a robot drives is told by its bundle\'s locomotion; not before it 
     assert.equal(stage.drives('nobody'), null);
   }
 });
+
+// ---- 「比べる」: two see-through robots beside the scene's (2026-12-13) ----
+
+const ghostMeshes = (stage: any, key: string) => {
+  const meshes: any[] = [];
+  stage.scene.getObjectByName(`ghost:${key}`)?.traverse((o: any) => { if (o.isMesh) meshes.push(o); });
+  return meshes;
+};
+
+test('a ghost is a robot built from its bundle at a pose, see-through in one colour, posed by joints, and taken away', async () => {
+  const { stage } = makeStage();
+  const bundle = await stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose: { xyz: [1, 2, 0.5], rpy: [0, 0, 0.7] }, colour: '#ff8a3d' });
+  assert.deepEqual(bundle.joints.map((j: any) => j.name), armBundle().joints.map((j) => j.name), 'the robot\'s own bundle is handed back');
+  const holder = stage.scene.getObjectByName('ghost:a');
+  assert.equal(holder.parent.name, 'site');
+  assert.deepEqual(holder.position.toArray(), [1, 2, 0.5]);
+  assert.equal(holder.rotation.order, 'ZYX');
+  close(holder.rotation.z, 0.7, 'yaw');
+  assert.ok(holder.getObjectByName('lift'), 'lifted onto the floor as a device is');
+  const meshes = ghostMeshes(stage, 'a');
+  assert.ok(meshes.length > 0);
+  for (const mesh of meshes) {
+    assert.equal(mesh.material.color.getHexString(), 'ff8a3d');
+    assert.equal(mesh.material.transparent, true);
+    assert.ok(mesh.material.opacity > 0 && mesh.material.opacity < 1);
+  }
+  assert.deepEqual(holders(stage), [], 'not one of the scene\'s devices');
+
+  stage.setGhostJoints('a', { shoulder: 0.5, gripper: 0.02, nobody: 1, elbow: NaN });
+  close(stage.ghostJointOf('a', 'shoulder')!, 0.5, 'shoulder');
+  close(stage.ghostJointOf('a', 'gripper')!, 0.02, 'gripper');
+  assert.equal(stage.ghostJointOf('a', 'nobody'), undefined);
+
+  stage.setGhostColour('a', '#3d8bff');
+  assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === '3d8bff'));
+  stage.setGhostColour('a', 'blue');
+  assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === '3d8bff'), 'a colour that is not one is not taken');
+
+  stage.removeGhost('a');
+  assert.equal(stage.scene.getObjectByName('ghost:a'), undefined);
+  stage.removeGhost('a');
+  stage.setGhostJoints('a', { shoulder: 1 });
+  stage.setGhostColour('a', '#000000');
+  assert.equal(stage.ghostJointOf('a', 'shoulder'), undefined);
+});
+
+test('a ghost\'s bundle is the stage\'s own when it holds that product (a version apart is the same), else fetched as a device\'s is', async () => {
+  const calls: string[] = [];
+  const resolved: string[] = [];
+  const { stage } = makeStage({ fetchImpl: catalogFetch({ calls } as any), resolveBundle: async (product: string) => { resolved.push(product); return armResolve(); } });
+  const bundles = () => calls.filter((url) => url.endsWith('bundle.json')).length;
+  await stage.addGhost('alone', { product: 'physical-sandbox/arm', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#ff8a3d' });
+  assert.equal(bundles(), 1, 'fetched: the stage holds no such robot');
+  assert.deepEqual(resolved, ['physical-sandbox/arm']);
+
+  await stage.setScene(scene([arm()]));
+  assert.equal(bundles(), 2);
+  const own = stage.scene.getObjectByName('device:arm-1');
+  const ownMaterials: any[] = [];
+  own.traverse((o: any) => { if (o.isMesh) ownMaterials.push(o.material); });
+  const bundle = await stage.addGhost('a', { product: 'physical-sandbox/arm', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#ff8a3d' });
+  assert.equal(bundles(), 2, 'not fetched again');
+  assert.equal(resolved.at(-1), 'physical-sandbox/arm:1', 'its files are the standing robot\'s');
+  assert.equal(bundle.rootLink, 'base');
+  // the scene's robot keeps its own look and its own joints
+  stage.setGhostJoints('a', { shoulder: 0.9 });
+  close(stage.jointOf('arm-1', 'shoulder')!, 0, 'the device\'s shoulder');
+  const after: any[] = [];
+  own.traverse((o: any) => { if (o.isMesh) after.push(o.material); });
+  assert.deepEqual(after, ownMaterials);
+  assert.ok(after.every((m) => !ghostMeshes(stage, 'a').some((g) => g.material === m)));
+});
+
+test('a ghost asked for again under its key takes the place of the one before; one that cannot be had leaves nothing', async () => {
+  const { stage } = makeStage({ resolveBundle: async (product: string) => { if (product === 'gone/robot:1') throw new Error('no such robot'); return armResolve(); } });
+  const pose = { xyz: [0, 0, 0] as [number, number, number], rpy: [0, 0, 0] as [number, number, number] };
+  await stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose, colour: '#ff8a3d' });
+  await stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose: { ...pose, xyz: [3, 0, 0] }, colour: '#ff8a3d' });
+  const found: any[] = [];
+  stage.scene.traverse((o: any) => { if (o.name === 'ghost:a') found.push(o); });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].position.x, 3);
+  await assert.rejects(stage.addGhost('b', { product: 'gone/robot:1', pose, colour: '#3d8bff' }), /no such robot/);
+  assert.equal(stage.scene.getObjectByName('ghost:b'), undefined);
+  assert.deepEqual(stage.missing(), [], 'a ghost is not a device that is missing');
+});
+
+test('a ghost taken away while it is being built is not drawn', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  const { stage } = makeStage({ resolveBundle: async () => { await gate; return armResolve(); } });
+  const building = stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#ff8a3d' });
+  stage.removeGhost('a');
+  release();
+  await building;
+  assert.equal(ghostMeshes(stage, 'a').length, 0);
+  assert.equal(stage.scene.getObjectByName('ghost:a'), undefined);
+});
+
+test('a device can be hidden and shown again: hidden it is not drawn and not found by a click, also after the scene comes again', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm({ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } })]));
+  stage.layout();
+  const feet = stage.pagePointOf([0, 0])!;
+  stage.setHidden('arm-1');
+  assert.equal(stage.scene.getObjectByName('device:arm-1').visible, false);
+  assert.equal(stage.robotAt(feet.x, feet.y), null);
+  // built again (its look changed): still hidden
+  await stage.setScene(scene([arm({ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, render: { tint: 1 } })]));
+  assert.equal(stage.scene.getObjectByName('device:arm-1').visible, false);
+  stage.setHidden(null);
+  assert.equal(stage.scene.getObjectByName('device:arm-1').visible, true);
+  assert.equal(stage.robotAt(feet.x, feet.y), 'arm-1');
+  stage.setHidden('nobody');
+  assert.equal(stage.scene.getObjectByName('device:arm-1').visible, true);
+});
+
+test('the stage says which robot is picked', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm()]));
+  assert.equal(stage.picked(), null);
+  stage.setPicked('arm-1');
+  assert.equal(stage.picked(), 'arm-1');
+  stage.setPicked(null);
+  assert.equal(stage.picked(), null);
+});
