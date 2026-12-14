@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { mountPlaceUi } from '../../src/pane/place-ui.js';
+import { PaneError } from '../../src/pane/comms-client.js';
 import { setLang, forgetLangListeners, WORDS } from '../../src/pane/words.js';
 
 // The page shows a metre as 100 px, the site's origin at (200, 200)
@@ -99,16 +100,16 @@ test('配置 lists the robots by where they come from; one chosen is put where t
   });
 });
 
-const shownButtons = (menu: HTMLElement) => [...menu.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent);
+const shownButtons = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>(':scope > button')].filter((b) => !b.hidden).map((b) => b.textContent);
 
 // 2026-12-13 (PS.com video-rules.js clickPlan): a click on the floor used to send the picked robot there, so
 // only Esc let go of it. Now a click away from the robots lets go, and a robot is sent in the move mode
-test('a click on a robot picks it: the ring, and 置き直す, 移動 and 削除 beside it; a click away from the robots lets go', async () => {
+test('a click on a robot picks it: the ring, and 置き直す, 移動, 色… and 削除 beside it; a click away from the robots lets go', async () => {
   await mounted(async ({ click, posts, said, calls, menu, settle }) => {
     click(205, 195);
     assert.equal(calls.picked.at(-1), 'scout-1');
     assert.equal(menu().hidden, false);
-    assert.deepEqual(shownButtons(menu()), ['置き直す', '移動', '削除']);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '移動', '色…', '削除']);
     assert.equal(said.at(-1), WORDS.picked.ja);
     click(350, 50);
     await settle();
@@ -179,12 +180,12 @@ test('a robot that does not drive (an arm) and a thing have no 移動, and are t
   await mounted(async ({ click, menu, said, bodies, place, where }) => {
     bodies.set('so101-1', [290, 190, 310, 210]);
     click(300, 200);
-    assert.deepEqual(shownButtons(menu()), ['置き直す', '削除']);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '色…', '削除']);
     assert.equal(said.at(-1), WORDS.pickedStill.ja);
     where.set('crate', [2, 2]);
     place.setScene(scene([scout, { id: 'crate', type: 'item', pose: { xyz: [2, 2, 0], rpy: [0, 0, 0] } }]), []);
     click(400, 0);
-    assert.deepEqual(shownButtons(menu()), ['置き直す', '削除']);
+    assert.deepEqual(shownButtons(menu()), ['置き直す', '削除'], 'a thing: no 色… either');
   });
 });
 
@@ -301,7 +302,7 @@ test('配置済み lists the robots placed; one chosen is picked (the ring) and 
     assert.equal(menu.hidden, false);
     devices.value = 'scout-1';
     devices.dispatchEvent(new (doc.defaultView as any).Event('change', { bubbles: true }));
-    assert.deepEqual([...menu.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.textContent), ['置き直す', '移動', '削除']);
+    assert.deepEqual(shownButtons(menu), ['置き直す', '移動', '色…', '削除']);
     // A product placed without its version is still named
     place.setScene({ site: 'local', devices: [{ id: 's', product: 'physical-sandbox/scout', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }], names: {} } as any, []);
     assert.equal(devices.options[1].textContent, 'Scout（s）');
@@ -566,4 +567,77 @@ test('ロボットの経路を隠す hides the paths on the stage, and ロボッ
     assert.deepEqual(calls.paths, [false, true]);
     assert.equal(button.textContent, 'Hide the machine’s path');
   });
+});
+
+// ---- 色… (2e, 2026-12-14): the picked robot in one colour, kept in its render.colorHex ----
+
+test('色… in the picked robot\'s menu offers 色なし, the eight swatches and any colour; a choice is sent as scene/render', async () => {
+  await mounted(async ({ click, menu, posts, settle, place, doc }) => {
+    click(300, 200);
+    const open = menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement;
+    assert.equal(open.textContent, '色…');
+    const palette = menu().querySelector('.ps-pick-palette') as HTMLElement;
+    assert.equal(palette.hidden, true, 'closed until 色… is pressed');
+    open.click();
+    assert.equal(palette.hidden, false);
+    const none = palette.querySelector('[data-word="colourNone"]') as HTMLButtonElement;
+    assert.equal(none.textContent, '色なし');
+    const swatches = [...palette.querySelectorAll('button[data-colour]')] as HTMLButtonElement[];
+    assert.deepEqual(swatches.map((b) => b.dataset.colour), ['#ff8a3d', '#3d8bff', '#2fbf71', '#e5484d', '#a25ddc', '#f2c037', '#17b8be', '#8a8f98']);
+    assert.equal(none.getAttribute('aria-pressed'), 'true', 'none chosen: 色なし is pressed');
+    const free = palette.querySelector('input[type="color"]') as HTMLInputElement;
+    assert.equal(free.getAttribute('aria-label'), '好きな色');
+
+    swatches[2].click();
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', colorHex: '#2fbf71' }]);
+    // as on PS.com: the menu and the colours stay, so another can be tried, and the one chosen shows pressed
+    assert.equal(menu().hidden, false, 'chosen: the menu stays');
+    assert.equal(palette.hidden, false, 'chosen: the colours stay');
+    assert.equal(swatches[2].getAttribute('aria-pressed'), 'true');
+    assert.equal(none.getAttribute('aria-pressed'), 'false');
+
+    // the scene comes back with it: the swatch is pressed when the menu opens again
+    place.setScene(scene([scout, { ...arm, render: { colorHex: '#2fbf71' } }]), []);
+    click(205, 195);
+    click(300, 200);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    assert.deepEqual(swatches.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'true', 'false', 'false', 'false', 'false', 'false']);
+    assert.equal(none.getAttribute('aria-pressed'), 'false');
+    assert.equal(free.value, '#2fbf71');
+
+    free.value = '#123456';
+    free.dispatchEvent(new (doc.defaultView as any).Event('change'));
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', colorHex: '#123456' }]);
+
+    click(205, 195);
+    click(300, 200);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    none.click();
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', colorHex: null }]);
+  });
+});
+
+test('色… is offered for a robot only, never while a record plays, and its refusal is said', async () => {
+  await mounted(async ({ click, menu, posts, said, settle, place, setPlaying }) => {
+    place.setScene(scene([scout, arm, { id: 'crate-1', product: 'crate', type: 'item', pose: { xyz: [-1, 0, 0.1], rpy: [0, 0, 0] } }]), []);
+    click(100, 200);
+    assert.equal((menu().querySelector('[data-word="colourMenu"]') as HTMLElement).hidden, true, 'a thing has no 色…');
+    click(205, 195);
+    assert.equal((menu().querySelector('[data-word="colourMenu"]') as HTMLElement).hidden, false);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    setPlaying(true);
+    (menu().querySelector('.ps-pick-palette button[data-colour]') as HTMLButtonElement).click();
+    await settle();
+    assert.equal(posts.filter(([path]: [string, any]) => path === 'scene/render').length, 0, 'not while a record plays');
+  }, { answer: () => ({}) });
+  await mounted(async ({ click, menu, said, settle }) => {
+    click(300, 200);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    (menu().querySelector('.ps-pick-palette button[data-colour]') as HTMLButtonElement).click();
+    await settle();
+    assert.equal(said.at(-1), 'no');
+  }, { answer: (path) => { if (path === 'scene/render') throw new PaneError('no', 'bad-render', 400); return {}; } });
 });

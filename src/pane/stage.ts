@@ -6,7 +6,8 @@
  * from one group turned ROS to three by robot-build.js's `rosToThree` (and the quarter turn of
  * PS.com's video stage, devices/view.js standOn, so ROS lands on the site frame), each device on a holder
  * placed in ROS (`rotation.order = 'ZYX'`), a robot lifted onto the floor along ROS +Z. Items are
- * boxes (`shape.sizeM`, `render.colorHex`), centred on their place as PS.com's devices/view.js draws them.
+ * boxes (`shape.sizeM`, `render.colorHex`), centred on their place as PS.com's devices/view.js draws them. A robot
+ * with `render.colorHex` is drawn in that one opaque colour (2e, 2026-12-14); without it in its own materials.
  *
  * Over a background the renderer is transparent and draws only into the picture's rectangle
  * (`fitRect`, `renderer.setViewport`); with a solved camera it looks through the real camera,
@@ -273,6 +274,7 @@ const FREE_ELEVATION = 1.45;
 const GHOST_OPACITY = 0.55;
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isXyz = (v: unknown): v is Xyz => Array.isArray(v) && v.length === 3 && v.every(isNumber);
 const own = (table: Record<string, string> | undefined, key: string) => (table && Object.hasOwn(table, key) ? table[key] : undefined);
 /** The site frame (y up) as ROS (record-upgrade.js siteToRos). */
@@ -335,6 +337,8 @@ interface Held {
   legs: LegMotion | null;
   /** The cylinder a pointer picks it by: its spread on the floor and its height [m] (PS.com boundsOf). */
   size: { radius: number; height: number } | null;
+  /** A robot drawn in one colour (`render.colorHex`): the colour, its one material, each mesh's own material. */
+  paint: { colour: string; material: any; own: Map<any, any> } | null;
 }
 
 export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
@@ -388,7 +392,63 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   // ---- the scene ----
 
   function lookOf(device: Json): string {
-    return JSON.stringify([device.product ?? null, device.type ?? null, device.shape ?? null, device.render ?? null]);
+    // A robot's colour is painted over the robot as it is (paint): a new colour does not build it again
+    let render = device.render ?? null;
+    if (device.type !== 'item' && isObject(render)) {
+      const { colorHex: _colour, ...rest } = render;
+      render = Object.keys(rest).length ? rest : null;
+    }
+    return JSON.stringify([device.product ?? null, device.type ?? null, device.shape ?? null, render]);
+  }
+
+  /** The colour a robot is drawn in (`render.colorHex`), or null: its own materials. */
+  function colourOf(h: Held): string | null {
+    const colour = h.isItem ? null : h.device.render?.colorHex;
+    return isColour(colour) ? colour.toLowerCase() : null;
+  }
+
+  /** Each mesh of the robot body back on its own material; the colour's material let go. */
+  function unpaint(h: Held): void {
+    if (!h.paint) return;
+    for (const [mesh, material] of h.paint.own) mesh.material = material;
+    h.paint.material.dispose();
+    h.paint = null;
+  }
+
+  /**
+   * The robot drawn as its device says: every mesh in its colour (one opaque material of its own,
+   * never one of the robot's, which may be shared), or its own materials. Under a hit's red the
+   * colour is changed under the mark (it comes back when the mark goes); a carried robot is
+   * painted when it is put down.
+   */
+  function paint(h: Held): void {
+    const colour = h.robot ? colourOf(h) : null;
+    if ((h.paint?.colour ?? null) === colour || carried.has(h.device.id)) return;
+    if (h.paint && colour) {
+      h.paint.material.color.set(colour);
+      h.paint.colour = colour;
+      return;
+    }
+    const mark = h.mark;
+    // The materials under the mark are the ones painted (or given back)
+    if (mark) for (const [mesh, material] of mark.materials) mesh.material = material;
+    unpaint(h);
+    if (colour) {
+      const material = new THREE.MeshStandardMaterial({ color: colour, metalness: 0.1, roughness: 0.6 });
+      const ownMaterials = new Map<any, any>();
+      h.robot.rosRoot.traverse((node: any) => {
+        if (!node.isMesh || !node.material) return;
+        ownMaterials.set(node, node.material);
+        node.material = Array.isArray(node.material) ? node.material.map(() => material) : material;
+      });
+      h.paint = { colour, material, own: ownMaterials };
+    }
+    if (mark) {
+      for (const mesh of mark.materials.keys()) {
+        mark.materials.set(mesh, mesh.material);
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(() => markMaterials[mark.kind]) : markMaterials[mark.kind];
+      }
+    }
   }
 
   function setPose(h: Held): void {
@@ -459,6 +519,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     const h = held.get(id);
     if (!h) return;
     unmark(h);
+    // Its own materials back on it, so that they are let go with it
+    unpaint(h);
     h.holder.parent?.remove(h.holder);
     disposeObject(h.holder);
     held.delete(id);
@@ -497,6 +559,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       h.legs?.stand(robot, store.get(h.device.id)?.joints);
       measure(h);
       showState(h);
+      paint(h);
       showMark(h);
     } catch (error) {
       if (builds.get(h.device.id) !== mine) return;
@@ -556,12 +619,13 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         holder.rotation.order = 'ZYX';
         const isItem = device.type === 'item';
         holder.visible = device.id !== hiddenId;
-        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null };
+        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null, paint: null };
         held.set(device.id, h);
         if (isItem) { holder.add(boxOf(device)); site.add(holder); measure(h); }
         else if (typeof device.product === 'string' && device.product) waits.push(buildInto(h, device.product));
       }
       h.device = device;
+      paint(h);
       const pose = JSON.stringify(device.pose ?? null);
       if (pose !== h.pose) {
         h.pose = pose;
@@ -868,6 +932,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       if (!kept) return;
       for (const [mesh, material] of kept) { mesh.material.dispose?.(); mesh.material = material; }
       carried.delete(id);
+      paint(h);
       setPose(h);
       showState(h);
       return;

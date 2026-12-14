@@ -133,6 +133,9 @@ export const WORDS = {
   replace: { ja: '置き直す', en: 'Re-place' },
   moveTo: { ja: '移動', en: 'Move' },
   removePlaced: { ja: '削除', en: 'Delete' },
+  // 色… (2e, 2026-12-14): the picked robot in one colour, or as it is
+  colourMenu: { ja: '色…', en: 'Colour…' },
+  colourNone: { ja: '色なし', en: 'No colour' },
   // PS.com video.picked / video.pickedStill / video.moving (2026-12-13: sending is 「移動」's; a click away from the robots lets go)
   picked: { ja: '「移動」で行き先を指定、「置き直す」で置き場所を変えます。← → で向きを変えます。ロボットのない所をクリックすると選択を外します', en: 'Move sends it somewhere, Re-place puts it somewhere else. ← → turn it. Click away from the robots to let go' },
   pickedStill: { ja: '「置き直す」で置き場所を変えます。← → で向きを変えます。ロボットのない所をクリックすると選択を外します', en: 'Re-place puts it somewhere else. ← → turn it. Click away from the robots to let go' },

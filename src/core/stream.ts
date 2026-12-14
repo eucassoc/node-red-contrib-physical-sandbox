@@ -327,6 +327,7 @@ function sceneFloor(raw: unknown): Scene['floor'] {
  *   3DGS, or a height given to ps_scene_place: 2026-12-12, a height set in the scene was lost), and
  *   the record's when the scene has it on the floor (z 0: an arm standing on a table the scene does
  *   not show stays up there); a device with no pose takes the scene's;
+ * - each device takes the scene's `render` (its colour, 「色…」), or loses it when the scene has none;
  * - a device the scene has and the base does not is added, with the outside names the scene gives it;
  *
  * and everything else (every other top-level key, device, trace and field) stays as it was. A
@@ -349,6 +350,9 @@ export function mergeStreamInto(baseRecord: Json, scene: Scene, messages: Messag
       }
       continue;
     }
+    // Its colour (「色…」, render) is the scene's: given there, written; taken away there, taken away
+    if (wanted.render === undefined) delete held.render;
+    else held.render = structuredClone(wanted.render);
     if (!wanted.pose || !isXyz(wanted.pose.xyz) || !isXyz(wanted.pose.rpy)) continue;
     const pose = held.pose;
     if (!(isObject(pose) && isXyz(pose.xyz) && isXyz(pose.rpy))) {

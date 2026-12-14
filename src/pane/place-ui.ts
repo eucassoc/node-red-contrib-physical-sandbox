@@ -13,6 +13,9 @@
  *   carries it under the pointer until the next click. Esc or the right button puts it back.
  * - ← → turn the picked robot 15° where it stands; Delete or Backspace takes it away; Esc and the
  *   right button let go.
+ * - 「色…」 (a robot's, not a thing's; 2e, 2026-12-14) opens 「色なし」, the eight swatches of 「比べる」 and a free
+ *   colour: the robot is drawn in that one colour, kept in its `render.colorHex` (`POST scene/render`; 色なし
+ *   sends null, and the robot is drawn as it is). The menu stays open after a choice, as on PS.com.
  * - Nothing is moved by hand while a record plays (as PS.com's video screen: no drag, no keys, no
  *   menu); a floor click then says why.
  *
@@ -21,6 +24,7 @@
  */
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
+import { PALETTE, isColour } from './compare-rules.js';
 import type { PaneScene } from './stage.js';
 import { buttonOf, lang, onLang, say as word, type WordKey } from './words.js';
 
@@ -376,7 +380,32 @@ export function mountPlaceUi(opts: {
   const menuReplace = buttonOf('replace', 'ps-button');
   const menuMove = buttonOf('moveTo', 'ps-button');
   const menuRemove = buttonOf('removePlaced', 'ps-button ps-danger');
-  menu.append(menuReplace, menuMove, menuRemove);
+  const menuColour = buttonOf('colourMenu', 'ps-button');
+  // 色…: 色なし, the swatches of 「比べる」 and any colour, under the menu's buttons
+  const palette = document.createElement('div');
+  palette.className = 'ps-pick-palette';
+  palette.hidden = true;
+  const colourNone = buttonOf('colourNone', 'ps-button ps-small');
+  const swatches = PALETTE.map((colour) => {
+    const swatch = document.createElement('button');
+    swatch.type = 'button';
+    swatch.className = 'ps-compare-swatch';
+    swatch.dataset.colour = colour;
+    swatch.style.background = colour;
+    swatch.setAttribute('aria-label', colour);
+    swatch.title = colour;
+    return swatch;
+  });
+  const freeColour = document.createElement('input');
+  freeColour.type = 'color';
+  function drawFreeColour(): void {
+    freeColour.setAttribute('aria-label', word('compareFreeColour'));
+    freeColour.title = word('compareFreeColour');
+  }
+  drawFreeColour();
+  onLang(drawFreeColour);
+  palette.append(colourNone, ...swatches, freeColour);
+  menu.append(menuReplace, menuMove, menuColour, menuRemove, palette);
   (opts.menuRoot ?? surface.parentElement)?.append(menu);
 
   const armed = () => carrying !== null || select.value !== '';
@@ -386,6 +415,8 @@ export function mountPlaceUi(opts: {
     if (playing()) { menu.hidden = true; return; }
     // 「移動」 only for one that drives: an arm bolted down, or a thing, has nowhere to go
     menuMove.hidden = !(picked && canMove(picked));
+    menuColour.hidden = !(picked && !isItem(picked));
+    palette.hidden = true;
     menu.hidden = false;
     // Beside the click, kept inside the stage; over it in the lower part of the picture (PS.com showPickMenu)
     const box = (menu.parentElement ?? surface).getBoundingClientRect();
@@ -516,6 +547,37 @@ export function mountPlaceUi(opts: {
     moving = id;
     opts.say(word('moving'));
   });
+  /** Show the picked robot's colour as chosen: its swatch (or 色なし) pressed, the free colour at it. */
+  function drawPalette(): void {
+    const colour = picked ? colourOfDevice.get(picked) ?? null : null;
+    colourNone.setAttribute('aria-pressed', String(colour === null));
+    for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(swatch.dataset.colour === colour));
+    if (colour) freeColour.value = colour;
+  }
+  async function paintPicked(colour: string | null): Promise<void> {
+    const id = picked;
+    if (!id || playing() || isItem(id) || (colour !== null && !isColour(colour))) return;
+    // As on PS.com: the menu and the colours stay open so another colour can be tried; the one chosen
+    // shows pressed at once (the scene that comes back says the same)
+    const chosen = colour === null ? null : colour.toLowerCase();
+    colourNone.setAttribute('aria-pressed', String(chosen === null));
+    for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(swatch.dataset.colour === chosen));
+    try {
+      await api.post('scene/render', { id, colorHex: chosen });
+    } catch (e) {
+      fail(e);
+    }
+  }
+  menuColour.addEventListener('click', () => {
+    if (!picked || playing()) return;
+    drawPalette();
+    palette.hidden = !palette.hidden;
+  });
+  colourNone.addEventListener('click', () => { void paintPicked(null); });
+  for (const swatch of swatches) swatch.addEventListener('click', () => { void paintPicked(swatch.dataset.colour ?? null); });
+  // Once the colour is chosen (the browser's picker closed), not at each step of choosing it
+  freeColour.addEventListener('change', () => { void paintPicked(freeColour.value); });
+
   menuRemove.addEventListener('click', () => {
     menu.hidden = true;
     if (picked && !playing()) void remove(picked);
@@ -660,11 +722,14 @@ export function mountPlaceUi(opts: {
 
   let items = new Set<string>();
   const isItem = (id: string) => items.has(id);
+  /** Each placed device's colour (`render.colorHex`, lower case), when it has one. */
+  let colourOfDevice = new Map<string, string>();
 
   function setScene(scene: PaneScene, missing: { deviceId: string; product: string }[]): void {
     rows = placedRows(scene, missing);
     drawDevices();
     items = new Set(scene.devices.filter((d) => d.type === 'item').map((d) => d.id));
+    colourOfDevice = new Map(scene.devices.filter((d) => isColour(d.render?.colorHex)).map((d) => [d.id, String(d.render.colorHex).toLowerCase()]));
     // What was picked or carried is gone (removed, or another record opened): nothing waits any more
     if (picked !== null && !rowOf(picked)) pick(null);
     if (carrying && !rowOf(carrying.id)) { carrying = null; showArmed(); }

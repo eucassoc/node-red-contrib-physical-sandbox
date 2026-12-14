@@ -1083,3 +1083,77 @@ test('the stage says which robot is picked', async () => {
   stage.setPicked(null);
   assert.equal(stage.picked(), null);
 });
+
+// ---- a placed robot's own colour (2e, 2026-12-14): render.colorHex, as an item's box has it ----
+
+test('a robot with render.colorHex is drawn in that one opaque colour; another colour repaints it in place; none gives its own materials back', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm()]));
+  const holder = stage.scene.getObjectByName('device:arm-1');
+  const own = bodyMaterials(stage, 'arm-1');
+  assert.ok(own.length > 1);
+
+  await stage.setScene(scene([arm({ render: { colorHex: '#2fbf71' } })]));
+  assert.equal(stage.scene.getObjectByName('device:arm-1'), holder, 'not built again for a colour');
+  const painted = bodyMaterials(stage, 'arm-1');
+  assert.ok(painted.every((m) => m.color.getHexString() === '2fbf71' && m.opacity === 1 && !m.transparent), 'one opaque colour');
+  assert.ok(painted.every((m) => !own.includes(m)), 'its own materials are not changed in place');
+  assert.ok(own.every((m) => m.color.getHexString() !== '2fbf71'));
+
+  await stage.setScene(scene([arm({ render: { colorHex: '#E5484D' } })]));
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === 'e5484d'), 'repainted');
+  let disposed = 0;
+  const paint = bodyMaterials(stage, 'arm-1')[0];
+  const dispose = paint.dispose.bind(paint);
+  paint.dispose = () => { disposed += 1; dispose(); };
+
+  await stage.setScene(scene([arm()]));
+  same(bodyMaterials(stage, 'arm-1'), own, 'its own materials back, the very same');
+  assert.equal(disposed, 1, 'the colour\'s material is let go');
+  assert.equal(stage.scene.getObjectByName('device:arm-1'), holder);
+
+  // a colour that is not one is not drawn
+  await stage.setScene(scene([arm({ render: { colorHex: 'green' } })]));
+  same(bodyMaterials(stage, 'arm-1'), own, 'not a colour: as it is');
+});
+
+test('a coloured robot built later is drawn in its colour; a hit reddens it and gives its colour back; carried it is see-through and then coloured again', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  const { stage } = makeStage({ resolveBundle: async () => { await held; return armResolve(); } });
+  const built = stage.setScene(scene([arm({ render: { colorHex: '#a25ddc' } })]));
+  release();
+  await built;
+  const coloured = () => bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === 'a25ddc' && m.opacity === 1);
+  assert.ok(coloured(), 'coloured once built');
+
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed));
+  // the colour changed while it is red: red still, then the new colour
+  await stage.setScene(scene([arm({ render: { colorHex: '#17b8be' } })]));
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed), 'red while it is marked');
+  stage.setCollision({ hit: [], stopped: [] });
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === '17b8be'), 'the new colour after the hit');
+
+  stage.carry('arm-1', [1, 1]);
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.opacity === 0.45 && m.color.getHexString() === '17b8be'), 'see-through in its colour');
+  stage.carry('arm-1', null);
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.opacity === 1 && m.color.getHexString() === '17b8be'), 'coloured again');
+});
+
+test('a coloured robot hidden under the ghosts keeps its colour; the ghosts keep theirs', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([arm({ render: { colorHex: '#f2c037' } })]));
+  stage.setHidden('arm-1');
+  await stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#ff8a3d' });
+  await stage.addGhost('b', { product: 'physical-sandbox/arm:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#3d8bff' });
+  assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === 'ff8a3d' && m.material.transparent));
+  assert.ok(ghostMeshes(stage, 'b').every((m) => m.material.color.getHexString() === '3d8bff'));
+  // the scene comes again meanwhile (a state, a save): nothing of the colour is lost
+  await stage.setScene(scene([arm({ render: { colorHex: '#f2c037' } })]));
+  stage.removeGhost('a');
+  stage.removeGhost('b');
+  stage.setHidden(null);
+  assert.equal(stage.scene.getObjectByName('device:arm-1').visible, true);
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === 'f2c037'));
+});

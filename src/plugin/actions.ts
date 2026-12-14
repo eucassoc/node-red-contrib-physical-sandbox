@@ -54,6 +54,7 @@ export const PLAIN = {
   badPlace: { ja: 'ロボットと置く位置（x, y）を指定してください', en: 'Give a robot and where to place it (x, y)' },
   idTaken: { ja: 'その名前はもう使われています。別の名前を指定してください', en: 'That name is already in use. Give another name' },
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
+  badRender: { ja: '色は #rrggbb の形（例: #ff8a3d）か、色なし（null）で指定してください', en: 'Give the colour as #rrggbb (for example #ff8a3d), or null for no colour' },
   badRecent: { ja: '記録は handle/name で指定してください', en: 'Give the record as handle/name' },
   badPlayCommand: { ja: '操作は start・stop・toggle のどれかを指定してください', en: 'Give start, stop or toggle' },
   noFlow: { ja: 'そのフローのタブはありません', en: 'There is no such flow tab' },
@@ -186,6 +187,12 @@ export interface Actions {
   goto(body: Json): Promise<{ kind: 'drive' | 'face'; defaults: boolean; durationS: number; cannot: number }>;
   /** Take a device off the scene (`{id}`). */
   remove(body: Json): { removed: string };
+  /**
+   * 「色…」 (2e): a placed device drawn in one colour (`{id, colorHex: '#rrggbb'}`), kept in its
+   * `render.colorHex`, or as it is (`colorHex: null`: the colour taken away, and `render` with it
+   * when nothing else is left in it).
+   */
+  render(body: Json): { device: Device };
   /** Take another site's messages (`{site}`), or the plugin's own with none. */
   setSite(body: Json): { site: string; status: Status };
   /**
@@ -309,6 +316,22 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     return { removed: id };
   }
 
+  function render(body: Json): { device: Device } {
+    const { id, colorHex } = body;
+    if (!(colorHex === null || (typeof colorHex === 'string' && /^#[0-9a-f]{6}$/i.test(colorHex)))) throw new Answer(400, WORDS.badRender, 'bad-render');
+    const scene = hub.scene();
+    const at = typeof id === 'string' ? scene.devices.findIndex((d) => d.id === id) : -1;
+    if (at < 0) throw new Answer(404, WORDS.noDevice, 'no-device');
+    const devices = [...scene.devices];
+    const { render: was, ...rest } = devices[at];
+    const kept: Json = isObject(was) ? { ...was } : {};
+    delete kept.colorHex;
+    if (colorHex !== null) kept.colorHex = colorHex.toLowerCase();
+    devices[at] = Object.keys(kept).length ? { ...rest, render: kept } : rest as Device;
+    hub.setScene({ devices });
+    return { device: devices[at] };
+  }
+
   function setSite(body: Json): { site: string; status: Status } {
     const { site } = body;
     if (site !== undefined && site !== null && !isTopicName(site)) throw new Answer(400, WORDS.badSite, 'bad-site');
@@ -410,6 +433,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     place,
     goto,
     remove,
+    render,
     setSite,
     play,
     save: saveStream,

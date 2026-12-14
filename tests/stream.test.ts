@@ -249,6 +249,21 @@ test('saving over takes a height the scene set above the floor (a table top), an
   assert.deepEqual(mergeStreamInto(base, scene, []).equipment.devices[0].pose, { xyz: [0.2, 0.1, 1.07], rpy: [0, 0, 0.3] });
 });
 
+test('saving over takes the colour the scene gives a device (render), and takes it away when the scene has none', () => {
+  const base = appRecordWithItem();
+  const { scene } = recordToMessages(base);
+  const a1 = scene.devices.find((d) => d.id === 'a1')!;
+  a1.render = { colorHex: '#e5484d' };
+  const coloured = mergeStreamInto(base, scene, []);
+  assert.deepEqual(coloured.equipment.devices[0].render, { colorHex: '#e5484d' });
+  assert.equal('render' in base.equipment.devices[0], false, 'the base is not changed');
+  delete a1.render;
+  const plain = mergeStreamInto(coloured, scene, []);
+  assert.equal('render' in plain.equipment.devices[0], false);
+  // a device the scene left as it was stays exactly so
+  assert.equal(sortedJson(mergeStreamInto(base, recordToMessages(base).scene, [])), sortedJson(base));
+});
+
 test('saving over keeps a pose the scene did not move, and adds the trace of a device that had none', () => {
   const base = fixture('psbx-record.json');
   base.traces = [];

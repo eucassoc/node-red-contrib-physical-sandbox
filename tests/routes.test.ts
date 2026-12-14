@@ -108,6 +108,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/scene/place', 'flows.write'],
       ['POST', '/physical-sandbox/scene/remove', 'flows.write'],
       ['POST', '/physical-sandbox/scene/goto', 'flows.write'],
+      ['POST', '/physical-sandbox/scene/render', 'flows.write'],
       ['POST', '/physical-sandbox/login/logout', 'flows.write'],
       ['GET', '/physical-sandbox/login/status', 'flows.read'],
       ['GET', '/physical-sandbox/plays', 'flows.read'],
@@ -698,6 +699,44 @@ test('place adds robots and boxes with ids <name>-<n>; placing an id again moves
     assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['myarm-1', 'crate-1', 'pallet-1', 'left']);
     assert.equal(Object.hasOwn(s.hub.scene().names, 'myarm-2'), false);
     assert.equal((await s.call('POST', '/physical-sandbox/scene/remove', { id: 'myarm-2' })).status, 404);
+  } finally { await s.close(); }
+});
+
+test('scene/render gives a placed robot one colour (render.colorHex) and null takes it away; it is kept through moving, export and opening again', async () => {
+  const local = tmp();
+  makeBundle(join(local, 'myarm'), 'myarm');
+  const s = await setup({ localDirs: [local] });
+  try {
+    await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 0] });
+    let r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', colorHex: '#2FBF71' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.device.render, { colorHex: '#2fbf71' }, 'written in lower case');
+    assert.deepEqual(s.hub.scene().devices[0].render, { colorHex: '#2fbf71' });
+    assert.deepEqual(s.red.retained('ps-pane/scene').devices[0].render, { colorHex: '#2fbf71' }, 'the panes are told');
+    // moved and turned: the colour stays
+    await s.call('POST', '/physical-sandbox/scene/place', { id: 'myarm-1', product: 'myarm', xyz: [2, 0], yaw: 1 });
+    assert.deepEqual(s.hub.scene().devices[0].render, { colorHex: '#2fbf71' });
+
+    const exported = await s.call('POST', '/physical-sandbox/record/export', { name: 'coloured' });
+    const record = JSON.parse(readFileSync(exported.json.file, 'utf8'));
+    assert.deepEqual(record.equipment.devices[0].render, { colorHex: '#2fbf71' });
+    await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', colorHex: null });
+    assert.equal('render' in s.hub.scene().devices[0], false, '色なし: no render');
+    r = await s.call('POST', '/physical-sandbox/stream/play', { record });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(s.hub.scene().devices[0].render, { colorHex: '#2fbf71' }, 'opened again: coloured');
+
+    // what else a render holds stays; null takes the colour only
+    s.hub.setScene({ devices: [{ ...s.hub.scene().devices[0], render: { colorHex: '#2fbf71', opacity: 0.5 } }] });
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', colorHex: null });
+    assert.deepEqual(r.json.device.render, { opacity: 0.5 });
+
+    for (const bad of [{ id: 'myarm-1', colorHex: 'green' }, { id: 'myarm-1', colorHex: '#12345' }, { id: 'myarm-1' }, { id: 'myarm-1', colorHex: 5 }]) {
+      r = await s.call('POST', '/physical-sandbox/scene/render', bad);
+      assert.deepEqual([r.status, r.json.reason, r.json.error], [400, 'bad-render', WORDS.badRender], JSON.stringify(bad));
+    }
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'nobody', colorHex: '#000000' });
+    assert.deepEqual([r.status, r.json.reason], [404, 'no-device']);
   } finally { await s.close(); }
 });
 
