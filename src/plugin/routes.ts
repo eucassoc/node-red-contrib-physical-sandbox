@@ -22,7 +22,7 @@ import { parseAnchor, parseLatLon } from '../pscom/geo-frame.js';
 import {
   contentTypeOf, fetchCatalogBundleFile, listMachines, resolveBundle, resolveListed, serveBundleFile,
 } from '../core/machines.js';
-import { isRecordRef, Offline, SignIn } from '../core/pscom-client.js';
+import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
 import { removeCopy } from '../core/unsent.js';
 import { isFileBackground, type Scene } from '../core/stream.js';
 import { checkCamera, checkFixedSite } from '../core/scene-camera.js';
@@ -642,6 +642,33 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     // The type of what it is (bundle.json, a picture, a mesh's bytes), never guessed by the browser
     res.type(contentTypeOf(file));
     res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' } });
+  }));
+
+  // ---- PS.com's lists, for 配置 (2026-12-14; the design's 7 節「ペイン」) ----
+
+  // The signed-in account's lists: `{ signedIn, lists, auto }`; signed out none, offline `offline: true`
+  app.get(`${P}/lists`, read, handle(async (_req, res) => {
+    if (!hub.client.status().signedIn) { res.json({ signedIn: false, lists: [], auto: [] }); return; }
+    try {
+      const { lists, auto } = await hub.client.lists();
+      res.json({ signedIn: true, lists, auto });
+    } catch (e) {
+      if (e instanceof Offline) { res.json({ signedIn: true, lists: [], auto: [], offline: true }); return; }
+      if (e instanceof SignIn) { hub.refreshStatus(); res.json({ signedIn: false, lists: [], auto: [] }); return; }
+      throw e;
+    }
+  }));
+
+  // One list opened: `{ list, items }` (each item's status and the ref it is placed by)
+  app.get(`${P}/lists/:id`, read, handle(async (req, res) => {
+    try {
+      res.json(await hub.client.openList(String(req.params.id)));
+    } catch (e) {
+      if (e instanceof Offline) { res.json({ items: [], offline: true }); return; }
+      if (e instanceof SignIn) { hub.refreshStatus(); res.status(401).json({ error: 'signin' }); return; }
+      if (e instanceof Refused) { res.status(e.status === 404 ? 404 : 400).json({ error: e.code }); return; }
+      throw e;
+    }
   }));
 
   // ---- choosing a record in ps play's settings by searching PS.com (0.5.4) ----

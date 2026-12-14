@@ -29,6 +29,9 @@ import { PaneError } from './comms-client.js';
 import { PALETTE, isColour } from './compare-rules.js';
 import type { PaneScene } from './stage.js';
 import { buttonOf, lang, onLang, say as word, type WordKey } from './words.js';
+import { ALL, LOCAL, defaultChoiceOf, isServerList, listChoicesOf, rowsOfList, type ListChoice, type ListWords } from './place-lists.js';
+
+const listWords = (): ListWords => ({ defaultName: word('listDefault'), own: word('listOwn'), records: word('listRecords'), all: word('listAll'), local: word('listLocal') });
 
 type Json = Record<string, any>;
 
@@ -232,6 +235,8 @@ export interface PlaceUi {
   cancel(): void;
   /** 配置's filter box, laid in the bar before 配置: shown only when the list is long (PS.com #video-robot-filter). */
   filter: HTMLInputElement;
+  /** The list 配置 shows (place-lists.ts), laid in the bar before the filter (PS.com #video-list). */
+  listSelect: HTMLSelectElement;
   /** The button that hides and shows the robots' paths on the stage (PS.com menu.hideMachinePath / showMachinePath). */
   pathToggle: HTMLButtonElement;
 }
@@ -266,6 +271,42 @@ export function mountPlaceUi(opts: {
 
   let machines: MachineRow[] = [];
   let offline = false;
+  // The list 配置 shows (place-lists.ts): its choices, the one open, and its items (a PS.com list's, or the pane's own id)
+  let choices: ListChoice[] = listChoicesOf(null, listWords());
+  let openId = ALL;
+  let opened: Json[] | string = ALL;
+  const listSelect = document.createElement('select');
+  listSelect.id = 'ps-place-list';
+  listSelect.addEventListener('change', () => {
+    listSelect.blur?.();
+    void openList(listSelect.value).then(drawSelect);
+  });
+  function drawLists(): void {
+    choices = choices.map((c) => ({ ...c, label: relabel(c) }));
+    listSelect.replaceChildren(...choices.map((c) => Object.assign(document.createElement('option'), { value: c.id, textContent: c.label })));
+    listSelect.value = openId;
+    listSelect.setAttribute('aria-label', word('placeList'));
+  }
+  function relabel(c: ListChoice): string {
+    const w = listWords();
+    if (c.id === ALL) return w.all;
+    if (c.id === LOCAL) return w.local;
+    if (c.id === 'auto:own') return w.own;
+    if (c.id === 'auto:records') return w.records;
+    return c.label;
+  }
+  async function openList(id: string): Promise<void> {
+    if (!isServerList(id)) { openId = id; opened = id; return; }
+    try {
+      const answer = await api.get(`lists/${id}`);
+      openId = id;
+      opened = Array.isArray(answer?.items) ? answer.items : [];
+    } catch {
+      opts.say(word('listUnreadable'));
+      listSelect.value = openId;
+    }
+  }
+  onLang(drawLists);
   // 名前やカテゴリで絞り込む: there only when the list is long; it narrows every group (PS.com fillRobots)
   const filter = document.createElement('input');
   filter.type = 'search';
@@ -275,7 +316,10 @@ export function mountPlaceUi(opts: {
   function drawSelect(): void {
     filter.placeholder = word('placeFilter');
     filter.setAttribute('aria-label', word('placeFilter'));
-    const searchable = machines.length > SEARCH_ABOVE;
+    const { rows, unavailable } = rowsOfList(opened, machines);
+    const everything = openId === ALL;
+    // Everything: the filter only when long, as before lists. A list: always, and it also finds the rest of the catalog
+    const searchable = everything ? machines.length > SEARCH_ABOVE : true;
     filter.hidden = !searchable;
     // A query typed before the box went is dropped with it
     if (!searchable) filter.value = '';
@@ -284,12 +328,20 @@ export function mountPlaceUi(opts: {
     prompt.value = '';
     prompt.textContent = word('placePrompt');
     const groups = new Map<string, HTMLOptGroupElement>();
-    for (const row of machines) {
+    const listLabel = choices.find((c) => c.id === openId)?.label ?? '';
+    const shown = everything ? rows : [
+      ...rows.map((row) => ({ ...row, source: 'pane:list' })),
+      // 「カタログから」: what the filter finds outside the list (PS.com placing.js listGroups)
+      ...(filter.value.trim() ? machines.filter((m) => !rows.some((r) => r.ref === m.ref)).map((m) => ({ ...m, source: 'pane:more' })) : []),
+    ];
+    for (const row of shown) {
       if (!matchesQuery(row, filter.value)) continue;
       let group = groups.get(row.source);
       if (!group) {
         group = document.createElement('optgroup');
-        group.label = Object.hasOwn(SOURCE_WORDS, row.source) ? word(SOURCE_WORDS[row.source]) : row.source;
+        group.label = row.source === 'pane:list' ? listLabel
+          : row.source === 'pane:more' ? word('listFromCatalog')
+          : Object.hasOwn(SOURCE_WORDS, row.source) ? word(SOURCE_WORDS[row.source]) : row.source;
         groups.set(row.source, group);
       }
       const option = document.createElement('option');
@@ -301,7 +353,10 @@ export function mountPlaceUi(opts: {
     }
     select.replaceChildren(prompt, ...groups.values());
     select.value = [...select.options].some((o) => o.value === keep) ? keep : '';
-    select.title = offline ? word('robotsOffline') : machines.length ? '' : word('robotsNone');
+    select.title = offline ? word('robotsOffline')
+      : !everything && rows.length === 0 ? word('listEmpty')
+      : unavailable ? word('listUnavailable', { n: unavailable })
+      : machines.length ? '' : word('robotsNone');
     select.setAttribute('aria-label', word('place'));
   }
   onLang(drawSelect);
@@ -352,6 +407,14 @@ export function mountPlaceUi(opts: {
     }
     offline = answer.offline === true;
     machines = machineRows(answer);
+    // The lists: the account's (signed in), then the pane's own two; the one open stays open where it still is
+    let lists: Json | null = null;
+    try { lists = await api.get('lists'); } catch { lists = null; }
+    const firstTime = choices.length <= 2 && openId === ALL;
+    choices = listChoicesOf(lists, listWords());
+    const wanted = !firstTime && choices.some((c) => c.id === openId) ? openId : defaultChoiceOf(choices);
+    await openList(wanted);
+    drawLists();
     drawDevices();
     drawSelect();
     if (offline) opts.say(word('robotsOffline'));
@@ -803,6 +866,7 @@ export function mountPlaceUi(opts: {
     holding: () => pressed !== null || carrying !== null,
     cancel,
     filter,
+    listSelect,
     pathToggle,
   };
 }

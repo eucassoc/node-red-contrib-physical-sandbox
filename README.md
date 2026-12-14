@@ -123,6 +123,11 @@ was put on).
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
   Without a connection to PS.com, only the robots on this computer are listed.
+- **Lists.** Before "Place…", a list is chosen: signed in to PS.com (`ps account`), your PS.com lists come first
+  and your default list is open at the start (the lists are made on PS.com: "Add to a list" on each catalog page,
+  and `/catalog/me`), then "My registrations" and "Used in my records", then "Folders on this computer" and
+  "Everything" (all three places, as before lists). Typing in the filter also finds the rest of the catalog
+  ("From the catalog"); placing from there does not add to the list.
 - **A sign while a background loads.** An address or latitude/longitude background takes 10 to 30 seconds. Until the
   ground photos are in and the first buildings appear, a turning sign in the middle of the pane says it is loading.
 - **Finding what is placed.** "Placed…" lists the robots and other things placed. Choosing one picks it as a click does (the

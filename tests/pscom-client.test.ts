@@ -322,3 +322,28 @@ test('searchRecords signed out asks without a token (public only), and one\'s ow
     await assert.rejects(client.searchRecords({ mine: true }), (e: Error) => e.name === 'SignIn');
   } finally { await fake.stop(); }
 });
+
+
+// 2026-12-14: PS.com's lists, for the pane's 配置 (the design's 7 節「ペイン」)
+test('lists and openList read the signed-in account\'s lists, with the token; signed out they ask for a sign-in', async () => {
+  const { fake, client } = await setup({ signedIn: true });
+  try {
+    fake.lists = { lists: [{ id: 'a1', name: '', default: true, count: 1 }], auto: [{ id: 'auto:own', count: 0 }] };
+    fake.listItems.set('a1', [{ item: 'physical-sandbox/so101', version: '2', status: 'ok', ref: 'physical-sandbox/so101:2' }]);
+    assert.deepEqual(await client.lists(), fake.lists);
+    assert.ok(fake.calls.at(-1)!.auth);
+    assert.deepEqual((await client.openList('a1')).items.map((i: any) => i.ref), ['physical-sandbox/so101:2']);
+    assert.equal(fake.calls.at(-1)!.path, '/api/lists/a1');
+    await assert.rejects(client.openList('../x'), (e: Error) => e.name === 'Refused');
+  } finally { await fake.stop(); }
+});
+
+test('lists signed out ask for a sign-in, without a request', async () => {
+  const { fake, client } = await setup({ signedIn: false });
+  try {
+    const before = fake.calls.length;
+    await assert.rejects(client.lists(), (e: Error) => e.name === 'SignIn');
+    await assert.rejects(client.openList('a1'), (e: Error) => e.name === 'SignIn');
+    assert.equal(fake.calls.length, before);
+  } finally { await fake.stop(); }
+});

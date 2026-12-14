@@ -95,6 +95,8 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['GET', '/physical-sandbox/scene/background-collision', 'flows.read'],
       ['POST', '/physical-sandbox/scene/background-collision', 'flows.write'],
       ['GET', '/physical-sandbox/machines', 'flows.read'],
+      ['GET', '/physical-sandbox/lists', 'flows.read'],
+      ['GET', '/physical-sandbox/lists/a1', 'flows.read'],
       ['GET', '/physical-sandbox/bundles/resolve', 'flows.read'],
       ['GET', '/physical-sandbox/bundles/local/0/x/bundle.json', 'flows.read'],
       ['POST', '/physical-sandbox/scene/background', 'flows.write'],
@@ -1914,5 +1916,38 @@ test('POST scene/fixed-site keeps the fixed points\' site with the scene, never 
     await s.call('POST', '/physical-sandbox/scene/fixed-site', { site: aSite() });
     await s.call('POST', '/physical-sandbox/scene/floor', { pixels: pixelsOf(NEW_FLOOR), edgesM: [4, 3], width: WIDTH, height: HEIGHT });
     assert.equal(s.hub.scene().fixedSite, undefined);
+  } finally { await s.close(); }
+});
+
+
+// 2026-12-14: PS.com's lists, for 配置 (the design's 7 節「ペイン」)
+test('GET lists: the signed-in account\'s lists through the hub; signed out, none and signedIn false', async () => {
+  const fake = await new FakePsCom().start();
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    let r = await s.call('GET', '/physical-sandbox/lists');
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { signedIn: false, lists: [], auto: [] });
+    mkdirSync(join(s.userDir, 'physical-sandbox'), { recursive: true });
+    writeFileSync(join(s.userDir, 'physical-sandbox', 'ps-com-token.json'), JSON.stringify({ base: fake.base, token: fake.token, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), handle: 'ada' }));
+    fake.lists = { lists: [{ id: 'a1', name: '', default: true, count: 1 }], auto: [{ id: 'auto:own', count: 0 }] };
+    fake.listItems.set('a1', [{ item: 'physical-sandbox/so101', version: '2', status: 'ok', ref: 'physical-sandbox/so101:2' }]);
+    r = await s.call('GET', '/physical-sandbox/lists');
+    assert.deepEqual(r.json, { signedIn: true, lists: fake.lists.lists, auto: fake.lists.auto });
+    r = await s.call('GET', '/physical-sandbox/lists/a1');
+    assert.deepEqual(r.json.items.map((i: any) => i.ref), ['physical-sandbox/so101:2']);
+    r = await s.call('GET', '/physical-sandbox/lists/nope');
+    assert.equal(r.status, 404);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+test('GET lists with PS.com out of reach says offline', async () => {
+  const s = await setup();
+  try {
+    mkdirSync(join(s.userDir, 'physical-sandbox'), { recursive: true });
+    writeFileSync(join(s.userDir, 'physical-sandbox', 'ps-com-token.json'), JSON.stringify({ base: s.hub.settings.catalogBase, token: 't', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), handle: 'ada' }));
+    const r = await s.call('GET', '/physical-sandbox/lists');
+    assert.equal(r.status, 200);
+    assert.equal(r.json.offline, true);
   } finally { await s.close(); }
 });

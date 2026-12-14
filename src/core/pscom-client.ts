@@ -351,6 +351,29 @@ export class PsComClient {
       });
   }
 
+  // ---- lists (2026-12-14) ----
+
+  /**
+   * The signed-in account's lists of catalog items, as PS.com answers `GET /api/lists`: `{ lists, auto }`
+   * (the default one marked `default`). SignIn when signed out, before any request.
+   */
+  async lists(): Promise<{ lists: Json[]; auto: Json[] }> {
+    const token = this.kept()?.token;
+    if (typeof token !== 'string') throw new SignIn();
+    const body = await this.call('GET', '/api/lists', { token });
+    return { lists: Array.isArray(body?.lists) ? body.lists : [], auto: Array.isArray(body?.auto) ? body.auto : [] };
+  }
+
+  /** One list opened (`GET /api/lists/{id}`): `{ list, items }`, each item with its status and the ref it is placed by. */
+  async openList(id: string): Promise<{ list: Json; items: Json[] }> {
+    // A list's id is letters and digits, or an automatic list's `auto:…`
+    if (typeof id !== 'string' || !/^[a-z0-9:]+$/.test(id)) throw new Refused('bad-list', 400);
+    const token = this.kept()?.token;
+    if (typeof token !== 'string') throw new SignIn();
+    const body = await this.call('GET', `/api/lists/${id}`, { token });
+    return { list: isObject(body?.list) ? body.list : { id }, items: Array.isArray(body?.items) ? body.items : [] };
+  }
+
   // ---- HTTP ----
 
   /** One request; the JSON answer, or the error it is. A 401 to a request with the token forgets the token. */

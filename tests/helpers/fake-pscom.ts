@@ -48,6 +48,9 @@ export class FakePsCom {
   holdPuts: Promise<void> | null = null;
   putsWaiting = 0;
   items = new Map<string, Item>();
+  /** The account's lists (PS.com /api/lists, 2026-12-14) and each list's opened items, by list id. */
+  lists: { lists: Record<string, unknown>[]; auto: Record<string, unknown>[] } = { lists: [], auto: [] };
+  listItems = new Map<string, Record<string, unknown>[]>();
   calls: { method: string; path: string; auth: string | undefined }[] = [];
   port = 0;
   private server: Server | null = null;
@@ -123,6 +126,13 @@ export class FakePsCom {
     if (method === 'GET' && path === '/api/handle') return signedIn ? [200, { handle: this.handle }] : [401, { error: 'signin' }];
 
     if (method === 'GET' && path === '/api/catalog/search') return this.search(u.searchParams, signedIn);
+    if (method === 'GET' && path === '/api/lists') return signedIn ? [200, this.lists] : [401, { error: 'signin' }];
+    if (method === 'GET' && path.startsWith('/api/lists/')) {
+      if (!signedIn) return [401, { error: 'signin' }];
+      const id = decodeURIComponent(path.slice('/api/lists/'.length));
+      const items = this.listItems.get(id);
+      return items ? [200, { list: { id }, items }] : [404, { error: 'not-found' }];
+    }
 
     const parts = path.split('/').map(decodeURIComponent);
     if (parts.length < 5 || parts[1] !== 'api' || parts[2] !== 'catalog') return [404, { error: 'not-found' }];
