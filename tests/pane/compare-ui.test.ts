@@ -21,6 +21,12 @@ const B = recordOf([arm('arm-1', { pose: { xyz: [5, 5, 0], rpy: [0, 0, 0] } })],
 const OFFERED = { recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true, compare: true } } as any;
 const OPENED = { ...OFFERED, opened: { file: 'a.record.json' } };
 
+/** A record opened in the pane (the hub gives it as A): the status says so, and `record/opened` answers it. */
+function opensA(m: { hub: { opened: unknown }; ui: { setStatus(s: unknown): void } }, record: unknown, file: string, status: Record<string, unknown> = OFFERED): void {
+  m.hub.opened = { record, source: { file } };
+  m.ui.setStatus({ ...status, opened: { file } });
+}
+
 /** The compare part mounted in jsdom over a fake hub and a fake stage, with what it asked, drew, said and wrote. */
 function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean; local?: boolean; bundle?: unknown } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="menu"><div class="ps-open"></div><p id="after"></p></div><div id="panel" hidden></div></body>');
@@ -161,39 +167,37 @@ test('with a record opened, the file chosen is B: the robot is drawn twice at A\
   } finally { m.done(); }
 });
 
-test('with no record opened the chooser asks for A first, then B', async () => {
+// 2026-12-14 (the owner): 「開いている記録と比較対象だけ開かせるんじゃないの？」 — A is the opened record only
+test('with no record opened, 比べる says to open one first, and a record given is not taken as A', async () => {
   const m = mounted();
   try {
     m.ui.setStatus(OFFERED);
     m.button('compare')!.click();
     const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
     assert.equal(ask.hidden, false);
-    assert.equal(ask.textContent, word('compareChooseA'));
+    assert.equal(ask.textContent, '先に記録を開いてください');
     await m.ui.chosen(text(A), 'first.json');
-    assert.equal(ask.textContent, word('compareChooseB'));
-    assert.equal(m.said.at(-1), word('compareChooseB'));
     assert.equal(m.ui.comparing(), false);
+    assert.equal(m.said.at(-1), '先に記録を開いてください');
+    // Opened, the next one given is B against it: chosen once
+    opensA(m, A, 'first.json');
+    m.button('compare')!.click();
+    assert.equal(ask.textContent, word('compareChooseB'));
     await m.ui.chosen(text(B), 'second.json');
     assert.equal(m.ui.comparing(), true);
     assert.equal(ask.hidden, true);
-    assert.deepEqual(m.gets, [], 'the hub is not asked: no record is opened');
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['first.json', 'second.json']);
-    // pressed again: A is asked for anew
-    m.button('compare')!.click();
-    assert.equal(ask.textContent, word('compareChooseA'));
   } finally { m.done(); }
 });
 
-test('the status says a record is opened but the hub has none to give: the file chosen is A, and B is asked for', async () => {
+test('the status says a record is opened but the hub has none to give: nothing is compared, and opening one is asked for', async () => {
   const m = mounted();
   try {
     m.ui.setStatus(OPENED);
     m.button('compare')!.click();
-    await m.ui.chosen(text(A), 'first.json');
-    assert.equal(m.ui.comparing(), false);
-    assert.equal(m.said.at(-1), word('compareChooseB'));
     await m.ui.chosen(text(B), 'second.json');
-    assert.equal(m.ui.comparing(), true);
+    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.said.at(-1), '先に記録を開いてください');
   } finally { m.done(); }
 });
 
@@ -262,9 +266,8 @@ test('the two are drawn where the scene\'s own robot stands, not where the recor
 test('a robot that does not stand in the scene is compared all the same: nothing is hidden', async () => {
   const m = mounted('ja', { scene: { devices: [], names: {} } });
   try {
-    m.ui.setStatus(OFFERED);
+    opensA(m, A, 'a.json');
     m.button('compare')!.click();
-    await m.ui.chosen(text(A), 'a.json');
     await m.ui.chosen(text(B), 'b.json');
     assert.equal(m.ui.comparing(), true);
     assert.deepEqual(m.last('setHidden'), ['setHidden', null]);
@@ -276,9 +279,8 @@ test('a robot that does not stand in the scene is compared all the same: nothing
 test('a robot that cannot be drawn, or motions that cannot be compared, are said and leave the stage as it was', async () => {
   const m = mounted('ja', { fails: true });
   try {
-    m.ui.setStatus(OFFERED);
+    opensA(m, A, 'a.json');
     m.button('compare')!.click();
-    await m.ui.chosen(text(A), 'a.json');
     await m.ui.chosen(text(B), 'b.json');
     assert.equal(m.said.at(-1), word('notDrawn', { product: 'physical-sandbox/arm:1' }));
     assert.equal(m.ui.comparing(), false);
@@ -288,9 +290,8 @@ test('a robot that cannot be drawn, or motions that cannot be compared, are said
 
   const n = mounted();
   try {
-    n.ui.setStatus(OFFERED);
+    opensA(n, A, 'a.json');
     n.button('compare')!.click();
-    await n.ui.chosen(text(A), 'a.json');
     // B names another joint
     const other = recordOf([arm('arm-1')], [{ deviceId: 'arm-1', samples: [{ t: 0, joints: { elbow: 0 } }, { t: 1, joints: { elbow: 1 } }] }]);
     await n.ui.chosen(text(other), 'b.json');
@@ -304,9 +305,8 @@ test('a robot that cannot be drawn, or motions that cannot be compared, are said
 /** A comparison of A and B under way. */
 async function comparing(language = 'ja') {
   const m = mounted(language);
-  m.ui.setStatus(OFFERED);
+  opensA(m, A, 'a.json');
   m.button('compare')!.click();
-  await m.ui.chosen(text(A), 'a.json');
   await m.ui.chosen(text(B), 'b.json');
   return m;
 }
@@ -342,7 +342,9 @@ test('the page\'s own clock plays both from the start: each posed from its recor
     m.button('play')!.click();
     m.frameAt(20000);
     assert.equal(Number(seek.value), 0);
-    assert.equal(m.gets.length + m.posts.length, 0, 'no hub call');
+    // the hub is asked only for the opened record (A), once; nothing is sent
+    assert.deepEqual(m.gets, ['record/opened']);
+    assert.equal(m.posts.length, 0, 'no hub call');
   } finally { m.done(); }
 });
 
@@ -453,7 +455,7 @@ test('比べるのをやめる takes the two robots and the panel away and shows
 test('another record opened while comparing ends the comparison: what is shown is the record that plays', async () => {
   const m = await comparing();
   try {
-    m.ui.setStatus({ ...OFFERED }); // the same status again (the hub says it often): nothing changes
+    m.ui.setStatus({ ...OFFERED, opened: { file: 'a.json' } }); // the same status again (the hub says it often): nothing changes
     assert.equal(m.ui.comparing(), true);
     m.calls.length = 0;
     m.ui.setStatus({ ...OPENED, opened: { file: 'another.record.json' } });
@@ -466,12 +468,11 @@ test('another record opened while comparing ends the comparison: what is shown i
 test('in English nothing of it is Japanese, and a grasp that was not found is said with why', async () => {
   const m = mounted('en');
   try {
-    m.ui.setStatus(OFFERED);
+    const noGrip = (id: string, values: number[]) => ({ deviceId: id, samples: values.map((v, i) => ({ t: i, joints: { shoulder: v } })) });
+    opensA(m, recordOf([arm('arm-1')], [noGrip('arm-1', [0, 0.4, 0.8, 0.8])]), 'a.json');
     assert.equal(m.button('compare')!.textContent, 'Compare…');
     m.button('compare')!.click();
     assert.doesNotMatch(m.menu.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
-    const noGrip = (id: string, values: number[]) => ({ deviceId: id, samples: values.map((v, i) => ({ t: i, joints: { shoulder: v } })) });
-    await m.ui.chosen(text(recordOf([arm('arm-1')], [noGrip('arm-1', [0, 0.4, 0.8, 0.8])])), 'a.json');
     await m.ui.chosen(text(recordOf([arm('arm-1')], [noGrip('arm-1', [0, 0.2, 0.6, 1, 1])])), 'b.json');
     assert.equal(m.row('unknown-grasps')!.querySelector('td')!.textContent, word('compareWhyNoGripper'));
     assert.doesNotMatch(m.panel.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
@@ -504,26 +505,20 @@ test('with a record opened, a dataset pasted and its button pressed is compared 
   } finally { m.done(); }
 });
 
-test('with no record opened, two datasets are given one after the other: the first is A, the second B; a file can be either', async () => {
+test('with no record opened, a dataset given is not taken as A; opened, a dataset or a file is B', async () => {
   const m = mounted('ja', { dataset: true });
   try {
     m.ui.setStatus(OFFERED);
-    const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
     await m.paste('lerobot/a#3');
     assert.equal(m.ui.comparing(), false);
-    assert.equal(ask.hidden, false);
-    assert.equal(ask.textContent, word('compareChooseB'));
-    assert.equal(m.said.at(-1), word('compareChooseB'));
+    assert.equal(m.said.at(-1), '先に記録を開いてください');
+    opensA(m, A, 'a.record.json');
     await m.paste('lerobot/b', '4');
     assert.equal(m.ui.comparing(), true);
-    assert.equal(ask.hidden, true);
-    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['lerobot/a#3#0', 'lerobot/b#4']);
-    assert.deepEqual(m.gets, [], 'the hub is not asked: no record is opened');
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'lerobot/b#4']);
     assert.deepEqual(m.posts, []);
-    // a dataset as A, then a file as B
-    await m.paste('lerobot/a', '1');
     await m.ui.chosen(text(B), 'b.json');
-    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['lerobot/a#1', 'b.json']);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'b.json']);
   } finally { m.done(); }
 });
 
@@ -555,7 +550,7 @@ const choose = (m: ReturnType<typeof mounted>, input: HTMLInputElement, files: u
 const pause = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0)); };
 const folderFiles = (top: string) => ['meta/info.json', 'data/chunk-000/file-000.parquet'].map((path) => ({ webkitRelativePath: `${top}/${path}`, name: path.split('/').pop(), size: 10 }));
 
-test('「フォルダ」 and 「HDF5」 give an episode or a demo as A or B; they are read in the page and nothing goes to the hub but the ask for the opened record', async () => {
+test('「フォルダ」 and 「HDF5」 give an episode or a demo as B against the opened record; they are read in the page and nothing goes to the hub but the ask for it', async () => {
   const m = mounted('ja', { local: true });
   try {
     // offered wherever comparing is, with no 記録を開く
@@ -570,19 +565,22 @@ test('「フォルダ」 and 「HDF5」 give an episode or a demo as A or B; the
     assert.equal(folderForm.querySelector('.ps-hint')!.textContent, word('localHintCompare'));
     m.button('compareFromFolder')!.click();
     assert.equal(folderForm.parentElement!.hidden, false);
-    // no record opened: the folder's episode 3 is A, its episode 4 B
+    // no record opened: the folder's episode 3 is not taken as A
     choose(m, folderForm.querySelector('input[type=file]') as HTMLInputElement, folderFiles('svla'));
     const episode = folderForm.querySelector('input[name="episode"]') as HTMLInputElement;
     episode.value = '3';
     folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await pause();
-    assert.equal(m.said.at(-1), word('compareChooseB'));
+    assert.equal(m.ui.comparing(), false);
+    assert.ok(m.said.includes('先に記録を開いてください'));
+    // opened: its episode 4 is B
+    opensA(m, A, 'a.record.json', { recorded: 0, playing: null, host: 'psbx', can: { compare: true } });
     episode.value = '4';
     folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await pause();
     assert.ok(m.said.includes(word('folderReading', { name: 'svla', n: 4 })));
     assert.equal(m.ui.comparing(), true);
-    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['svla#3', 'svla#4']);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'svla#4']);
     // a refusal is said in its own words
     episode.value = '9';
     folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
@@ -601,7 +599,7 @@ test('「フォルダ」 and 「HDF5」 give an episode or a demo as A or B; the
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'stack.hdf5#1']);
     assert.equal(m.said.at(-1), `${word('compareStarted', { a: 'a.record.json', b: 'stack.hdf5#1' })} ${word('isaacAssumed', { s: 0.05 })}`);
     assert.deepEqual(m.read, [['folder', '3'], ['folder', '4'], ['folder', '9'], ['hdf5', '1']]);
-    assert.deepEqual(m.gets, ['record/opened']);
+    assert.ok(m.gets.every((g) => g === 'record/opened'), 'the hub is asked only for the opened record');
     assert.deepEqual(m.posts, []);
   } finally { m.done(); }
   const n = mounted();
@@ -732,27 +730,28 @@ test('where the hub reads records of PS.com, one is compared by its name or from
   } finally { m.done(); }
 });
 
-test('with no record opened, the first record given is A and the next B, whichever way each comes; what the hub gives that is no record is refused', async () => {
+test('with a record opened, each way gives B, whichever it is; what the hub gives that is no record is refused', async () => {
   const m = mounted();
   try {
-    m.ui.setStatus({ ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
+    opensA(m, A, 'a.record.json', { ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
+    const opened = m.hub.opened;
     m.hub.get = (path) => {
+      if (path === 'record/opened') return opened;
       if (path === 'trials') return { episodes: [{ trial: 't5', episode: 0, result: 'success' }] };
-      if (path.startsWith('trials/record?')) return { record: A };
+      if (path.startsWith('trials/record?')) return { record: B };
       if (path === 'records/mine') return { signedIn: false, rows: [] };
       if (path === 'records/get?ref=bob%2Fdance') return { record: B, ref: 'bob/dance', version: '3' };
       if (path === 'records/get?ref=bob%2Fold') return { record: { ...B, schemaVersion: 2 }, ref: 'bob/old', version: '1' };
       return undefined;
     };
-    const ask = m.menu.querySelector('.ps-compare-ask') as HTMLElement;
     m.button('compareFromTrial')!.click();
     await settle();
     const select = m.menu.querySelector('.ps-compare-start select[name="episode"]') as HTMLSelectElement;
     select.selectedIndex = 1;
     select.dispatchEvent(new m.window.Event('change'));
     await settle();
-    assert.equal(ask.textContent, word('compareChooseB'));
-    assert.equal(m.ui.comparing(), false);
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 't5 #0']);
     const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
     assert.equal((form.querySelector('select[name="own"]') as HTMLSelectElement).hidden, true, 'signed out: no list');
@@ -760,13 +759,11 @@ test('with no record opened, the first record given is A and the next B, whichev
     form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await settle();
     assert.equal(m.said.at(-1), word('compareNotRecord', { file: 'bob/old:1' }));
-    assert.equal(m.ui.comparing(), false);
     input.value = 'bob/dance';
     form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await settle();
     assert.equal(m.ui.comparing(), true);
-    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['t5 #0', 'bob/dance:3']);
-    assert.equal(m.gets.includes('record/opened'), false);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'bob/dance:3']);
   } finally { m.done(); }
 });
 
@@ -782,9 +779,8 @@ const twoRecord = (motion: { t: number[]; joints: Record<string, number[]> }) =>
 }]);
 async function comparingTwoArms(language = 'ja', bundle: unknown = TWO.bundle) {
   const m = mounted(language, { bundle });
-  m.ui.setStatus(OFFERED);
+  opensA(m, twoRecord(TWO.cases[1].a), 'a.json');
   m.button('compare')!.click();
-  await m.ui.chosen(text(twoRecord(TWO.cases[1].a)), 'a.json');
   await m.ui.chosen(text(twoRecord(TWO.cases[1].b)), 'b.json');
   return m;
 }

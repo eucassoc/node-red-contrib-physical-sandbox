@@ -118,10 +118,6 @@ export function mountCompareUi(opts: {
   };
 
   let status: PaneStatus | null = null;
-  /** Record A chosen as a file (no record is opened), kept until B is chosen. */
-  let pendingA: { record: Json; label: string } | null = null;
-  /** Which record the chooser asks for now. */
-  let asking: Side = 'b';
   const colours: Record<Side, string> = { ...DEFAULT_COLOURS };
 
   // ---- 記録 ▾: the button, what the chooser asks for, the chooser ----
@@ -167,11 +163,11 @@ export function mountCompareUi(opts: {
     if (note && lastSaid) say(`${lastSaid} ${note}`);
   }
 
-  function showAsk(side: Side | null): void {
-    if (side) asking = side;
+  /** The line over the ways: what is asked for (B), or that a record must be opened first; none for null. */
+  function showAsk(what: 'b' | 'openFirst' | null): void {
     if (!startUi) return;
-    startUi.ask.hidden = side === null;
-    startUi.ask.textContent = side === null ? '' : word(side === 'a' ? 'compareChooseA' : 'compareChooseB');
+    startUi.ask.hidden = what === null;
+    startUi.ask.textContent = what === null ? '' : word(what === 'b' ? 'compareChooseB' : 'compareOpenFirst');
   }
 
   function makeStartUi(): NonNullable<typeof startUi> {
@@ -279,10 +275,12 @@ export function mountCompareUi(opts: {
     return { block, ask, input, folds };
   }
 
-  /** A record is about to be given: A is the opened one; with none opened A is asked for first. */
+  /**
+   * A record is about to be given: **A is the opened one, always** (2026-12-14, the owner: 「開いている記録と
+   * 比較対象だけ」). With none opened there is nothing to compare from: said, and nothing more is asked.
+   */
   function begin(): void {
-    if (status?.opened) pendingA = null;
-    showAsk(status?.opened || pendingA ? 'b' : 'a');
+    showAsk(status?.opened ? 'b' : 'openFirst');
   }
 
   async function chosen(text: string, file: string): Promise<void> {
@@ -292,29 +290,23 @@ export function mountCompareUi(opts: {
     await take({ record, label: file }, true);
   }
 
-  /** A record given (a file's, or a dataset's episode): A when A is asked for, else B. */
-  async function take(given: { record: Json; label: string }, fromFile: boolean): Promise<void> {
-    let a = asking === 'a' ? null : pendingA;
-    if (asking !== 'a' && !a) {
-      let answer: Json = {};
-      try { answer = await api.get('record/opened'); } catch { answer = {}; }
-      if (answer.record !== undefined && answer.record !== null) {
-        const label = labelOfSource(answer.source) || 'A';
-        if (!isRecord(answer.record)) { say(word('compareNotRecord', { file: label })); return; }
-        a = { record: answer.record, label };
-      }
+  /** A record given (a file's, a dataset's episode, the hub's): B, against the opened record as A. */
+  async function take(given: { record: Json; label: string }, _fromFile: boolean): Promise<void> {
+    let a: { record: Json; label: string } | null = null;
+    let answer: Json = {};
+    try { answer = await api.get('record/opened'); } catch { answer = {}; }
+    if (answer.record !== undefined && answer.record !== null) {
+      const label = labelOfSource(answer.source) || 'A';
+      if (!isRecord(answer.record)) { say(word('compareNotRecord', { file: label })); return; }
+      a = { record: answer.record, label };
     }
     if (!a) {
-      // No record to compare from yet: this file is A, and B is asked for next
-      pendingA = given;
-      showAsk('b');
-      say(word('compareChooseB'));
-      if (fromFile) startUi?.input.click();
+      // Nothing opened to compare from (or the hub has none to give): B is not taken as A
+      showAsk('openFirst');
+      say(word('compareOpenFirst'));
       return;
     }
-    pendingA = null;
     showAsk(null);
-    asking = 'b';
     await start(a, given);
   }
 
@@ -665,7 +657,7 @@ export function mountCompareUi(opts: {
 
   // Written again in the new language; the labels made with labelOf follow by themselves
   onLang(() => {
-    if (startUi && !startUi.ask.hidden) showAsk(asking);
+    if (startUi && !startUi.ask.hidden) showAsk(status?.opened ? 'b' : 'openFirst');
     drawPanel();
   });
 

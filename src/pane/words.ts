@@ -246,7 +246,8 @@ export const WORDS = {
 
   // 「比べる」: two records' motions of one robot, drawn twice on the stage (src/pane/compare-ui.ts; a hub that says `can.compare`)
   compare: { ja: '比べる…', en: 'Compare…' },
-  compareChooseA: { ja: '比べる元の記録（A）を選んでください', en: 'Choose the record to compare from (A)' },
+  // 「比べる」 compares with the opened record only (2026-12-14): with none, this is said (PS.com's compare.openFirst)
+  compareOpenFirst: { ja: '先に記録を開いてください', en: 'Open a record first' },
   compareChooseB: { ja: '比べる相手の記録（B）を選んでください', en: 'Choose the record to compare with (B)' },
   compareNotRecord: { ja: '{file} は記録（スキーマのバージョン 3）として開けませんでした', en: '{file} could not be opened as a record (schema version 3)' },
   compareNoRobot: { ja: '2 つの記録の両方に関節の動きがある、同じ種類のロボットがありません', en: 'No robot of the same product moves its joints in both records' },
