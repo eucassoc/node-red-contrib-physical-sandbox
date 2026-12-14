@@ -149,6 +149,7 @@ export const WORDS = {
   notDrawn: { ja: '{product} を読み込めませんでした', en: '{product} could not be loaded' },
   clickFloor: { ja: '床をクリックすると、そこに置きます（Esc でやめる）', en: 'Click the floor to place it there (Esc to cancel)' },
   placePrompt: { ja: '配置…', en: 'Place…' },
+  placeBackToLists: { ja: '← リスト', en: '← Lists' },
   // 配置's lists (2026-12-14, PS.com stage-lists.js): the account's PS.com lists, then the pane's own two
   listDefault: { ja: 'デフォルトのリスト', en: 'Default list' },
   listOwn: { ja: '自分の登録', en: 'My registrations' },

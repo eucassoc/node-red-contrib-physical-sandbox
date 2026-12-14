@@ -30,6 +30,7 @@ import { PALETTE, isColour } from './compare-rules.js';
 import type { PaneScene } from './stage.js';
 import { buttonOf, lang, onLang, say as word, type WordKey } from './words.js';
 import { listLabelsOf, menuGroupsOf, type ListLabel, type ListWords } from './place-lists.js';
+import { mountPlaceMenu } from '../pscom/place-menu.js';
 
 const listWords = (): ListWords => ({ defaultName: word('listDefault'), own: word('listOwn'), records: word('listRecords'), local: word('listLocal') });
 
@@ -256,6 +257,8 @@ export function mountPlaceUi(opts: {
   playing?: () => boolean;
   /** What the picked robot's menu is laid in (the stage's box). */
   menuRoot?: HTMLElement;
+  /** 「配置…」 as a button opening a menu of two steps, the lists then their items (PS.com place-menu.js, 2026-12-14); the select, hidden, holds the choice. */
+  placeButton?: HTMLButtonElement;
   /** The stage's cursor: a robot waits for its place (placing or carrying). */
   onArmed?: (armed: boolean) => void;
 }): PlaceUi {
@@ -300,7 +303,31 @@ export function mountPlaceUi(opts: {
     select.value = [...select.options].some((o) => o.value === keep) ? keep : '';
     select.title = offline ? word('robotsOffline') : groups.some((g) => g.rows.length) ? '' : word('robotsNone');
     select.setAttribute('aria-label', word('place'));
+    menuGroups = groups.map((g) => ({ label: g.label, items: g.rows.map((r) => ({ id: r.ref, label: nameIn(r, lang()) })) }));
+    showChoice();
+    placeMenu?.refresh();
   }
+
+  // 「配置…」 as a menu of two steps (PS.com place-menu.js): the button shows what is chosen
+  let menuGroups: { label: string; items: { id: string; label: string }[] }[] = [];
+  function showChoice(): void {
+    const button = opts.placeButton;
+    if (!button) return;
+    const chosen = select.value ? menuGroups.flatMap((g) => g.items).find((i) => i.id === select.value) : null;
+    button.textContent = chosen ? chosen.label : word('placePrompt');
+    button.title = select.title;
+    button.setAttribute('aria-label', word('place'));
+  }
+  const placeMenu = opts.placeButton ? mountPlaceMenu({
+    button: opts.placeButton,
+    groupsOf: () => menuGroups,
+    onPick: (id: string) => {
+      select.value = id;
+      select.dispatchEvent(new Event('change'));
+    },
+    words: () => ({ back: word('placeBackToLists'), none: word('robotsNone') }),
+    doc: document,
+  }) : null;
   function relabel(l: ListLabel): string {
     const w = listWords();
     if (l.id === 'auto:own') return w.own;
@@ -446,7 +473,7 @@ export function mountPlaceUi(opts: {
   (opts.menuRoot ?? surface.parentElement)?.append(menu);
 
   const armed = () => carrying !== null || select.value !== '';
-  const showArmed = () => opts.onArmed?.(armed());
+  const showArmed = () => { showChoice(); opts.onArmed?.(armed()); };
 
   function showMenu(at: { x: number; y: number }): void {
     if (playing()) { menu.hidden = true; return; }

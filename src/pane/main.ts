@@ -624,12 +624,21 @@ new MutationObserver(() => stageBox.classList.toggle('ps-picking', floor.picking
 // 配置 and the hand on the stage (place-ui.ts)
 const placeSelect = document.createElement('select');
 placeSelect.id = 'ps-place';
+// 「配置…」 opens a menu of two steps, the lists then their items (PS.com place-menu.js); the select, hidden, holds the choice
+placeSelect.hidden = true;
+const placeButton = document.createElement('button');
+placeButton.type = 'button';
+placeButton.id = 'ps-place-button';
+const placeWrap = document.createElement('span');
+placeWrap.className = 'ps-place-wrap';
+placeWrap.append(placeButton, placeSelect);
 // 配置済み: what is placed (place-ui.ts)
 const devicesSelect = document.createElement('select');
 devicesSelect.id = 'ps-devices';
 let playingNow = false;
 const place = mountPlaceUi({
   select: placeSelect,
+  placeButton,
   devicesSelect,
   api,
   surface: canvas,
@@ -716,7 +725,7 @@ feedButton.addEventListener('click', () => {
   if (feed.on()) say(word('feedOn'));
 });
 
-bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu, feedButton);
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeWrap, devicesSelect, place.pathToggle, saveMenu.menu, feedButton);
 onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitle(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
