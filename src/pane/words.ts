@@ -152,7 +152,6 @@ export const WORDS = {
   placeBackToLists: { ja: '← リスト', en: '← Lists' },
   // 配置's lists (2026-12-14, PS.com stage-lists.js): the account's PS.com lists, then the pane's own two
   listDefault: { ja: 'デフォルトのリスト', en: 'Default list' },
-  listOwn: { ja: '自分の登録', en: 'My registrations' },
   listRecords: { ja: '記録で使った物', en: 'Used in my records' },
   listLocal: { ja: 'このパソコンのフォルダ', en: 'Folders on this computer' },
   listUnreadable: { ja: 'リストを読めませんでした', en: 'The list could not be read' },

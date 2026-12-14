@@ -32,7 +32,7 @@ import { buttonOf, lang, onLang, say as word, type WordKey } from './words.js';
 import { listLabelsOf, menuGroupsOf, type ListLabel, type ListWords } from './place-lists.js';
 import { mountPlaceMenu } from '../pscom/place-menu.js';
 
-const listWords = (): ListWords => ({ defaultName: word('listDefault'), own: word('listOwn'), records: word('listRecords'), local: word('listLocal') });
+const listWords = (): ListWords => ({ defaultName: word('listDefault'), records: word('listRecords'), local: word('listLocal') });
 
 type Json = Record<string, any>;
 
@@ -330,7 +330,6 @@ export function mountPlaceUi(opts: {
   }) : null;
   function relabel(l: ListLabel): string {
     const w = listWords();
-    if (l.id === 'auto:own') return w.own;
     if (l.id === 'auto:records') return w.records;
     return l.label === listWords().defaultName || !l.label ? w.defaultName : l.label;
   }

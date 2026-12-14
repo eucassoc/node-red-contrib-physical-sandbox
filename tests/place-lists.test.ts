@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { listLabelsOf, menuGroupsOf, rowsOfList } from '../src/pane/place-lists.js';
 import type { MachineRow } from '../src/pane/place-ui.js';
 
-const words = { defaultName: 'デフォルトのリスト', own: '自分の登録', records: '記録で使った物', local: 'このパソコンのフォルダ' };
+const words = { defaultName: 'デフォルトのリスト', records: '記録で使った物', local: 'このパソコンのフォルダ' };
 
 test('the PS.com lists are labelled: their names, the default\'s word, the automatic lists\' words', () => {
-  const lists = listLabelsOf({ signedIn: true, lists: [{ id: 'a1', name: '', default: true }, { id: 'b2', name: '倉庫' }], auto: [{ id: 'auto:own' }, { id: 'auto:records' }] }, words);
-  assert.deepEqual(lists.map((l) => [l.id, l.label]), [['a1', 'デフォルトのリスト'], ['b2', '倉庫'], ['auto:own', '自分の登録'], ['auto:records', '記録で使った物']]);
+  const lists = listLabelsOf({ signedIn: true, lists: [{ id: 'a1', name: '', default: true }, { id: 'b2', name: '倉庫' }], auto: [{ id: 'auto:records' }] }, words);
+  assert.deepEqual(lists.map((l) => [l.id, l.label]), [['a1', 'デフォルトのリスト'], ['b2', '倉庫'], ['auto:records', '記録で使った物']]);
   assert.deepEqual(listLabelsOf({ signedIn: false, lists: [], auto: [] }, words), []);
 });
 

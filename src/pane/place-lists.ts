@@ -11,7 +11,7 @@ import type { MachineRow } from './place-ui.js';
 
 type Json = Record<string, any>;
 
-export interface ListWords { defaultName: string; own: string; records: string; local: string }
+export interface ListWords { defaultName: string; records: string; local: string }
 export interface ListLabel { id: string; label: string }
 export interface MenuGroup { label: string; rows: MachineRow[] }
 
@@ -27,8 +27,7 @@ export function listLabelsOf(answer: Json | null | undefined, words: ListWords):
   }
   for (const l of Array.isArray(answer.auto) ? answer.auto : []) {
     const id = idOf(l);
-    if (id === 'auto:own') out.push({ id, label: words.own });
-    else if (id === 'auto:records') out.push({ id, label: words.records });
+    if (id === 'auto:records') out.push({ id, label: words.records });
   }
   return out;
 }
