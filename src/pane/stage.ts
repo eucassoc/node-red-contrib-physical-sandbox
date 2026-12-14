@@ -185,11 +185,6 @@ export interface PaneStage {
    */
   setDriveMarks(marks: Record<string, { target: [number, number]; path: [number, number][]; defaults?: boolean; cannot?: [number, number][] }>): void;
   /**
-   * Show or hide the robots' paths (PS.com showMachinePath, menu.hideMachinePath): the band of the
-   * way and the red rings at the corners it cannot take; the ring where it goes stays.
-   */
-  setPathsShown(shown: boolean): void;
-  /**
    * Bring the orbit camera to a robot, as close as its size asks (PS.com orbit.js focusOrbit;
    * 2026-12-08): on a town's background one is a few pixels. False when it is not drawn, or the
    * camera is a picture's solved one, which does not move.
@@ -1078,7 +1073,6 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   site.add(driveGroup);
   type DriveMarks = Record<string, { target: [number, number]; path: [number, number][]; cannot?: [number, number][] }>;
   let driveMarks: DriveMarks = {};
-  let pathsShown = true;
   const isXy = (p: unknown): p is [number, number] => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
   function setDriveMarks(marks: DriveMarks): void {
     driveMarks = marks ?? {};
@@ -1093,8 +1087,6 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
       const ring = handMesh(dashedRingOnFloor(TARGET_RING), 'drive-target');
       ring.position.set(t[0], t[1], ABOVE_GRID * 3);
       driveGroup.add(ring);
-      // The path and its marks only while paths are shown (PS.com showPaths: machinePath, markGroup)
-      if (!pathsShown) continue;
       const way = (Array.isArray(mark.path) ? mark.path : []).filter(isXy);
       if (way.length >= 2) driveGroup.add(handMesh(bandOnFloor(way, DRIVE_PATH), 'drive-path'));
       // A corner it cannot take: a red dotted ring there (PS.com COLOR_BLOCKED)
@@ -1105,11 +1097,6 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         driveGroup.add(blocked);
       }
     }
-  }
-  function setPathsShown(shown: boolean): void {
-    if (shown === pathsShown) return;
-    pathsShown = shown;
-    setDriveMarks(driveMarks);
   }
 
   // ---- a place pointed at for the picked robot (PS.com updateMoveAim: aimRing and pathLine) ----
@@ -1590,7 +1577,6 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     pagePointOf,
     setCollision,
     setDriveMarks,
-    setPathsShown,
     focusOn,
     setAim,
     robotAt,

@@ -35,7 +35,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
     const said: string[] = [];
     const where = new Map<string, [number, number]>([['scout-1', [0, 0]], ['so101-1', [1, 0]]]);
     const heading = new Map<string, number>([['scout-1', 0], ['so101-1', Math.PI / 2]]);
-    const calls = { paths: [] as boolean[], picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][], cleared: 0 };
+    const calls = { picked: [] as (string | null)[], hovered: [] as (string | null)[], carried: [] as [string, [number, number] | null][], focused: [] as string[], aims: [] as [string | null, [number, number] | null][], cleared: 0 };
     /** Where the stage says a robot's body is on the page (PS.com's cylinder): a box of the page per id. */
     const bodies = new Map<string, [number, number, number, number]>();
     const stage = {
@@ -46,7 +46,6 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       carry: (id: string, xy: [number, number] | null, height?: number) => calls.carried.push(height === undefined ? [id, xy] : [id, xy, height] as any),
       focusOn: (id: string) => { calls.focused.push(id); return true; },
       setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
-      setPathsShown: (shown: boolean) => calls.paths.push(shown),
       // Whether a robot drives (its bundle's locomotion): the arm does not
       drives: (id: string) => id !== 'so101-1',
       robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
@@ -522,19 +521,14 @@ test('a robot sent where it cannot take a corner says so, as PS.com\'s path.cann
   }
 });
 
-test('ロボットの経路を隠す hides the paths on the stage, and ロボットの経路を表示する shows them again', async () => {
-  await mounted(async ({ place, calls }) => {
-    const button = place.pathToggle as HTMLButtonElement;
-    assert.equal(button.textContent, 'ロボットの経路を隠す');
-    button.click();
-    assert.deepEqual(calls.paths, [false]);
-    assert.equal(button.textContent, 'ロボットの経路を表示する');
-    setLang('en');
-    assert.equal(button.textContent, 'Show the machine’s path');
-    button.click();
-    assert.deepEqual(calls.paths, [false, true]);
-    assert.equal(button.textContent, 'Hide the machine’s path');
+// 2026-12-14 (the owner): 「ロボットの経路を隠す」 is not needed; the paths are always drawn
+test('there is no button to hide the robots\' paths, and no word for one', async () => {
+  await mounted(async ({ place }) => {
+    assert.equal((place as any).pathToggle, undefined);
   });
+  const { WORDS } = await import('../../src/pane/words.js');
+  assert.equal((WORDS as any).hideMachinePath, undefined);
+  assert.equal((WORDS as any).showMachinePath, undefined);
 });
 
 // ---- 色… (2e, 2026-12-14): the picked robot in one colour, kept in its render.colorHex ----

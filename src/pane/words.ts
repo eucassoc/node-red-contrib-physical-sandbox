@@ -172,10 +172,8 @@ export const WORDS = {
   categoryVehicle: { ja: '車両', en: 'Vehicle' },
   categoryFixture: { ja: '固定物', en: 'Fixed thing' },
   categoryFigure: { ja: '人形', en: 'Figure' },
-  // a drive's corners and its path on the stage (PS.com path.cannotTurn, menu.hideMachinePath / showMachinePath)
+  // a drive's corners and its path on the stage (PS.com path.cannotTurn); the paths are always drawn (2026-12-14)
   cannotTurn: { ja: 'この角は曲がれません（{n} か所）', en: 'It cannot take this corner ({n} places)' },
-  hideMachinePath: { ja: 'ロボットの経路を隠す', en: 'Hide the machine’s path' },
-  showMachinePath: { ja: 'ロボットの経路を表示する', en: 'Show the machine’s path' },
   /** Between two sentences said together (PS.com punct.sentenceSep). */
   sentenceSep: { ja: '。', en: '. ' },
   // where a robot of the list comes from (src/core/machines.ts MachineSource)

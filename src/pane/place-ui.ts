@@ -190,8 +190,6 @@ export interface HandStage {
   setHovered(id: string | null): void;
   /** Draw a robot see-through at `xy` (on a surface `height` m high), or back where it was (null). */
   carry(id: string, xy: [number, number] | null, height?: number): void;
-  /** Show or hide the robots' paths on the stage (the stage's setPathsShown; PS.com showMachinePath). */
-  setPathsShown?(shown: boolean): void;
   /** Bring the eye to a robot (the stage's focusOn); a stage with a fixed camera has none. */
   focusOn?(id: string): boolean;
   /** The device whose body a point of the page is on (the stage's robotAt, PS.com pickMover), or null. */
@@ -234,8 +232,6 @@ export interface PlaceUi {
   holding(): boolean;
   /** Let go of everything: what was picked, a carry (put back), a placing. */
   cancel(): void;
-  /** The button that hides and shows the robots' paths on the stage (PS.com menu.hideMachinePath / showMachinePath). */
-  pathToggle: HTMLButtonElement;
 }
 
 export function mountPlaceUi(opts: {
@@ -823,29 +819,10 @@ export function mountPlaceUi(opts: {
     if (lost.length) opts.say(lost.join(' / '));
   }
 
-  // ---- ロボットの経路を隠す / 表示する (PS.com showMachinePath: the way and the corners' marks; where it goes stays) ----
-
-  let pathsShown = true;
-  const pathToggle = document.createElement('button');
-  pathToggle.type = 'button';
-  pathToggle.id = 'ps-path-toggle';
-  pathToggle.className = 'ps-button';
-  function drawPathToggle(): void {
-    pathToggle.textContent = word(pathsShown ? 'hideMachinePath' : 'showMachinePath');
-  }
-  drawPathToggle();
-  onLang(drawPathToggle);
-  pathToggle.addEventListener('click', () => {
-    pathsShown = !pathsShown;
-    stage.setPathsShown?.(pathsShown);
-    drawPathToggle();
-  });
-
   return {
     setScene,
     refresh,
     holding: () => pressed !== null || carrying !== null,
     cancel,
-    pathToggle,
   };
 }
