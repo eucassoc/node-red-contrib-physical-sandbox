@@ -130,9 +130,11 @@ was put on).
   starts 60 m off and a robot is small, so the view goes to the first robot on its own when the background comes up
   or the set of robots changes.
 - **Moving robots by hand**, as on PS.com's video screen. Click a robot to pick it: an orange ring lies at its feet
-  and "Re-place" and "Delete" come up beside it. Click the floor to send the picked robot there: a robot that
-  drives (its bundle.json's `locomotion`: wheels, legs, a drone) is driven along PS.com's drive plan, and one that
-  does not (`Static`, an arm on a bench) turns on the spot to face the point. A robot whose bundle.json says
+  and "Re-place", "Move" (for a robot that drives), "Colour…" and "Delete" come up beside it. A click away from
+  the robots lets go. "Move" starts a move mode: each click on the floor sends the robot there, until Esc, the
+  right button or a click on the robot again. A robot that drives (its bundle.json's `locomotion`: wheels, legs,
+  a drone) is driven along PS.com's drive plan. "Colour…" paints the whole robot in one colour ("No colour",
+  eight swatches, or any colour), kept in the record's `render.colorHex`. A robot whose bundle.json says
   nothing of how it drives is driven as a wheeled one on PS.com's default figures, and the pane says so. Drag a
   robot to carry it (it goes see-through) and let go where it goes; "Re-place" carries it until the next click.
   The left and right arrow keys turn the picked robot 15°, Delete takes it away, and Esc or the right button lets
