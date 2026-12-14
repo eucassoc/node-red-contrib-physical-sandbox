@@ -186,7 +186,7 @@ export const WORDS = {
   playing: { ja: '再生中: {source}（{d} 秒）', en: 'Playing {source} ({d} s)' },
   // a host that opens records itself (psbx's stage: the hub's status says `can.open`); the words of the two boxes are PS.com's
   saveSignInPsbx: { ja: 'PS.com に保存するには、ターミナルで psbx login を実行してください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, run psbx login in a terminal. Until then a save is kept on this computer as not saved to PS.com' },
-  openRecord: { ja: '記録を開く…', en: 'Open a record…' },
+  openRecord: { ja: 'ファイルから開く', en: 'Open a file' },
   sendTitle: { ja: 'ステージに送信', en: 'Send to the stage' },
   sendPosition: { ja: '位置', en: 'Position' },
   sendMotion: { ja: '動き', en: 'Motion' },
@@ -198,7 +198,7 @@ export const WORDS = {
   stopPlaying: { ja: '停止', en: 'Stop' },
   // a record of PS.com by its name, and the signed-in person's own (a host that opens them itself: `status.can.pscom`)
   openPscom: { ja: 'PS.com の記録を開く', en: 'Open a PS.com record' },
-  ownRecords: { ja: '自分の PS.com の記録…', en: 'My PS.com records…' },
+  ownRecords: { ja: 'マイカタログ…', en: 'My catalog…' },
   ownRecordLine: { ja: '{title}（{ref}）', en: '{title} ({ref})' },
   // the episodes of the trials run into the work folder (psbx sim trial run): the words are the ps trial node's
   trialEpisodes: { ja: '試験の回を開く…', en: 'Open an episode of a trial…' },
@@ -207,7 +207,7 @@ export const WORDS = {
   trialUnknown: { ja: '分からない', en: 'unknown' },
   episodeLine: { ja: '{trial} #{n}（{result}）', en: '{trial} #{n} ({result})' },
   episodeWhy: { ja: '{result}: {reason}', en: '{result}: {reason}' },
-  playAgain: { ja: 'もう一度再生', en: 'Play again' },
+  playAgain: { ja: '再生', en: 'Play' },
   // what is playing, when it is not a record of PS.com or a file (src/plugin/hub.ts)
   sourceAgent: { ja: 'エージェントのメッセージ', en: 'the agent\'s messages' },
   sourceRecord: { ja: '送られた記録', en: 'a record sent to the pane' },

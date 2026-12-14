@@ -116,7 +116,7 @@ test('on psbx what plays can be stopped, and the opened record played again', as
     (m.root.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(m.posts, [['stream/stop', undefined], ['stream/play', { replay: true, position: true, motion: true }]]);
-    assert.match(m.root.textContent ?? '', /Open a record/);
+    assert.match(m.root.textContent ?? '', /Open a file/);
     assert.doesNotMatch(m.root.textContent ?? '', /[ぁ-んァ-ヶ一-龠]/);
   } finally { m.done(); }
 });

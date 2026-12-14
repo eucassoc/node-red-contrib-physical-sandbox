@@ -164,7 +164,10 @@ export interface RecordsUi {
 }
 
 export function mountRecordsUi(opts: {
+  /** 記録 ▾'s own items. */
   saveRoot: HTMLElement;
+  /** Where the two saves stand on the bar, as PS.com's do (2026-12-14); without it they stay in 記録 ▾. */
+  barRoot?: HTMLElement;
   api: Api;
   say: (text: string, title?: string) => void;
   /** Reads a LeRobot episode on Hugging Face as a record; with it 「記録を開く」 has the dataset's field. */
@@ -238,7 +241,12 @@ export function mountRecordsUi(opts: {
   // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
 
   // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
-  type OpenUi = { block: HTMLElement; stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; pscom: HTMLFormElement; own: HTMLSelectElement; boxes: () => { position: boolean; motion: boolean } };
+  type OpenUi = {
+    /** 再生 and 停止, first in 記録 ▾; the ways to open, after them; the trials' episodes and the two boxes, below the line. */
+    play: HTMLElement; block: HTMLElement; extra: HTMLElement;
+    stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; pscom: HTMLFormElement; own: HTMLSelectElement;
+    boxes: () => { position: boolean; motion: boolean };
+  };
   let openUi: OpenUi | null = null;
   const boxesNow = () => openUi?.boxes() ?? { position: true, motion: true };
 
@@ -372,8 +380,10 @@ export function mountRecordsUi(opts: {
   }
 
   function makeOpenUi(): OpenUi {
-    const openBlock = el('div', 'ps-open');
+    const openBlock = el('div', 'ps-open-ways');
     const openRow = el('div', 'ps-row');
+    const playRow = el('div', 'ps-row ps-play');
+    const extra = el('div', 'ps-open-extra');
     const openButton = buttonOf('openRecord');
     const stopButton = buttonOf('stopPlaying');
     const againButton = buttonOf('playAgain');
@@ -384,7 +394,8 @@ export function mountRecordsUi(opts: {
     episodeSelect.name = 'episode';
     episodeSelect.hidden = true;
     onChosen(episodeSelect, () => episodes, openEpisode);
-    openRow.append(openButton, episodeSelect, stopButton, againButton);
+    // PS.com's 記録 ▾: 再生 and 停止 first; the trials' episodes are psbx's own, below the line
+    playRow.append(againButton, stopButton);
     // A record of PS.com by its name, and the signed-in person's own from a list
     const pscomForm = el('form', 'ps-row');
     pscomForm.dataset.form = 'pscom';
@@ -399,7 +410,7 @@ export function mountRecordsUi(opts: {
     const ownSelect = el('select', 'ps-select');
     ownSelect.name = 'own';
     ownSelect.hidden = true;
-    pscomForm.append(refInput, pscomButton, ownSelect);
+    pscomForm.append(refInput, pscomButton);
     pscomForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const ref = refInput.value.trim();
@@ -430,11 +441,15 @@ export function mountRecordsUi(opts: {
     fileInput.type = 'file';
     fileInput.accept = '.json,application/json';
     fileInput.hidden = true;
+    // The ways to open, in PS.com's order: マイカタログ (one's own PS.com records), a file, a PS.com
+    // record by its name, Hugging Face, a LeRobot folder, an Isaac Lab HDF5
+    openRow.append(ownSelect, openButton);
     openBlock.append(openRow, pscomForm);
     const reader = opts.dataset;
     if (reader) openBlock.append(datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
     if (opts.local) openBlock.append(localBlock(opts.local));
-    openBlock.append(sendRow, sendHint, fileInput);
+    openBlock.append(fileInput);
+    extra.append(episodeSelect, sendRow, sendHint);
     const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
 
     openButton.addEventListener('click', () => { fileInput.click(); });
@@ -449,10 +464,27 @@ export function mountRecordsUi(opts: {
       if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
       try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
     });
-    return { block: openBlock, stop: stopButton, again: againButton, episodes: episodeSelect, pscom: pscomForm, own: ownSelect, boxes };
+    return { play: playRow, block: openBlock, extra, stop: stopButton, again: againButton, episodes: episodeSelect, pscom: pscomForm, own: ownSelect, boxes };
   }
 
-  opts.saveRoot.append(openedText, recordingRow, fullText, saveRow, saveSignIn, newForm, unsentList, resendButton);
+  // **PS.com's shape** (2026-12-14, the owner): the saves on the bar; in 記録 ▾ the record opened and
+  // 再生, the ways to open (`.ps-open`, where 比べる… goes after), then below a line what only psbx and
+  // Node-RED have: the trials' episodes and the two boxes, the recording and 記録を空にする, エクスポート, the resend
+  saveRow.append(overButton, newButton);
+  const playSlot = el('div', 'ps-play-slot');
+  const openSlot = el('div', 'ps-open');
+  const rule = el('hr', 'ps-rule');
+  const extraSlot = el('div', 'ps-extra-slot');
+  const exportRow = el('div', 'ps-row');
+  exportRow.append(exportButton);
+  if (opts.barRoot) {
+    // The name of a new record floats under the bar, as 「配置…」's menu does; the sign-in note is 記録 ▾'s
+    newForm.classList.add('ps-save-name');
+    opts.barRoot.append(saveRow, newForm);
+    opts.saveRoot.append(openedText, playSlot, openSlot, rule, extraSlot, recordingRow, fullText, exportRow, saveSignIn, unsentList, resendButton);
+  } else {
+    opts.saveRoot.append(openedText, playSlot, openSlot, saveRow, saveSignIn, newForm, rule, extraSlot, recordingRow, fullText, exportRow, unsentList, resendButton);
+  }
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
 
@@ -536,16 +568,19 @@ export function mountRecordsUi(opts: {
 
     if (openOffered(status) && !openUi) {
       openUi = makeOpenUi();
-      opts.saveRoot.prepend(openUi.block);
+      playSlot.append(openUi.play);
+      openSlot.append(openUi.block);
+      extraSlot.append(openUi.extra);
     }
     if (openUi) {
-      openUi.block.hidden = !openOffered(status);
+      for (const part of [openUi.play, openUi.block, openUi.extra]) part.hidden = !openOffered(status);
       openUi.stop.hidden = !status.playing;
       openUi.again.hidden = Boolean(status.playing) || !status.opened;
       // The list is asked for again now and then: a trial may have been run since
       if (!trialsOffered(status)) openUi.episodes.hidden = true;
       else if (Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
       openUi.pscom.hidden = !pscomOffered(status);
+      if (!pscomOffered(status)) openUi.own.hidden = true;
       if (pscomOffered(status) && Date.now() - ownAsked > OWN_EVERY_MS) void refreshOwn();
     }
   }

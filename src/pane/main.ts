@@ -677,7 +677,10 @@ const readLocal = {
 
 // 記録 ▾ (records-ui.ts)
 const saveMenu = barMenu('records');
-const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say, dataset: readDataset, local: readLocal });
+// The two saves on the bar, before 記録 ▾, as PS.com's (2026-12-14, the owner)
+const saveBar = document.createElement('span');
+saveBar.className = 'ps-save-bar';
+const records = mountRecordsUi({ saveRoot: saveMenu.items, barRoot: saveBar, api, say, dataset: readDataset, local: readLocal });
 
 // 「比べる…」 in 記録 ▾, its two robots on the stage and its panel over it (compare-ui.ts): where the hub offers it
 const compare = mountCompareUi({
@@ -725,7 +728,7 @@ feedButton.addEventListener('click', () => {
   if (feed.on()) say(word('feedOn'));
 });
 
-bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeWrap, devicesSelect, saveMenu.menu, feedButton);
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeWrap, devicesSelect, saveBar, saveMenu.menu, feedButton);
 onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitle(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
