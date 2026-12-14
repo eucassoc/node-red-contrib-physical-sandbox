@@ -1,5 +1,5 @@
-// Copied from app/src/replay-rules.js of ps-com (commit 615120e).
-// Copied 2026-11-11, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/replay-rules.js of ps-com (commit 10c48ae).
+// Copied 2026-12-14, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * What a replay needs, worked out from a recording alone.
@@ -310,6 +310,21 @@ export function frameFor({ windowFrame = null, markers = [], scale = 1 }) {
 export function replayBar({ replaying, paused }) {
   if (!replaying) return { replay: 'replay', stop: false };
   return paused ? { replay: 'resume', stop: true } : { replay: 'busy', stop: false };
+}
+
+/**
+ * What a press on the video screen's 「再現」 does: a paused replay runs on (`'resume'`); with a
+ * record standing that was opened from outside this device's recordings (a file, a dataset, the
+ * catalog: it is not in the list) that record is replayed (`'opened'`), once one that is running
+ * has ended (`'wait'`); otherwise the list of this device's recordings opens (`'list'`), as before.
+ *
+ * @param {{ replaying: boolean, paused: boolean, foreign: boolean }} now replayStatus, and whether such a record stands
+ * @returns {'resume'|'opened'|'wait'|'list'}
+ */
+export function replayPress({ replaying, paused, foreign }) {
+  if (replayBar({ replaying, paused }).replay === 'resume') return 'resume';
+  if (!foreign) return 'list';
+  return replaying ? 'wait' : 'opened';
 }
 
 /** Longer than this between two frames is a seek or a stall, not travel: the wheels do not roll it. */

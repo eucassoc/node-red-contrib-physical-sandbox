@@ -6,7 +6,8 @@
  * Record A is the opened one (`GET record/opened`), else given first; record B is given next. Each
  * is a record file, an episode of a trial or a record of PS.com read through the hub (where its
  * status says `can.trials`, `can.pscom`), or a LeRobot episode on Hugging Face read by the page
- * (lerobot.ts). Nothing of it goes to the hub or into a record: the numbers are worked out here, and the two files written
+ * (lerobot.ts), or an episode of a LeRobot folder or a demo of an Isaac Lab HDF5 of this computer, read by the
+ * page (local-data.ts). Nothing of it goes to the hub or into a record: the numbers are worked out here, and the two files written
  * (compare.json, compare.csv) are saved by the browser.
  */
 import type { Api } from './comms-client.js';
@@ -16,7 +17,8 @@ import {
   jointsAt, labelOfSource, motionOf, placedOf, poseOfDevice, poseOfStanding, shownNumber, standingOf, type Motion, type Pose,
 } from './compare-rules.js';
 import { compareMotions } from '../pscom/compare.js';
-import { datasetField, datasetRefOf, heldText, refusalText, type DatasetReader } from './lerobot.js';
+import { datasetField, datasetRefOf, refusalText, type DatasetReader, type DatasetRecord } from './lerobot.js';
+import { episodeOf, folderField, folderNameOf, hdf5Field, localNote, type LocalReaders } from './local-data.js';
 import { PaneError } from './comms-client.js';
 import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 import { buttonOf, labelOf, onLang, say as word, type WordKey } from './words.js';
@@ -93,6 +95,8 @@ export function mountCompareUi(opts: {
   say: (text: string, title?: string) => void;
   /** Reads a LeRobot episode on Hugging Face as a record; with it 「比べる」 has the dataset's field. */
   dataset?: DatasetReader;
+  /** Reads a LeRobot folder and an Isaac Lab HDF5 of this computer; with them 「比べる」 has 「フォルダ」 and 「HDF5」. */
+  local?: LocalReaders;
   /** Called when a comparison starts (the menus close). */
   onStart?: () => void;
   /** The page's clock and the saving of a file; the tests give their own. */
@@ -147,6 +151,20 @@ export function mountCompareUi(opts: {
     const label = labelOf_(answer);
     if (!isRecord(answer.record)) { say(word('compareNotRecord', { file: label })); return; }
     await take({ record: answer.record, label }, false);
+  }
+
+  /**
+   * A record read by the page (a dataset's episode, a folder's, a HDF5's demo) taken as a chosen file is;
+   * `reading` is said first, and what is held or an assumed step with what is said after.
+   */
+  async function fromPage(reading: string | null, get: () => Promise<DatasetRecord>, fallback: WordKey = 'failed'): Promise<void> {
+    begin();
+    if (reading) say(reading);
+    let got: DatasetRecord;
+    try { got = await get(); } catch (e) { say(refusalText(e, fallback)); return; }
+    await take(got, false);
+    const note = localNote(got);
+    if (note && lastSaid) say(`${lastSaid} ${note}`);
   }
 
   function showAsk(side: Side | null): void {
@@ -232,16 +250,25 @@ export function mountCompareUi(opts: {
       way('compareFromDataset', datasetField({
         button: 'datasetCompare',
         hint: 'datasetHintCompare',
-        go: async (text, episodeText) => {
-          begin();
+        go: (text, episodeText) => {
           const ref = datasetRefOf(text, episodeText);
-          if (ref) say(word('datasetReading', { repo: ref.repo, n: ref.episode }));
-          let got;
-          try { got = await reader(text, episodeText); } catch (e) { say(refusalText(e)); return; }
-          await take(got, false);
-          const note = heldText(got);
-          if (note && lastSaid) say(`${lastSaid} ${note}`);
+          return fromPage(ref ? word('datasetReading', { repo: ref.repo, n: ref.episode }) : null, () => reader(text, episodeText));
         },
+      }).block, () => true);
+    }
+    // An episode of a LeRobot folder, a demo of an Isaac Lab HDF5 of this computer: read in the page, sent nowhere
+    const local = opts.local;
+    if (local) {
+      way('compareFromFolder', folderField({
+        button: 'folderCompareGo', hint: 'localHintCompare', say,
+        go: (files, episodeText) => {
+          const n = episodeOf(episodeText);
+          return fromPage(n === null ? null : word('folderReading', { name: folderNameOf(files), n }), () => local.folder(files, episodeText), 'localFailed');
+        },
+      }).block, () => true);
+      way('compareFromHdf5', hdf5Field({
+        button: 'hdf5CompareGo', hint: 'localHintCompare', say, list: (file) => local.isaac.list(file),
+        go: (listed, index) => fromPage(null, () => local.isaac.read(listed, index), 'localFailed'),
       }).block, () => true);
     }
     input.addEventListener('change', async () => {

@@ -1,5 +1,5 @@
-// Copied from app/src/lerobot-read.js of ps-com (commit 5ba6fd9).
-// Copied 2026-12-13, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/lerobot-read.js of ps-com (commit 10c48ae).
+// Copied 2026-12-14, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 // A LeRobot dataset on Hugging Face read as a motion, by the page itself: which dataset and episode
 // a text names, which robot the dataset is of, one episode's rows fetched from Hugging Face (only
@@ -195,9 +195,10 @@ const EPISODE_COLUMNS = ['episode_index', 'data/chunk_index', 'data/file_index',
 
 /** One episode of a public dataset: { info, names, t, values, fps, episodes }. Refusals carry
  *  .code: offline, not-found, not-public (Hugging Face answers 401 for a dataset that is not there too), version, no-feature, no-episode, bad-data, unreadable. */
-export async function readEpisode({ repo, episode, key = 'observation.state', revision = 'main' }, { fetchImpl, parquet }) {
-  if (!REPO.test(repo ?? '')) throw refuse('not-found', 'not a dataset name');
-  const base = `${HF}/datasets/${repo}/resolve/${encodeURIComponent(revision)}/`;
+export async function readEpisode({ repo, episode, key = 'observation.state', revision = 'main', base: given = null }, { fetchImpl, parquet }) {
+  // `base`: where the dataset's files are, for one that is not on Hugging Face (localDataset)
+  if (given === null && !REPO.test(repo ?? '')) throw refuse('not-found', 'not a dataset name');
+  const base = given ?? `${HF}/datasets/${repo}/resolve/${encodeURIComponent(revision)}/`;
   let answer;
   try {
     answer = await fetchImpl(`${base}meta/info.json`);
@@ -325,7 +326,7 @@ export function motionOf(read, robot, limits) {
 }
 
 /** The motion as a record the stage opens: one robot of `product` at the middle of the floor. */
-export function recordOf({ motion, product, repo, episode, createdAt = null }) {
+export function recordOf({ motion, product, repo, episode, createdAt = null, source = null }) {
   const id = `${product.split('/').pop().split(':')[0]}-1`;
   const names = Object.keys(motion.joints);
   return {
@@ -339,6 +340,38 @@ export function recordOf({ motion, product, repo, episode, createdAt = null }) {
     equipment: { site: { id: 'local' }, devices: [{ id, product, owner: 'external', parent: 'site', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }] },
     names: { [id]: id },
     traces: [{ deviceId: id, samples: motion.t.map((t, i) => ({ t, joints: Object.fromEntries(names.map((n) => [n, motion.joints[n][i]])) })) }],
-    source: { huggingFace: repo, episode },
+    // where it came from: a dataset on Hugging Face, or what the caller says (an Isaac Lab file)
+    source: source ?? { huggingFace: repo, episode },
   };
+}
+
+const LOCAL = 'local:/';
+
+/**
+ * A LeRobot dataset in a folder of this computer, as <input webkitdirectory> hands it over (each file
+ * with its `webkitRelativePath`): what readEpisode needs to read it as one on Hugging Face, with
+ * nothing fetched — `{ name, ref: { repo, base }, deps: { fetchImpl, parquet } }` — or null when no
+ * `meta/info.json` is in it. The folder chosen may be the dataset's own or one above it (the
+ * shallowest `meta/info.json` is taken). `parquet` is the reader of Parquet files (hyparquet's
+ * parquetMetadataAsync and parquetReadObjects); its files are read a slice at a time.
+ */
+export function localDataset(files, parquet) {
+  const list = Array.from(files ?? []).filter((f) => f && typeof f.webkitRelativePath === 'string');
+  const infos = list.map((f) => f.webkitRelativePath).filter((p) => p === 'meta/info.json' || p.endsWith('/meta/info.json'));
+  if (!infos.length) return null;
+  const top = infos.sort((a, b) => a.split('/').length - b.split('/').length)[0].slice(0, -'meta/info.json'.length);
+  const byPath = new Map(list.filter((f) => f.webkitRelativePath.startsWith(top)).map((f) => [f.webkitRelativePath.slice(top.length), f]));
+  const name = top.replace(/\/$/, '').split('/').pop() || 'dataset';
+  const fileAt = (url) => (url.startsWith(LOCAL) ? byPath.get(url.slice(LOCAL.length)) : undefined);
+  const fetchImpl = async (url) => {
+    const file = fileAt(url);
+    if (!file) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => JSON.parse(await file.text()) };
+  };
+  const asyncBufferFromUrl = async ({ url }) => {
+    const file = fileAt(url);
+    if (!file) throw new Error(`no file ${url.slice(LOCAL.length)} in the folder`);
+    return { byteLength: file.size, slice: (start, end) => file.slice(start, end).arrayBuffer(), file, path: url.slice(LOCAL.length) };
+  };
+  return { name, ref: { repo: name, base: LOCAL }, deps: { fetchImpl, parquet: { ...parquet, asyncBufferFromUrl } } };
 }

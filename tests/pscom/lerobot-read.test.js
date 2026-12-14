@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { catalogProductFor, mapJoints, motionOf, parseDatasetRef, readableRobots, readEpisode, recordOf, robotByNames, robotFor } from '../../src/pscom/lerobot-read.js';
+import { catalogProductFor, localDataset, mapJoints, motionOf, parseDatasetRef, readableRobots, readEpisode, recordOf, robotByNames, robotFor } from '../../src/pscom/lerobot-read.js';
 
 const MAP = JSON.parse(readFileSync(new URL('../fixtures/lerobot-map-conformance.json', import.meta.url), 'utf8'));
 const NAMES = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper'];
@@ -294,4 +294,58 @@ test('a G1 dataset names its arm joints as Unitree does; they are radians of the
   // degrees refuse the episode
   const robot = robotFor(info('Unitree_G1_Dex3', G1_K));
   assert.throws(() => motionOf({ t: [0], names: robot.names, values: [G1_K.map(() => 40)] }, robot, G1_LIMITS), (e) => e.code === 'units');
+});
+
+// ---- a dataset downloaded to this computer: a folder chosen in the browser ----
+
+/** Files as a folder chosen with <input webkitdirectory> gives them: each with its path under the folder. */
+function folderOf(top, entries) {
+  return Object.entries(entries).map(([path, content]) => ({
+    webkitRelativePath: `${top}/${path}`,
+    name: path.split('/').pop(),
+    size: typeof content === 'string' ? content.length : 1000,
+    text: async () => (typeof content === 'string' ? content : ''),
+    slice: () => ({ arrayBuffer: async () => new ArrayBuffer(8) }),
+    table: typeof content === 'string' ? null : content,
+  }));
+}
+/** A Parquet reader over the fake tables of the files (as the one handed in reads real files). */
+const folderParquet = {
+  parquetMetadataAsync: async (file) => ({ num_rows: BigInt(file.file.table.length) }),
+  parquetReadObjects: async ({ file, columns, rowStart = 0, rowEnd }) =>
+    file.file.table.slice(rowStart, rowEnd).map((row) => Object.fromEntries(columns.map((c) => [c, row[c]]))),
+};
+
+test('a LeRobot dataset in a folder of this computer is read as one on Hugging Face is, and nothing is fetched', async () => {
+  const files = folderOf('svla_demo', {
+    'meta/info.json': JSON.stringify(INFO),
+    'meta/episodes/chunk-000/file-000.parquet': [{ episode_index: 0n, 'data/chunk_index': 0n, 'data/file_index': 1n, dataset_from_index: 0n, dataset_to_index: 2n, length: 2n }],
+    'data/chunk-000/file-001.parquet': DATA['data/chunk-000/file-001.parquet'].slice(3).map((r, i) => ({ ...r, index: BigInt(i), episode_index: 0n })),
+    'videos/observation.images.up/chunk-000/file-000.mp4': '',
+  });
+  const local = localDataset(files, folderParquet);
+  assert.equal(local.name, 'svla_demo');
+  const read = await readEpisode({ ...local.ref, episode: 0 }, local.deps);
+  assert.deepEqual(read.values, [[0, 0, 0, 0, 0, 50], [100, -100, 0, 0, 0, 100]]);
+  assert.equal(robotFor(read.info).product, 'physical-sandbox/so101');
+  // the folder chosen can be the dataset's own or one above it
+  const above = localDataset(files.map((f) => ({ ...f, webkitRelativePath: `downloads/${f.webkitRelativePath}` })), folderParquet);
+  assert.equal(above.name, 'svla_demo');
+  assert.deepEqual((await readEpisode({ ...above.ref, episode: 0 }, above.deps)).values.length, 2);
+});
+
+test('a folder that is no LeRobot dataset, or a file of it that is not there, is refused in words', async () => {
+  assert.equal(localDataset(folderOf('photos', { 'a.jpg': '' }), folderParquet), null);
+  assert.equal(localDataset([], folderParquet), null);
+  const files = folderOf('d', { 'meta/info.json': JSON.stringify(INFO) });
+  const local = localDataset(files, folderParquet);
+  await assert.rejects(readEpisode({ ...local.ref, episode: 0 }, local.deps), (e) => e.code === 'bad-data');
+  const broken = localDataset(folderOf('d', { 'meta/info.json': '{not json' }), folderParquet);
+  await assert.rejects(readEpisode({ ...broken.ref, episode: 0 }, broken.deps), (e) => e.code === 'not-found');
+  // v2: one file an episode
+  const v2 = localDataset(folderOf('old', {
+    'meta/info.json': JSON.stringify({ ...INFO, codebase_version: 'v2.1', chunks_size: 1000, data_path: 'data/chunk-{episode_chunk:03d}/episode_{episode_index:06d}.parquet' }),
+    'data/chunk-000/episode_000004.parquet': [row(0, 4, 0, 1, [0, 0, 0, 0, 0, 10]), row(1, 4, 1, 1.5, [1, 0, 0, 0, 0, 10])],
+  }), folderParquet);
+  assert.deepEqual((await readEpisode({ ...v2.ref, episode: 4 }, v2.deps)).t, [0, 0.5]);
 });

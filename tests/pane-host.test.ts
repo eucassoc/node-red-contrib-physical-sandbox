@@ -6,12 +6,13 @@ import { JSDOM } from 'jsdom';
 import { cameraHintKey, episodeLine, mountRecordsUi, openBody, openOffered, ownRecordLine, pscomOffered, trialsOffered } from '../src/pane/records-ui.js';
 import { PaneError } from '../src/pane/comms-client.js';
 import { DatasetRefusal, type DatasetReader } from '../src/pane/lerobot.js';
+import type { LocalReaders } from '../src/pane/local-data.js';
 import { forgetLangListeners, setLang, say as word } from '../src/pane/words.js';
 
 const RECORD = { schemaVersion: 3, equipment: { site: { id: 'local' }, devices: [] }, traces: [], routes: [] };
 
 /** The records menu mounted in jsdom, with what it posted and said. */
-function mounted(language = 'ja', dataset?: DatasetReader) {
+function mounted(language = 'ja', dataset?: DatasetReader, local?: LocalReaders) {
   const dom = new JSDOM('<!doctype html><body><section id="save"></section></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -21,7 +22,7 @@ function mounted(language = 'ja', dataset?: DatasetReader) {
   let answer: (path: string, body: unknown) => any = () => ({});
   const api = { get: async () => ({}), upload: async () => ({}), url: (p: string) => p, post: async (path: string, body?: unknown) => { posts.push([path, body]); return answer(path, body); } } as any;
   const root = dom.window.document.getElementById('save')!;
-  const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); }, ...(dataset ? { dataset } : {}) });
+  const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); }, ...(dataset ? { dataset } : {}), ...(local ? { local } : {}) });
   const shown = (key: string) => {
     const element = root.querySelector(`[data-word="${key}"]`) as HTMLElement | null;
     if (!element) return false;
@@ -258,5 +259,99 @@ test('without a dataset reader, and on Node-RED, 記録 has no dataset field', (
   try {
     n.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null });
     assert.equal(n.root.querySelector('form.ps-dataset'), null);
+  } finally { n.done(); }
+});
+
+/** Readers of this computer's files that read nothing: what they were asked for, and what they answer. */
+function fakeLocal() {
+  const asked: unknown[][] = [];
+  const LISTED = { name: 'stack.hdf5', env: 'Isaac-Stack-Cube-Franka-IK-Rel-v0', demos: [{ name: 'demo_0', index: 0, steps: 50 }, { name: 'demo_1', index: 1, steps: 40 }], robot: {}, file: {} };
+  const local: LocalReaders = {
+    folder: async (files, episode) => {
+      asked.push(['folder', files.length, episode]);
+      if (episode === '9') throw new DatasetRefusal('datasetNoEpisode', { n: 9 });
+      return { record: RECORD, label: `svla_demo#${episode}` };
+    },
+    isaac: {
+      list: async (file) => { asked.push(['list', file.name]); if (file.name === 'relative.hdf5') throw new DatasetRefusal('notIsaac'); return LISTED; },
+      read: async (_listed, index) => { asked.push(['read', index]); return { record: RECORD, label: `stack.hdf5#${index}`, assumedStep: true }; },
+    },
+  };
+  return { local, asked };
+}
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+/** Files with their paths under a folder, as <input webkitdirectory> hands them over. */
+const folderFiles = (top: string) => ['meta/info.json', 'data/chunk-000/file-000.parquet'].map((path) => ({ webkitRelativePath: `${top}/${path}`, name: path.split('/').pop(), size: 10 }));
+const choose = (m: ReturnType<typeof mounted>, input: HTMLInputElement, files: unknown[]) => {
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  input.dispatchEvent(new m.window.Event('change'));
+};
+
+test('where the hub opens records, a LeRobot folder and an Isaac Lab HDF5 of this computer are opened as records: read by the page, only the record posted', async () => {
+  const { local, asked } = fakeLocal();
+  const m = mounted('ja', undefined, local);
+  try {
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    const open = m.root.querySelector('.ps-open') as HTMLElement;
+    const folderToggle = open.querySelector('button[data-word="folderOpen"]') as HTMLButtonElement;
+    const hdf5Toggle = open.querySelector('button[data-word="hdf5Open"]') as HTMLButtonElement;
+    assert.equal(folderToggle.textContent, 'LeRobot のフォルダを開く…');
+    assert.equal(hdf5Toggle.textContent, 'Isaac Lab の HDF5 を開く…');
+    const folderForm = open.querySelector('form.ps-folder') as HTMLFormElement;
+    const hdf5Form = open.querySelector('form.ps-hdf5') as HTMLFormElement;
+    assert.equal(folderForm.parentElement!.hidden, true, 'folded until its button is pressed');
+    folderToggle.click();
+    assert.equal(folderForm.parentElement!.hidden, false);
+    assert.equal(folderToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(folderForm.querySelector('.ps-hint')!.textContent, word('localHintOpen'));
+    // a folder, episode 3: read here, one post with the record
+    m.answers(() => ({ source: 'svla_demo#3', count: 3, duration: 2, unmatched: [] }));
+    choose(m, folderForm.querySelector('input[type=file]') as HTMLInputElement, folderFiles('svla_demo'));
+    (folderForm.querySelector('input[name="episode"]') as HTMLInputElement).value = '3';
+    folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.deepEqual(asked, [['folder', 2, '3']]);
+    assert.deepEqual(m.posts, [['stream/play', { record: RECORD, file: 'svla_demo#3', position: true, motion: true }]]);
+    assert.deepEqual(m.said, [word('folderReading', { name: 'svla_demo', n: 3 }), word('openedPlaying', { file: 'svla_demo#3' })]);
+    // refused: said in its own words, nothing posted
+    (folderForm.querySelector('input[name="episode"]') as HTMLInputElement).value = '9';
+    folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(m.said.at(-1), word('datasetNoEpisode', { n: 9 }));
+    assert.equal(m.posts.length, 1);
+    // the HDF5's: one unfolded at a time
+    hdf5Toggle.click();
+    assert.equal(folderForm.parentElement!.hidden, true);
+    assert.equal(hdf5Form.parentElement!.hidden, false);
+    choose(m, hdf5Form.querySelector('input[type=file]') as HTMLInputElement, [{ name: 'relative.hdf5', size: 10 }]);
+    await settle();
+    assert.equal(m.said.at(-1), word('notIsaac'));
+    choose(m, hdf5Form.querySelector('input[type=file]') as HTMLInputElement, [{ name: 'stack.hdf5', size: 10 }]);
+    await settle();
+    const demos = hdf5Form.querySelector('select[name="demo"]') as HTMLSelectElement;
+    assert.deepEqual([...demos.options].map((o) => o.textContent), ['demo_0（50 ステップ）', 'demo_1（40 ステップ）']);
+    demos.value = '1';
+    m.answers(() => ({ source: 'stack.hdf5#1', count: 40, duration: 2, unmatched: [] }));
+    hdf5Form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await settle();
+    assert.deepEqual(asked.at(-1), ['read', 1]);
+    assert.deepEqual(m.posts.at(-1), ['stream/play', { record: RECORD, file: 'stack.hdf5#1', position: true, motion: true }]);
+    // said with what was opened: the step is assumed, Isaac Lab files not yet checked against a real one
+    assert.equal(m.said.at(-1), `${word('openedPlaying', { file: 'stack.hdf5#1' })} ${word('isaacAssumed', { s: 0.05 })}`);
+    assert.equal(m.posts.length, 2);
+  } finally { m.done(); }
+});
+
+test('without the readers of this computer\'s files, and on Node-RED, 記録 has no folder or HDF5', () => {
+  const m = mounted();
+  try {
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
+    assert.equal(m.root.querySelector('[data-word="folderOpen"]'), null);
+    assert.equal(m.root.querySelector('form.ps-hdf5'), null);
+  } finally { m.done(); }
+  const n = mounted('ja', undefined, fakeLocal().local);
+  try {
+    n.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null });
+    assert.equal(n.root.querySelector('[data-word="folderOpen"]'), null);
   } finally { n.done(); }
 });

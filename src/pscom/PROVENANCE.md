@@ -24,12 +24,14 @@ the same text as its source. Four exceptions, all marked:
 
 - `record-send.js` (2026-12-12): what a record sends to the stage, its position, its motion, or both; `ps play`'s "Send to the pane" uses it.
 - `compare.js` (2026-12-13, from commit `ff3bbfd`): the gaps between two motions of one robot, for 「比べる」.
-- `lerobot-read.js` (2026-12-13, from commit `5ba6fd9`): a LeRobot episode on Hugging Face read as a motion. It is handed its Parquet reader (hyparquet, which the pane bundles).
+- `lerobot-read.js` (2026-12-13, from commit `5ba6fd9`; copied again on 2026-12-14, from commit `10c48ae`: `localDataset(files, parquet)`, a dataset in a folder of this computer read as one on Hugging Face, and `recordOf({..., source})`): a LeRobot episode read as a motion. It is handed its Parquet reader (hyparquet, which the pane bundles).
+- `isaac-read.js` (2026-12-14, from commit `10c48ae`): an Isaac Lab recording (HDF5) read as a motion. It is handed a file already opened by jsfive (which the pane bundles, from npm; PS.com's is `app/vendor/jsfive.js`). Written against sample files only (`tests/fixtures/isaac-*.hdf5`, PS.com's `tests/app/fixtures/`; `isaac-sample.hdf5` as remade in commit `3e21c02`, inside the catalog Panda's joint limits), not a real Isaac Lab file: unverified.
 
 | Here | PS.com (app/src/) |
 | --- | --- |
 | pose-solve.js (copied again on 2026-12-11, from commit `533b010`: a length typed for edge 2→3 is used first wherever it gives a steady lens, also where the picture could tell a depth of its own; its test with it) | the same name |
-| camera-model.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, replay-rules.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
+| replay-rules.js (copied again on 2026-12-14, from commit `10c48ae`: `replayPress`, what PS.com's 「再現」 does; the pane does not use it) | the same name |
+| camera-model.js, floor-frame.js, roundtrip.js, i18n.js, record-upgrade.js, robot-build.js (copied again on 2026-12-09, from commit `43e0642`: the meshes are asked for at once), catalog-client.js | the same name |
 | geo-frame.js (copied again on 2026-12-08, from commit `99e9a78`: drawnGate), geo-background.js (copied again on 2026-12-10, from commit `786a455`: three.js r187, the ground and the buildings take no light from the scene's environment, PCFShadowMap; before, on 2026-12-09, from `418b2b2`: its buildings and street furniture as shapes, an unseen camera over the robots) | the same name |
 | orbit.js (copied again on 2026-12-10, from commit `7397fe7`: only its opening note, the catalog's pages drive their views from it too; before, from `448d51b`, dragKind, a drag slides the ground and Shift-drag turns, on a town and on the bare floor alike; before that, from `4393291`, on a town only) | the same name |
 | geo-lookup.js (copied again on 2026-12-08, from commit `25505cc`: a lookup that does not answer is given up on, PLATEAU's own search of the towns near) | the same name |

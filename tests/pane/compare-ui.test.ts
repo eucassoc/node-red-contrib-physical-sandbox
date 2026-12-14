@@ -22,7 +22,7 @@ const OFFERED = { recorded: 0, opened: null, playing: null, host: 'psbx', can: {
 const OPENED = { ...OFFERED, opened: { file: 'a.record.json' } };
 
 /** The compare part mounted in jsdom over a fake hub and a fake stage, with what it asked, drew, said and wrote. */
-function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean; bundle?: unknown } = {}) {
+function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dataset?: boolean; local?: boolean; bundle?: unknown } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="menu"><div class="ps-open"></div><p id="after"></p></div><div id="panel" hidden></div></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -39,6 +39,18 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dat
     read.push([name, episode]);
     if (name === 'lerobot/other') throw new DatasetRefusal('datasetNoRobot', { type: 'unitree_g1' });
     return { record: name.includes('b') ? B : A, label: `${name}#${episode}` };
+  };
+  /** Readers of this computer's files that read nothing: a folder's episode 4 is B, any other A; a HDF5's demo 1 is B, 0 is A. */
+  const local = {
+    folder: async (files: ArrayLike<File>, episode: string) => {
+      read.push(['folder', episode]);
+      if (episode === '9') throw new DatasetRefusal('datasetNoEpisode', { n: 9 });
+      return { record: episode === '4' ? B : A, label: `svla#${episode}` };
+    },
+    isaac: {
+      list: async (file: File) => ({ name: file.name, env: 'Isaac-Stack-Cube-Franka-IK-Rel-v0', demos: [{ name: 'demo_0', index: 0, steps: 4 }, { name: 'demo_1', index: 1, steps: 5 }], robot: {}, file: {} }),
+      read: async (listed: { name: string }, index: number) => { read.push(['hdf5', String(index)]); return { record: index === 1 ? B : A, label: `${listed.name}#${index}`, assumedStep: true }; },
+    },
   };
   const hub = { opened: null as unknown, get: null as ((path: string) => unknown) | null };
   const stageState = { picked: null as string | null };
@@ -72,6 +84,7 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dat
     cancelFrame: () => { frames.length = 0; },
     save: (name, text, type) => { saved.push({ name, text, type }); },
     ...(given.dataset ? { dataset } : {}),
+    ...(given.local ? { local } : {}),
   });
   /** Type a dataset and an episode into the field and press its button. */
   const paste = async (name: string, episode = '0') => {
@@ -529,6 +542,73 @@ test('a dataset that cannot be read is said in its own words and changes nothing
   try {
     n.ui.setStatus(OFFERED);
     assert.equal(n.menu.querySelector('form.ps-dataset'), null);
+  } finally { n.done(); }
+});
+
+// ---- a LeRobot folder or an Isaac Lab HDF5 of this computer as a record to compare (2026-12-14) ----
+
+/** Hand an input files as the browser's chooser does. */
+const choose = (m: ReturnType<typeof mounted>, input: HTMLInputElement, files: unknown[]) => {
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  input.dispatchEvent(new m.window.Event('change'));
+};
+const pause = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+const folderFiles = (top: string) => ['meta/info.json', 'data/chunk-000/file-000.parquet'].map((path) => ({ webkitRelativePath: `${top}/${path}`, name: path.split('/').pop(), size: 10 }));
+
+test('「フォルダ」 and 「HDF5」 give an episode or a demo as A or B; they are read in the page and nothing goes to the hub but the ask for the opened record', async () => {
+  const m = mounted('ja', { local: true });
+  try {
+    // offered wherever comparing is, with no 記録を開く
+    m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { compare: true } } as any);
+    assert.equal(m.button('compareFromFolder')!.hidden, false);
+    assert.equal(m.button('compareFromFolder')!.textContent, 'フォルダ');
+    assert.equal(m.button('compareFromHdf5')!.hidden, false);
+    const folderForm = m.menu.querySelector('.ps-compare-start form.ps-folder') as HTMLFormElement;
+    const hdf5Form = m.menu.querySelector('.ps-compare-start form.ps-hdf5') as HTMLFormElement;
+    assert.ok(folderForm.querySelector('button[data-word="folderCompareGo"]'));
+    assert.ok(hdf5Form.querySelector('button[data-word="hdf5CompareGo"]'));
+    assert.equal(folderForm.querySelector('.ps-hint')!.textContent, word('localHintCompare'));
+    m.button('compareFromFolder')!.click();
+    assert.equal(folderForm.parentElement!.hidden, false);
+    // no record opened: the folder's episode 3 is A, its episode 4 B
+    choose(m, folderForm.querySelector('input[type=file]') as HTMLInputElement, folderFiles('svla'));
+    const episode = folderForm.querySelector('input[name="episode"]') as HTMLInputElement;
+    episode.value = '3';
+    folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await pause();
+    assert.equal(m.said.at(-1), word('compareChooseB'));
+    episode.value = '4';
+    folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await pause();
+    assert.ok(m.said.includes(word('folderReading', { name: 'svla', n: 4 })));
+    assert.equal(m.ui.comparing(), true);
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['svla#3', 'svla#4']);
+    // a refusal is said in its own words
+    episode.value = '9';
+    folderForm.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await pause();
+    assert.equal(m.said.at(-1), word('datasetNoEpisode', { n: 9 }));
+    // with a record opened: a HDF5's demo is B, and the hub is asked only for the opened record
+    m.ui.setStatus({ ...OPENED, can: { compare: true } });
+    m.hub.opened = { record: A, source: { file: 'a.record.json' } };
+    m.button('compareFromHdf5')!.click();
+    assert.equal(folderForm.parentElement!.hidden, true);
+    choose(m, hdf5Form.querySelector('input[type=file]') as HTMLInputElement, [{ name: 'stack.hdf5', size: 10 }]);
+    await pause();
+    (hdf5Form.querySelector('select[name="demo"]') as HTMLSelectElement).value = '1';
+    hdf5Form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await pause();
+    assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'stack.hdf5#1']);
+    assert.equal(m.said.at(-1), `${word('compareStarted', { a: 'a.record.json', b: 'stack.hdf5#1' })} ${word('isaacAssumed', { s: 0.05 })}`);
+    assert.deepEqual(m.read, [['folder', '3'], ['folder', '4'], ['folder', '9'], ['hdf5', '1']]);
+    assert.deepEqual(m.gets, ['record/opened']);
+    assert.deepEqual(m.posts, []);
+  } finally { m.done(); }
+  const n = mounted();
+  try {
+    n.ui.setStatus(OFFERED);
+    assert.equal(n.button('compareFromFolder'), null, 'no readers: no folder way');
+    assert.equal(n.button('compareFromHdf5'), null);
   } finally { n.done(); }
 });
 

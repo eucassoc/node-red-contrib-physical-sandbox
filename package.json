@@ -59,6 +59,7 @@
     "esbuild": "0.28.2",
     "hyparquet": "1.35.1",
     "jsdom": "26.1.0",
+    "jsfive": "0.4.2",
     "node-red": "4.1.17",
     "node-red-5": "npm:node-red@5.0.9",
     "node-red-node-test-helper": "0.3.6",

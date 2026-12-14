@@ -19,6 +19,7 @@ import { CameraError, listCameras, openCamera, type OpenCamera } from './video-s
 import { createFeed } from './feed.js';
 import { mountCompareUi } from './compare-ui.js';
 import { createDatasetReader } from './lerobot.js';
+import { createFolderReader, createIsaacReader } from './local-data.js';
 
 type Json = Record<string, any>;
 
@@ -647,19 +648,27 @@ holdingRobot = () => place.holding();
 // A LeRobot episode on Hugging Face as a record (lerobot.ts): fetched by this page straight from
 // huggingface.co with its own fetch (never the editor's token), the Parquet reader loaded when the
 // first one is read; the robot's limits are its bundle's, had as the stage has a bundle
+/** The bundle.json of a product of the catalog, had as the stage has a bundle (its joints' limits). */
+const bundleOfProduct = async (product: string) => {
+  const res = await fetchWithAuth((await resolveBundle(product)).bundleUrl);
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+};
 const readDataset = createDatasetReader({
   fetchImpl: (url, init) => globalThis.fetch(url, init),
   parquet: () => import('hyparquet'),
-  bundleOf: async (product) => {
-    const res = await fetchWithAuth((await resolveBundle(product)).bundleUrl);
-    if (!res.ok) throw new Error(String(res.status));
-    return res.json();
-  },
+  bundleOf: bundleOfProduct,
 });
+// A LeRobot folder and an Isaac Lab HDF5 of this computer (local-data.ts): read by this page and sent
+// nowhere; hyparquet and jsfive (public domain, with pako) are had when the first file is read
+const readLocal = {
+  folder: createFolderReader({ parquet: () => import('hyparquet'), bundleOf: bundleOfProduct }),
+  isaac: createIsaacReader({ hdf5: () => import('jsfive'), bundleOf: bundleOfProduct }),
+};
 
 // 記録 ▾ (records-ui.ts)
 const saveMenu = barMenu('records');
-const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say, dataset: readDataset });
+const records = mountRecordsUi({ saveRoot: saveMenu.items, api, say, dataset: readDataset, local: readLocal });
 
 // 「比べる…」 in 記録 ▾, its two robots on the stage and its panel over it (compare-ui.ts): where the hub offers it
 const compare = mountCompareUi({
@@ -671,6 +680,7 @@ const compare = mountCompareUi({
   say,
   onStart: closeMenus,
   dataset: readDataset,
+  local: readLocal,
 });
 
 // この映像をフローに流す (the ps frames node, 2026-12-12; PS.com's 「この絵を配る」): only while a ps frames

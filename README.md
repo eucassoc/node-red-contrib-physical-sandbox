@@ -164,6 +164,13 @@ was put on).
   two arms as Unitree's recorder names them, and a Panda, a UR5, a G1 or an OpenArm whose joints the dataset
   names as the catalog's robot does. A dataset of a robot with no joint table, or whose values are in other units, is refused; a gripper
   whose values are not known to be the finger's angle is left still and named). The figures are those of `psbx compare` in [psbx](https://github.com/eucassoc/physical-sandbox).
+  "Folder" takes an episode of a LeRobot dataset in a folder of this computer (v2 and v3, the same robots), and
+  "HDF5" a demo of an Isaac Lab recording (`data/demo_N`; for now the Franka (Panda) environments, and only a
+  file with the joints' own positions, `states/articulation/robot/joint_position`; up to 512 MB). Both are read
+  in the browser and sent nowhere. Isaac Lab files are checked against sample files only, not yet against a
+  real recording, and the time between samples (0.05 s) is assumed. Where the pane opens records itself
+  (psbx's stage), "Record ▾" opens them the same way ("Open a LeRobot folder…", "Open an Isaac Lab HDF5…"):
+  only the record opened goes to the stage.
 
 ## On a hit: each node's setting
 

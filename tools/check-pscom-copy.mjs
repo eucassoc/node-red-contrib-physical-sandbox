@@ -27,6 +27,8 @@ const files = {
   'compare.js': 'compare.js',
   // A LeRobot episode on Hugging Face read as a motion (2026-12-13)
   'lerobot-read.js': 'lerobot-read.js',
+  // An Isaac Lab recording (HDF5) read as a motion (2026-12-14)
+  'isaac-read.js': 'isaac-read.js',
   // The line-up by eye and the fixed points (2026-12-12)
   ...Object.fromEntries(['floor-pose', 'frame-handles', 'fixed-flow', 'fixed-points', 'patch-track', 'frame-grab', 'anchor-store',
     'site-registry'].map((n) => [`${n}.js`, `${n}.js`])),

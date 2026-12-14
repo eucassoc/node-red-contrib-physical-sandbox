@@ -16,11 +16,11 @@ export class DatasetRefusal extends Error {
   }
 }
 
-/** What the pane says for something thrown while an episode was read. */
-export const refusalText = (e: unknown): string => (e instanceof DatasetRefusal ? word(e.key, e.params) : word('failed'));
+/** What the pane says for something thrown while an episode was read (`fallback`: for anything not a refusal). */
+export const refusalText = (e: unknown, fallback: WordKey = 'failed'): string => (e instanceof DatasetRefusal ? word(e.key, e.params) : word(fallback));
 
 /** lerobot-read.js's refusals (its `code`), each with its own sentence. */
-const REFUSALS: Record<string, WordKey> = {
+export const LEROBOT_REFUSALS: Record<string, WordKey> = {
   offline: 'datasetOffline', 'not-found': 'datasetNotFound', 'not-public': 'datasetNotPublic', version: 'datasetVersion',
   'no-feature': 'datasetNoFeature', 'no-episode': 'datasetNoEpisode', 'bad-data': 'datasetBadData',
   unreadable: 'datasetUnreadable',
@@ -57,6 +57,8 @@ export interface DatasetRecord {
   label: string;
   /** What the dataset has but is not moved (a gripper whose values are not the finger joint's angle). */
   held?: string[];
+  /** The time between samples was not in the file and was assumed (an Isaac Lab recording). */
+  assumedStep?: boolean;
 }
 /** A line to add to what is said when part of the dataset was not moved; '' when all of it was. */
 export function heldText(got: DatasetRecord): string {
@@ -67,6 +69,43 @@ export function heldText(got: DatasetRecord): string {
 }
 /** Reads what the field names; throws a DatasetRefusal when it cannot. */
 export type DatasetReader = (text: string, episodeText: string) => Promise<DatasetRecord>;
+
+/** lerobot-read.js's recordOf, typed for the pane. */
+export const recordFrom = recordOf as unknown as (o: Json) => Json;
+
+/**
+ * The motion of what was read (`{ names, t, values, info }`) as radians of a catalog robot, with its
+ * `product`: `robot` is the table it is read by (null: told by its joints' names, robotByNames); its
+ * limits are its bundle's. Throws a DatasetRefusal: notDrawn, datasetUnits, datasetNoLimits, or `noRobot()`.
+ */
+export async function motionFor(read: Json, o: { robot: Json | null; product: string; bundleOf: (product: string) => Promise<Json>; noRobot: () => DatasetRefusal }): Promise<{ motion: Json; product: string }> {
+  let bundle: Json;
+  try { bundle = await o.bundleOf(o.product); } catch { throw new DatasetRefusal('notDrawn', { product: o.product }); }
+  const robot = o.robot ?? robotByNames(read.info, o.product, limitsOf(bundle));
+  if (!robot) throw o.noRobot();
+  try {
+    return { motion: motionOf(read, robot, limitsOf(bundle)), product: robot.product };
+  } catch (e) {
+    // Values in other units than the robot's table is for (an arm recorded in degrees) are said, not drawn wrongly
+    throw new DatasetRefusal((e as { code?: unknown })?.code === 'units' ? 'datasetUnits' : 'datasetNoLimits', { product: robot.product });
+  }
+}
+
+/**
+ * A LeRobot episode's motion. The robot: one with a table of its own (the SO arm, the OpenArm), else a
+ * robot of the catalog that the dataset's type names and whose joints the dataset names as the catalog
+ * does. Any other is said by its type, with the robots that are read: never guessed.
+ */
+export function lerobotMotion(read: Json, bundleOf: (product: string) => Promise<Json>): Promise<{ motion: Json; product: string }> {
+  const noRobot = (): DatasetRefusal => new DatasetRefusal('datasetNoRobot', {
+    type: typeof read.info?.robot_type === 'string' && read.info.robot_type ? read.info.robot_type : '?',
+    robots: (readableRobots() as string[]).join(', '),
+  });
+  const robot: Json | null = robotFor(read.info);
+  const product: string | null = robot?.product ?? catalogProductFor(read.info);
+  if (!product) return Promise.reject(noRobot());
+  return motionFor(read, { robot, product, bundleOf, noRobot });
+}
 
 export function createDatasetReader(deps: {
   /** The page's own fetch: straight to huggingface.co, never with the hub's token. */
@@ -86,30 +125,12 @@ export function createDatasetReader(deps: {
       read = await readEpisode(ref, { fetchImpl: deps.fetchImpl, parquet: await deps.parquet() });
     } catch (e) {
       const code = String((e as { code?: unknown })?.code ?? '');
-      if (!Object.hasOwn(REFUSALS, code)) throw e;
-      throw new DatasetRefusal(REFUSALS[code], code === 'no-episode' ? { n: ref.episode } : {});
+      if (!Object.hasOwn(LEROBOT_REFUSALS, code)) throw e;
+      throw new DatasetRefusal(LEROBOT_REFUSALS[code], code === 'no-episode' ? { n: ref.episode } : {});
     }
-    // The robot: one with a table of its own (the SO arm, the OpenArm), else a robot of the catalog that
-    // the dataset's type names and whose joints the dataset names as the catalog does. Any other is said
-    // by its type, with the robots that are read: never guessed
-    const noRobot = (): DatasetRefusal => new DatasetRefusal('datasetNoRobot', {
-      type: typeof read.info?.robot_type === 'string' && read.info.robot_type ? read.info.robot_type : '?',
-      robots: (readableRobots() as string[]).join(', '),
-    });
-    let robot: Json | null = robotFor(read.info);
-    const product: string | null = robot?.product ?? catalogProductFor(read.info);
-    if (!product) throw noRobot();
-    let bundle: Json;
-    try { bundle = await deps.bundleOf(product); } catch { throw new DatasetRefusal('notDrawn', { product }); }
-    robot ??= robotByNames(read.info, product, limitsOf(bundle));
-    if (!robot) throw noRobot();
-    let motion: Json;
-    try { motion = motionOf(read, robot, limitsOf(bundle)); } catch (e) {
-      // Values in other units than the robot's table is for (an arm recorded in degrees) are said, not drawn wrongly
-      throw new DatasetRefusal((e as { code?: unknown })?.code === 'units' ? 'datasetUnits' : 'datasetNoLimits', { product: robot.product });
-    }
+    const { motion, product } = await lerobotMotion(read, deps.bundleOf);
     const held: string[] = Array.isArray(motion.held) ? motion.held : [];
-    return { record: (recordOf as unknown as (o: Json) => Json)({ motion, product: robot.product, repo: ref.repo, episode: ref.episode, createdAt: now() }), label: `${ref.repo}#${ref.episode}`, held };
+    return { record: recordFrom({ motion, product, repo: ref.repo, episode: ref.episode, createdAt: now() }), label: `${ref.repo}#${ref.episode}`, held };
   };
 }
 

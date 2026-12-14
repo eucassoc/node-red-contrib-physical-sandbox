@@ -5,6 +5,7 @@ import {
   newClock, clockElapsedS, pauseClock, resumeClock, seekClock, speedClock, seekable, replayWalkIds, runReplayStop, replayBar,
   rollBetween, ROLL_MAX_DT_S,
 } from '../../src/pscom/replay-rules.js';
+import { replayPress } from '../../src/pscom/replay-rules.js';
 
 // A stand-in frame: frameFor never looks inside it, only passes it through unchanged.
 const A_FRAME = { origin: { x: 0, y: 0, z: 0 }, yaw: -Math.PI / 2 };
@@ -380,4 +381,16 @@ test('rollBetween rolls nothing on the first frame, while paused, or over a seek
   assert.equal(rollBetween(a, b, 0), null);
   assert.equal(rollBetween(a, b, ROLL_MAX_DT_S + 0.1), null);
   assert.equal(rollBetween({ position: null, yaw: 0 }, b, 0.1), null);
+});
+
+// 2026-12-13: 再現 replays the record that is opened when it is not one of this device's recordings
+test('what a press on 再現 does: a paused replay runs on; a record opened from outside the library is replayed; else the list of this device\'s recordings', () => {
+  assert.equal(replayPress({ replaying: true, paused: true, foreign: true }), 'resume');
+  assert.equal(replayPress({ replaying: true, paused: true, foreign: false }), 'resume');
+  assert.equal(replayPress({ replaying: false, paused: false, foreign: true }), 'opened');
+  // one is running: it is to end first, as the list answers
+  assert.equal(replayPress({ replaying: true, paused: false, foreign: true }), 'wait');
+  // no opened record outside the library: the list, as before (it says itself when one is running)
+  assert.equal(replayPress({ replaying: false, paused: false, foreign: false }), 'list');
+  assert.equal(replayPress({ replaying: true, paused: false, foreign: false }), 'list');
 });

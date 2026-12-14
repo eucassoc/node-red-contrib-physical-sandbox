@@ -12,7 +12,8 @@
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, lang, say as word, onLang, type WordKey } from './words.js';
-import { datasetField, datasetRefOf, heldText, refusalText, type DatasetReader } from './lerobot.js';
+import { datasetField, datasetRefOf, refusalText, type DatasetReader, type DatasetRecord } from './lerobot.js';
+import { episodeOf, folderField, folderNameOf, hdf5Field, localNote, type LocalReaders } from './local-data.js';
 import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
 
 type Json = Record<string, any>;
@@ -168,6 +169,8 @@ export function mountRecordsUi(opts: {
   say: (text: string, title?: string) => void;
   /** Reads a LeRobot episode on Hugging Face as a record; with it 「記録を開く」 has the dataset's field. */
   dataset?: DatasetReader;
+  /** Reads a LeRobot folder and an Isaac Lab HDF5 of this computer; with them 「記録を開く」 has their two fields. */
+  local?: LocalReaders;
 }): RecordsUi {
   const { api } = opts;
   // What was said last, so a note can be added to it (a dataset's gripper that is not moved)
@@ -305,21 +308,67 @@ export function mountRecordsUi(opts: {
     }
   }
 
-  /** A LeRobot episode on Hugging Face, read by the page and opened as a record file is. */
-  async function openDataset(read: DatasetReader, text: string, episodeText: string): Promise<void> {
+  /**
+   * An episode read by the page (from Hugging Face, a folder or a HDF5 file of this computer) and opened as
+   * a record file is: only the record goes to the hub. `reading` is said first; what is held and an assumed
+   * step are said with what was opened.
+   */
+  async function openRead(reading: string | null, get: () => Promise<DatasetRecord>, fallback: WordKey = 'failed'): Promise<void> {
     const sent = boxesNow();
     if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
-    const ref = datasetRefOf(text, episodeText);
-    if (ref) say(word('datasetReading', { repo: ref.repo, n: ref.episode }));
-    let got;
-    try { got = await read(text, episodeText); } catch (e) { say(refusalText(e)); return; }
+    if (reading) say(reading);
+    let got: DatasetRecord;
+    try { got = await get(); } catch (e) { say(refusalText(e, fallback)); return; }
     try {
       sayOpened(got.label, await api.post('stream/play', openBody(got.record, got.label, sent)));
-      const note = heldText(got);
+      const note = localNote(got);
       if (note && lastSaid) say(`${lastSaid} ${note}`);
     } catch (e) {
       fail(e);
     }
+  }
+
+  /** A LeRobot episode on Hugging Face, read by the page and opened as a record file is. */
+  function openDataset(read: DatasetReader, text: string, episodeText: string): Promise<void> {
+    const ref = datasetRefOf(text, episodeText);
+    return openRead(ref ? word('datasetReading', { repo: ref.repo, n: ref.episode }) : null, () => read(text, episodeText));
+  }
+
+  /** The two ways to open this computer's files, each a button that unfolds its field (one at a time). */
+  function localBlock(local: LocalReaders): HTMLElement {
+    const block = el('div', 'ps-local-ways');
+    const row = el('div', 'ps-row');
+    block.append(row);
+    const folds: { button: HTMLButtonElement; fold: HTMLElement }[] = [];
+    const way = (key: WordKey, form: HTMLElement): void => {
+      const button = buttonOf(key, 'ps-button ps-small');
+      button.setAttribute('aria-expanded', 'false');
+      const fold = el('div', 'ps-compare-fold');
+      fold.hidden = true;
+      fold.append(form);
+      button.addEventListener('click', () => {
+        const open = fold.hidden;
+        for (const f of folds) {
+          f.fold.hidden = !(open && f.fold === fold);
+          f.button.setAttribute('aria-expanded', String(!f.fold.hidden));
+        }
+      });
+      row.append(button);
+      block.append(fold);
+      folds.push({ button, fold });
+    };
+    way('folderOpen', folderField({
+      button: 'folderGo', hint: 'localHintOpen', say,
+      go: (files, episodeText) => {
+        const n = episodeOf(episodeText);
+        return openRead(n === null ? null : word('folderReading', { name: folderNameOf(files), n }), () => local.folder(files, episodeText), 'localFailed');
+      },
+    }).block);
+    way('hdf5Open', hdf5Field({
+      button: 'hdf5Go', hint: 'localHintOpen', say, list: (file) => local.isaac.list(file),
+      go: (listed, index) => openRead(null, () => local.isaac.read(listed, index), 'localFailed'),
+    }).block);
+    return block;
   }
 
   function makeOpenUi(): OpenUi {
@@ -384,6 +433,7 @@ export function mountRecordsUi(opts: {
     openBlock.append(openRow, pscomForm);
     const reader = opts.dataset;
     if (reader) openBlock.append(datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
+    if (opts.local) openBlock.append(localBlock(opts.local));
     openBlock.append(sendRow, sendHint, fileInput);
     const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
 
