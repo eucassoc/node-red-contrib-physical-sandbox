@@ -214,19 +214,7 @@ export function mountCompareUi(opts: {
       folds.push(made);
     };
 
-    // An episode of a trial, from the hub's list (asked for when it is unfolded)
-    let episodes: Episode[] = [];
-    const episodeSelect = el('select', 'ps-select');
-    episodeSelect.name = 'episode';
-    episodeSelect.hidden = true;
-    onChosen(episodeSelect, () => episodes, (e) => fromHub(
-      `trials/record?trial=${encodeURIComponent(e.trial)}&episode=${e.episode}`, `${e.trial} #${e.episode}`, () => `${e.trial} #${e.episode}`));
-    way('compareFromTrial', episodeSelect, () => status?.can?.trials === true, async () => {
-      episodes = await listEpisodes(api);
-      fillList(episodeSelect, 'compareTrialEpisodes', episodes, episodeLine);
-    });
-
-    // A record of PS.com by its name, or one's own from a list: read by the hub, never by the page
+    // マイカタログ, as PS.com's: one's own PS.com records from a list, or one by its name; read by the hub, never by the page
     let ownRows: OwnRecord[] = [];
     const pscomForm = el('form', 'ps-row');
     pscomForm.dataset.form = 'pscom';
@@ -280,6 +268,18 @@ export function mountCompareUi(opts: {
         go: (listed, index) => fromPage(null, () => local.isaac.read(listed, index), 'localFailed'),
       }).block, () => true);
     }
+    // An episode of a trial, from the hub's list (asked for when it is unfolded): psbx's own, after PS.com's ways
+    let episodes: Episode[] = [];
+    const episodeSelect = el('select', 'ps-select');
+    episodeSelect.name = 'episode';
+    episodeSelect.hidden = true;
+    onChosen(episodeSelect, () => episodes, (e) => fromHub(
+      `trials/record?trial=${encodeURIComponent(e.trial)}&episode=${e.episode}`, `${e.trial} #${e.episode}`, () => `${e.trial} #${e.episode}`));
+    way('compareFromTrial', episodeSelect, () => status?.can?.trials === true, async () => {
+      episodes = await listEpisodes(api);
+      fillList(episodeSelect, 'compareTrialEpisodes', episodes, episodeLine);
+    });
+
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       input.value = ''; // the same file can be chosen again

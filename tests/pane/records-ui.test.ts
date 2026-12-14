@@ -117,6 +117,7 @@ async function mounted(fn: (o: { save: HTMLElement; posts: [string, unknown][]; 
     const o = { save, posts, said, records: null as any, answer: answer ?? (async () => ({})), doc };
     const api = { get: async () => ({ signedIn: false, rows: [] }), post: (path: string, body?: unknown) => { posts.push([path, body]); return o.answer(path, body); }, upload: async () => ({}), url: (p: string) => p } as any;
     o.records = mountRecordsUi({ saveRoot: save, api, say: (text) => said.push(text) });
+    (save.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
     await fn(o);
   } finally {
     forgetLangListeners();
@@ -163,10 +164,9 @@ test('記録 holds no setting: no select, no switch, no site, no ps play list, n
     assert.equal(save.querySelector('.ps-plays'), null);
     const text = save.textContent ?? '';
     assert.ok(text.includes(openedLine({ opened: { ref: 'ada/walk', version: '3', own: true } } as PaneStatus)), text);
-    // the line stands below 記録 ▾'s line, with what only the pane has (2026-12-14: PS.com's shape)
+    // the line stands under 「その他…」, with what only the pane has (2026-12-14: PS.com's shape)
     const opened = [...save.querySelectorAll('p')].find((p) => p.textContent?.includes('ada/walk'))!;
-    const rule = save.querySelector('hr.ps-rule')!;
-    assert.ok(rule.compareDocumentPosition(opened) & 4, 'the line, then the opened record');
+    assert.ok(opened.closest('.ps-more'), 'under その他…');
   });
 });
 

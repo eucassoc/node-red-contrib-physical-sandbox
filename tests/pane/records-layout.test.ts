@@ -42,20 +42,21 @@ test('the saves stand on the bar, as PS.com\'s do; 記録 ▾ holds none of them
   } finally { await m.done(); }
 });
 
-test('on psbx, 記録 ▾ is play, the ways to open, then a line and what only psbx and Node-RED have', async () => {
+test('on psbx, 記録 ▾ opens on PS.com\'s rows alone: 再生, マイカタログ, ファイルから開く, the datasets; the rest under その他…', async () => {
   const m = mounted(PSBX);
   try {
-    const order = m.order();
-    const at = (key: string) => { const i = order.indexOf(key); assert.ok(i >= 0, `${key} in ${order.join(' ')}`); return i; };
-    // play and stop first
-    assert.ok(at('playAgain') < at('stopPlaying'));
-    // then the ways to open, in PS.com's order: my catalog, a file, a PS.com record by name
-    assert.ok(at('stopPlaying') < at('[open]'));
-    assert.ok(at('[open]') < at('select:own') && at('select:own') < at('openRecord') && at('openRecord') < at('openPscom'));
-    // below the line: the trials' episodes, the two boxes, the recording and its clearing, export, the resend
-    const line = at('—');
-    assert.ok(at('openPscom') < line);
-    for (const key of ['select:episode', 'check', 'clearRecording', 'exportRecord', 'resend']) assert.ok(at(key) > line, key);
+    const rows = [...m.menu.querySelectorAll('.ps-menu-item')].filter((b) => !(b as HTMLElement).hidden && !(b as HTMLElement).closest('[hidden]')).map((b) => (b as HTMLElement).dataset.word);
+    assert.deepEqual(rows, ['playAgain', 'myCatalog', 'openRecord', 'recordsMore']);
+    // what only psbx and Node-RED have is under その他…, folded
+    const more = m.menu.querySelector('.ps-more') as HTMLElement;
+    assert.equal(more.hidden, true);
+    for (const key of ['clearRecording', 'exportRecord', 'resend']) assert.ok(m.menu.querySelector(`[data-word="${key}"]`)!.closest('.ps-more'), key);
+    assert.ok(m.menu.querySelector('select[name="episode"]')!.closest('.ps-more'));
+    assert.ok(m.menu.querySelector('label.ps-check')!.closest('.ps-more'));
+    (m.menu.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
+    assert.equal(more.hidden, false);
+    // the PS.com name field is under マイカタログ
+    assert.ok(m.menu.querySelector('form[data-form="pscom"]')!.closest('.ps-fold'));
   } finally { await m.done(); }
 });
 
@@ -63,17 +64,17 @@ test('the words are PS.com\'s: 再生, ファイルから開く, マイカタロ
   setLang('ja');
   assert.equal(word('playAgain'), '再生');
   assert.equal(word('openRecord'), 'ファイルから開く');
-  assert.equal(word('ownRecords'), 'マイカタログ…');
+  assert.equal(word('myCatalog'), 'マイカタログ');
+  assert.equal(word('recordsMore'), 'その他…');
   setLang(null);
 });
 
-test('on Node-RED (no opening in the pane), 記録 ▾ keeps a place for 比べる… above the line, and the rest below it', async () => {
+test('on Node-RED (no opening in the pane), 記録 ▾ keeps a place for 比べる… first, and その他… last', async () => {
   const m = mounted({ recorded: 0, opened: null, playing: null, login: { signedIn: false, handle: null } });
   try {
     const order = m.order();
     assert.equal(order[0], '[open]', order.join(' '));
-    assert.ok(order.indexOf('—') > 0);
-    assert.ok(order.indexOf('clearRecording') > order.indexOf('—'));
-    assert.ok(order.indexOf('exportRecord') > order.indexOf('—'));
+    assert.ok(m.menu.querySelector('[data-word="clearRecording"]')!.closest('.ps-more'));
+    assert.ok(m.menu.querySelector('[data-word="exportRecord"]')!.closest('.ps-more'));
   } finally { await m.done(); }
 });

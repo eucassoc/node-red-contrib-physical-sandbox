@@ -445,9 +445,12 @@ export function mountRecordsUi(opts: {
     // The ways to open, in PS.com's order, each a row: マイカタログ (one's own PS.com records), a file, a
     // PS.com record by its name, Hugging Face, a LeRobot folder, an Isaac Lab HDF5
     const way = foldRows(openBlock);
-    const ownRow = way('myCatalog', ownSelect);
+    // マイカタログ: one's own PS.com records from a list, and one of PS.com's by its name
+    const mine = el('div', 'ps-mine');
+    mine.append(ownSelect, pscomForm);
+    const ownRow = way('myCatalog', mine);
     openBlock.append(openButton);
-    const pscomRow = way('pscomByName', pscomForm);
+    const pscomRow = ownRow;
     const reader = opts.dataset;
     if (reader) way('datasetRow', datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
     if (opts.local) localBlock(opts.local, way);
@@ -476,17 +479,27 @@ export function mountRecordsUi(opts: {
   saveRow.append(overButton, newButton);
   const playSlot = el('div', 'ps-play-slot');
   const openSlot = el('div', 'ps-open');
-  const rule = el('hr', 'ps-rule');
   const extraSlot = el('div', 'ps-extra-slot');
   const exportRow = el('div', 'ps-row');
   exportRow.append(exportButton);
+  // **「その他…」**: what only psbx and Node-RED have, folded in one last row, so 記録 ▾ opens on PS.com's
+  // rows alone (2026-12-14, the owner: 「PS.com がわかりやすいから合わせろ」)
+  const moreButton = buttonOf('recordsMore', 'ps-menu-item');
+  moreButton.setAttribute('aria-expanded', 'false');
+  const more = el('div', 'ps-fold ps-more');
+  more.hidden = true;
+  moreButton.addEventListener('click', () => {
+    more.hidden = !more.hidden;
+    moreButton.setAttribute('aria-expanded', String(!more.hidden));
+  });
+  more.append(openedText, extraSlot, recordingRow, fullText, exportRow, saveSignIn, unsentList, resendButton);
   if (opts.barRoot) {
-    // The name of a new record floats under the bar, as 「配置…」's menu does; the sign-in note is 記録 ▾'s
+    // The name of a new record floats under the bar, as 「配置…」's menu does
     newForm.classList.add('ps-save-name');
     opts.barRoot.append(saveRow, newForm);
-    opts.saveRoot.append(playSlot, openSlot, rule, openedText, extraSlot, recordingRow, fullText, exportRow, saveSignIn, unsentList, resendButton);
+    opts.saveRoot.append(playSlot, openSlot, moreButton, more);
   } else {
-    opts.saveRoot.append(playSlot, openSlot, saveRow, saveSignIn, newForm, rule, openedText, extraSlot, recordingRow, fullText, exportRow, unsentList, resendButton);
+    opts.saveRoot.append(playSlot, openSlot, saveRow, newForm, moreButton, more);
   }
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
@@ -578,13 +591,12 @@ export function mountRecordsUi(opts: {
     if (openUi) {
       for (const part of [openUi.play, openUi.block, openUi.extra]) part.hidden = !openOffered(status);
       openUi.stop.hidden = !status.playing;
-      openUi.again.hidden = Boolean(status.playing) || !status.opened;
+      // 再生 always, as PS.com's (with nothing opened the hub says so); 停止 in its place while one plays
+      openUi.again.hidden = Boolean(status.playing);
       // The list is asked for again now and then: a trial may have been run since
       if (!trialsOffered(status)) openUi.episodes.hidden = true;
       else if (Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
       openUi.pscom.hidden = !pscomOffered(status);
-      // マイカタログ: one's own PS.com records, signed in
-      openUi.ownRow.hidden = !pscomOffered(status) || !status.login?.signedIn;
       if (pscomOffered(status) && Date.now() - ownAsked > OWN_EVERY_MS) void refreshOwn();
     }
   }

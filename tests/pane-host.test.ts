@@ -23,6 +23,8 @@ function mounted(language = 'ja', dataset?: DatasetReader, local?: LocalReaders)
   const api = { get: async () => ({}), upload: async () => ({}), url: (p: string) => p, post: async (path: string, body?: unknown) => { posts.push([path, body]); return answer(path, body); } } as any;
   const root = dom.window.document.getElementById('save')!;
   const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); }, ...(dataset ? { dataset } : {}), ...(local ? { local } : {}) });
+  // What only the pane has is folded under 「その他…」 (2026-12-14): unfolded here, so it can be seen
+  (root.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
   const shown = (key: string) => {
     const element = root.querySelector(`[data-word="${key}"]`) as HTMLElement | null;
     if (!element) return false;
@@ -104,7 +106,8 @@ test('on psbx what plays can be stopped, and the opened record played again', as
     const status = { recorded: 0, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true } } as any;
     m.ui.setStatus({ ...status, opened: null, playing: null });
     assert.equal(m.shown('stopPlaying'), false);
-    assert.equal(m.shown('playAgain'), false);
+    // 再生 always, as PS.com's (2026-12-14): with nothing opened the hub says so
+    assert.equal(m.shown('playAgain'), true);
     assert.equal(m.shown('saveSignInPsbx'), false, 'signed in: no hint');
     m.ui.setStatus({ ...status, opened: { file: 'walk.record.json' }, playing: { source: 'walk.record.json', t: 0, duration: 2 } });
     assert.equal(m.shown('stopPlaying'), true);
@@ -179,16 +182,17 @@ test('where the hub opens records of PS.com, one is opened by its name and one\'
   try {
     m.api.get = async (path: string) => (path === 'records/mine' ? { signedIn: true, rows: [{ ref: 'ada/walk', version: '2', title: '歩く' }, { ref: 'ada/run', version: '1' }] } : { episodes: [] });
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
-    assert.equal((m.root.querySelector('[data-word="pscomByName"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
+    assert.equal((m.root.querySelector('[data-word="myCatalog"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true, pscom: true } } as any);
     const form = m.root.querySelector('form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
     // a row of 記録 ▾ (PS.com's shape): its field unfolds when it is pressed
-    const row = m.root.querySelector('[data-word="pscomByName"]') as HTMLButtonElement;
+    // under マイカタログ, as PS.com's: one's own listed, and one by its name
+    const row = m.root.querySelector('[data-word="myCatalog"]') as HTMLButtonElement;
     assert.equal(row.hidden, false);
-    assert.equal(form.parentElement!.hidden, true);
+    assert.equal((form.closest('.ps-fold') as HTMLElement).hidden, true);
     row.click();
-    assert.equal(form.parentElement!.hidden, false);
+    assert.equal((form.closest('.ps-fold') as HTMLElement).hidden, false);
     assert.equal(input.placeholder, 'handle/name');
     // by its name
     m.answers(() => ({ source: 'bob/dance:3', count: 9, duration: 4, unmatched: [] }));

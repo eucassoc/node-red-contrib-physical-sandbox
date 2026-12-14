@@ -635,11 +635,12 @@ test('the ways to give a record stand in one row, each unfolding its own input, 
     assert.equal(ways.hidden, false);
     assert.equal(m.button('compareFromFile')!.parentElement, m.button('compareFromTrial')!.parentElement, 'in one row with the file way');
     assert.equal(m.button('compareFromFile')!.parentElement!.firstElementChild, m.button('compareFromFile'));
+    // PS.com's ways first (マイカタログ, Hugging Face), psbx's trials after them
     m.button('compareFromDataset')!.click();
-    assert.deepEqual(folds(), [true, true, false]);
+    assert.deepEqual(folds(), [true, false, true]);
     assert.equal(m.button('compareFromDataset')!.getAttribute('aria-expanded'), 'true');
     m.button('compareFromTrial')!.click();
-    assert.deepEqual(folds(), [false, true, true]);
+    assert.deepEqual(folds(), [true, true, false]);
     m.button('compareFromTrial')!.click();
     assert.deepEqual(folds(), [true, true, true], 'pressed again: folded');
     // the hub stops offering one that is unfolded
