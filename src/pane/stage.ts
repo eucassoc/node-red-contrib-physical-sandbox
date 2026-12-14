@@ -237,6 +237,8 @@ export interface PaneStage {
   drives(id: string): boolean | null;
   /** Whether a robot's bundle has its product's colours (a visual's `colorHex` or texture), for 色あり; null while it is not drawn. */
   hasProductLook(id: string): boolean | null;
+  /** The things of the scene that carry no size (a record written before psbx gave them one): not drawn, as on PS.com. */
+  unsizedItems(): string[];
   /** Where a device is drawn now on the floor (ROS x, y): its latest state, else its pose. */
   whereIs(id: string): [number, number] | null;
   /** The way a device faces now [rad about ROS +Z]: its latest state's yaw, else its pose's. */
@@ -420,6 +422,8 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
 
   let current: PaneScene = { site: 'local', devices: [], names: {} };
   const held = new Map<string, Held>();
+  /** The things of the last scene with no size, not drawn (unsizedItems). */
+  const unsized: string[] = [];
   const store = newStore();
   const missingList: { deviceId: string; product: string; error: string }[] = [];
   /** A build finished after its device was removed or changed is thrown away. */
@@ -695,7 +699,14 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     for (let i = missingList.length - 1; i >= 0; i -= 1) if (!held.has(missingList[i].deviceId)) missingList.splice(i, 1);
 
     const waits: Promise<void>[] = [];
+    unsized.length = 0;
     for (const device of current.devices) {
+      // A thing with no size is not drawn: no size is made up (PS.com's equipment-rules.js unsizedItemsOf)
+      if (device.type === 'item' && !(isXyz(device.shape?.sizeM) && device.shape.sizeM.every((n: number) => n > 0))) {
+        unsized.push(device.id);
+        if (held.has(device.id)) drop(device.id);
+        continue;
+      }
       let h = held.get(device.id);
       if (!h) {
         const holder = new THREE.Group();
@@ -1596,6 +1607,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     footprintOf,
     drives,
     hasProductLook: (id) => { const h = held.get(id); return h?.robot ? hasProductColours(h.robot.data) : null; },
+    unsizedItems: () => [...unsized],
     whereIs,
     headingOf,
     missing: () => missingList.map((m) => ({ ...m })),

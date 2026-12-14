@@ -748,6 +748,8 @@ function drawBands(status: PaneStatus): void {
 
 let scene: PaneScene | null = null;
 let deviceIds = '';
+/** The things with no size last said (stage.unsizedItems), as JSON. */
+let unsizedSaid = '[]';
 /** The town's background the scene last showed (its JSON), '' for none. */
 let shownTown = '';
 /** This page, for the plugin's count of open panes. */
@@ -780,6 +782,12 @@ const handlers: PaneHandlers = {
     void stage.setScene(floorTools?.sceneSeen(shown) as PaneScene ?? shown).then(() => {
       if (scene !== shown) return;
       place.setScene(shown, stage.missing());
+      // Things with no size are not drawn (stage.ts): said once each time the list of them changes
+      const unsized = stage.unsizedItems();
+      if (JSON.stringify(unsized) !== unsizedSaid) {
+        unsizedSaid = JSON.stringify(unsized);
+        if (unsized.length) say(word('unsizedItems', { n: unsized.length, ids: unsized.join(', ') }));
+      }
       // A new set of devices on the empty stage: the orbit camera takes them all in
       // (not on a public background: the town is the view there, and one robot in it is small)
       if (ids !== deviceIds && !shown.camera && shown.background?.kind !== 'geo') stage.fit();

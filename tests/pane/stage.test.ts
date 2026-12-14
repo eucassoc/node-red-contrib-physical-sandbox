@@ -66,14 +66,16 @@ const holders = (stage: any) => {
 const close = (actual: number, expected: number, what: string, eps = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < eps, `${what}: ${actual} is not ${expected}`);
 
-test('a scene builds one holder per device: a robot from its bundle, an item as a box of its size and colour', async () => {
+test('a scene builds one holder per device: a robot from its bundle, an item as a box of its size and colour; an item with no size is not drawn', async () => {
   const { stage } = makeStage();
   await stage.setScene(scene([
     arm({ pose: { xyz: [1, 2, 0], rpy: [0, 0, 0.5] } }),
     { id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.4, 0.3, 0.2] }, render: { colorHex: '#ff0000' }, pose: { xyz: [0, 1, 0.1], rpy: [0, 0, 0] } },
     { id: 'plain', type: 'item', parent: 'site' },
   ]));
-  assert.deepEqual(holders(stage), ['device:arm-1', 'device:crate', 'device:plain']);
+  // a thing with no size (psbx's trial records before 2026-12-14) is not drawn, as on PS.com: no size is made up
+  assert.deepEqual(holders(stage), ['device:arm-1', 'device:crate']);
+  assert.deepEqual(stage.unsizedItems(), ['plain']);
   assert.deepEqual(stage.placeOf('arm-1')?.position, [1, 2, 0]);
   close(stage.placeOf('arm-1')!.rpy[2], 0.5, 'yaw');
   const holder = stage.scene.getObjectByName('device:arm-1');
@@ -84,15 +86,17 @@ test('a scene builds one holder per device: a robot from its bundle, an item as 
   const crate = stage.scene.getObjectByName('device:crate').getObjectByName('box');
   assert.deepEqual([crate.geometry.parameters.width, crate.geometry.parameters.height, crate.geometry.parameters.depth], [0.4, 0.3, 0.2]);
   assert.equal(crate.material.color.getHex(), 0xff0000);
-  const plain = stage.scene.getObjectByName('device:plain').getObjectByName('box');
-  assert.deepEqual([plain.geometry.parameters.width, plain.geometry.parameters.height, plain.geometry.parameters.depth], [0.2, 0.2, 0.2]);
-  assert.equal(plain.material.color.getHex(), 0x8a8a8a);
+  assert.equal(stage.scene.getObjectByName('device:plain'), undefined);
+  // given a size later, it is drawn
+  await stage.setScene(scene([arm(), { id: 'plain', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] } }]));
+  assert.equal(stage.scene.getObjectByName('device:plain').getObjectByName('box').material.color.getHex(), 0x8a8a8a);
+  assert.deepEqual(stage.unsizedItems(), []);
   assert.deepEqual(stage.missing(), []);
 });
 
 test('a scene again drops the devices it no longer has and keeps the others as they are', async () => {
   const { stage } = makeStage();
-  await stage.setScene(scene([arm(), { id: 'box', type: 'item', parent: 'site' }]));
+  await stage.setScene(scene([arm(), { id: 'box', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] } }]));
   const before = stage.scene.getObjectByName('device:arm-1');
   await stage.setScene(scene([arm()]));
   assert.deepEqual(holders(stage), ['device:arm-1']);
@@ -150,7 +154,7 @@ test('a state that comes before the robot is built is shown once it is (a pane o
 
 test('an item state moves its box, and clearStates puts everything back at its pose', async () => {
   const { stage } = makeStage();
-  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } }), { id: 'crate', type: 'item', parent: 'site', pose: { xyz: [0, 0, 0.1], rpy: [0, 0, 0] } }]));
+  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } }), { id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] }, pose: { xyz: [0, 0, 0.1], rpy: [0, 0, 0] } }]));
   assert.equal(stage.applyState({ topic: 'ps/local/crate/state', payload: { at: 1, type: 'item', parent: 'site', xyz: [2, 3, 0.1] } }), true);
   assert.deepEqual(stage.placeOf('crate')!.position, [2, 3, 0.1]);
   // carried by the arm: hung on its holder
@@ -333,7 +337,7 @@ test('frame() with states draws them on the stage\'s own copy, then puts back wh
   let stage: any;
   const renderer = { ...fakeRenderer(), render() { if (stage) seen.push({ shoulder: stage.jointOf('arm-1', 'shoulder'), arm: stage.placeOf('arm-1').position, crate: stage.scene.getObjectByName('device:crate').parent.name }); } };
   stage = createPaneStage(fakeCanvas(), { resolveBundle: armResolve, fetchImpl: catalogFetch(), robotBuild: robotBuild as any, renderer: () => renderer, makeCanvas: () => made });
-  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } }), { id: 'crate', type: 'item', parent: 'site', pose: { xyz: [0, 0, 0.1], rpy: [0, 0, 0] } }]));
+  await stage.setScene(scene([arm({ pose: { xyz: [1, 0, 0], rpy: [0, 0, 0] } }), { id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] }, pose: { xyz: [0, 0, 0.1], rpy: [0, 0, 0] } }]));
   // live: the arm has moved and holds the crate
   stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 50, joints: { shoulder: 0.5 }, position: [4, 4, 0] } });
   stage.applyState({ topic: 'ps/local/crate/state', payload: { at: 50, type: 'item', parent: 'arm-1', xyz: [0, 0, 0.3] } });
@@ -368,7 +372,7 @@ test('dispose stops the loop and lets the renderer go', () => {
 test('the site hangs in the camera\'s world as PS.com\'s video stage hangs it: ROS (x, y, z) is the site frame\'s (x, z, −y)', async () => {
   const { stage } = makeStage();
   await stage.setScene(scene(
-    [{ id: 'crate', type: 'item', parent: 'site', pose: { xyz: [1, -2, 0.5], rpy: [0, 0, 0] } }],
+    [{ id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] }, pose: { xyz: [1, -2, 0.5], rpy: [0, 0, 0] } }],
     { floor: { corners: [{ x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }, { x: 3, y: 0, z: 4 }, { x: 0, y: 0, z: 4 }], edgesM: [3, 4] } },
   ));
   stage.scene.updateMatrixWorld(true);
@@ -951,7 +955,7 @@ test('whether a robot drives is told by its bundle\'s locomotion; not before it 
   for (const [locomotion, drives] of [['WheeledDifferential', true], ['Flying', true], ['QuadrupedLegged', true], ['Static', false], ['Teleport', false], [undefined, true], ['', true], [3, true]] as const) {
     const { stage } = makeStage({ fetchImpl: withLocomotion(locomotion) });
     assert.equal(stage.drives('arm-1'), null, 'not drawn yet');
-    await stage.setScene(scene([arm(), { id: 'crate', type: 'item', parent: 'site' }]));
+    await stage.setScene(scene([arm(), { id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.2, 0.2, 0.2] } }]));
     assert.equal(stage.drives('arm-1'), drives, String(locomotion));
     assert.equal(stage.drives('crate'), null);
     assert.equal(stage.drives('nobody'), null);

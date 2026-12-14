@@ -138,6 +138,7 @@ export const WORDS = {
   colourNone: { ja: '色なし', en: 'No colour' },
   // 色あり (design §14): the product's own colours from its bundle, or why they cannot be shown
   colourProduct: { ja: '色あり', en: 'Product colours' },
+  unsizedItems: { ja: '大きさの書かれていない物（{n} 個: {ids}）は表示していません。保存すると書かれていたとおりに残ります', en: 'Things with no size ({n}: {ids}) are not shown. Saved, they are kept as written' },
   colourNoProduct: { ja: 'この製品には配色のデータがありません', en: 'This product has no colour data' },
   // PS.com video.picked / video.pickedStill / video.moving (2026-12-13: sending is 「移動」's; a click away from the robots lets go)
   picked: { ja: '「移動」で行き先を指定、「置き直す」で置き場所を変えます。← → で向きを変えます。ロボットのない所をクリックすると選択を外します', en: 'Move sends it somewhere, Re-place puts it somewhere else. ← → turn it. Click away from the robots to let go' },
