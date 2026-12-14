@@ -1157,3 +1157,133 @@ test('a coloured robot hidden under the ghosts keeps its colour; the ghosts keep
   assert.equal(stage.scene.getObjectByName('device:arm-1').visible, true);
   assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === 'f2c037'));
 });
+
+// ---- 色なし・色あり・好きな色 (2026-12-14, design §14): the product's colours from its bundle ----
+
+/** The arm with product colours: the base yellow, link1 a see-through black, the finger with none. */
+function colouredBundle() {
+  const bundle: any = armBundle();
+  bundle.links.base.visuals[0].colorHex = '#ffd400';
+  Object.assign(bundle.links.link1.visuals[0], { colorHex: '#1a1a1a', opacity: 0.5 });
+  return bundle;
+}
+/** The materials of the base, link1 and finger meshes, in that order. */
+const partMaterials = (stage: any, id: string) => ['base', 'link1', 'finger'].map((link) => {
+  const group = stage.scene.getObjectByName(`device:${id}`).getObjectByName(link);
+  return group.children.find((c: any) => c.isMesh).material;
+});
+const PLAIN_HEX = 'c6cad0';
+
+test('a robot is drawn in its product colours with no render or kind product, all plain with kind plain, and in one colour with colorHex; none of it builds it again', async () => {
+  const { stage } = makeStage({ fetchImpl: catalogFetch({ bundle: colouredBundle() }) });
+  await stage.setScene(scene([arm()]));
+  const holder = stage.scene.getObjectByName('device:arm-1');
+  const productLook = () => {
+    const [base, link1, finger] = partMaterials(stage, 'arm-1');
+    return base.color.getHexString() === 'ffd400' && base.opacity === 1 && !base.transparent
+      && link1.color.getHexString() === '1a1a1a' && link1.opacity === 0.5 && link1.transparent
+      && finger.color.getHexString() === PLAIN_HEX && !finger.map;
+  };
+  assert.ok(productLook(), 'no render: the product colours (色あり)');
+  assert.equal(stage.hasProductLook('arm-1'), true);
+
+  await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
+  assert.equal(stage.scene.getObjectByName('device:arm-1'), holder, 'not built again');
+  const plain = partMaterials(stage, 'arm-1');
+  assert.ok(plain.every((m) => m.color.getHexString() === PLAIN_HEX && m.opacity === 1 && !m.transparent && !m.map), '色なし: all plain');
+  let disposed = 0;
+  const dispose = plain[0].dispose.bind(plain[0]);
+  plain[0].dispose = () => { disposed += 1; dispose(); };
+
+  await stage.setScene(scene([arm({ render: { kind: 'product' } })]));
+  assert.equal(stage.scene.getObjectByName('device:arm-1'), holder);
+  assert.ok(productLook(), 'kind product: the product colours');
+  assert.equal(disposed, 1, 'the plain material made for it is let go');
+
+  await stage.setScene(scene([arm({ render: { colorHex: '#3d8bff' } })]));
+  assert.ok(partMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === '3d8bff' && m.opacity === 1 && !m.transparent), '好きな色: one opaque colour');
+  await stage.setScene(scene([arm()]));
+  assert.ok(productLook(), 'back to the product colours');
+  assert.equal(stage.scene.getObjectByName('device:arm-1'), holder);
+
+  // the materials made for this robot are let go with it
+  const made = partMaterials(stage, 'arm-1').slice(0, 2);
+  let gone = 0;
+  for (const m of made) { const was = m.dispose.bind(m); m.dispose = () => { gone += 1; was(); }; }
+  await stage.setScene(scene([]));
+  assert.ok(gone >= 2, 'removed: its colours\' materials are let go');
+});
+
+test('a robot without colours in its bundle cannot show product colours (hasProductLook false), and is drawn plain either way; one not drawn is not known', async () => {
+  const { stage } = makeStage();
+  assert.equal(stage.hasProductLook('arm-1'), null);
+  await stage.setScene(scene([arm()]));
+  assert.equal(stage.hasProductLook('arm-1'), false);
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === PLAIN_HEX));
+  await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
+  assert.ok(bodyMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === PLAIN_HEX));
+});
+
+test('a textured robot shows its texture with product colours and none when plain; the texture is never let go by a change of look', async () => {
+  const loader = THREE.TextureLoader.prototype as any;
+  const loadAsync = loader.loadAsync;
+  const texture = new THREE.Texture();
+  let textureDisposed = 0;
+  texture.dispose = () => { textureDisposed += 1; };
+  loader.loadAsync = async () => texture;
+  try {
+    const bundle: any = armBundle();
+    bundle.links.base.visuals[0].texture = 'meshes/skin.png';
+    // a part with both a texture and a colour shows its texture, as PS.com's robot-build.js draws it
+    bundle.links.base.visuals[0].colorHex = '#123456';
+    const { stage } = makeStage({ fetchImpl: catalogFetch({ bundle }) });
+    await stage.setScene(scene([arm()]));
+    assert.equal(stage.hasProductLook('arm-1'), true, 'a texture is product colours');
+    const own = partMaterials(stage, 'arm-1');
+    assert.equal(own[0].map, texture, '色あり: the texture');
+
+    await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
+    assert.ok(partMaterials(stage, 'arm-1').every((m) => !m.map && m.color.getHexString() === PLAIN_HEX), '色なし: no texture');
+    await stage.setScene(scene([arm({ render: { colorHex: '#2fbf71' } })]));
+    assert.ok(partMaterials(stage, 'arm-1').every((m) => !m.map));
+    await stage.setScene(scene([arm()]));
+    same(partMaterials(stage, 'arm-1'), own, 'its own materials back, the texture with them');
+    assert.equal(textureDisposed, 0, 'the texture is not let go by a change of look');
+  } finally {
+    loader.loadAsync = loadAsync;
+  }
+});
+
+test('a robot in product colours is reddened by a hit and given its colours back; carried, each part is see-through and then as before', async () => {
+  const { stage } = makeStage({ fetchImpl: catalogFetch({ bundle: colouredBundle() }) });
+  await stage.setScene(scene([arm()]));
+  const before = partMaterials(stage, 'arm-1');
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed));
+  // the look changed while it is red: red still, then plain
+  await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
+  assert.ok(bodyMaterials(stage, 'arm-1').every(isRed), 'red while it is marked');
+  stage.setCollision({ hit: [], stopped: [] });
+  assert.ok(partMaterials(stage, 'arm-1').every((m) => m.color.getHexString() === PLAIN_HEX), 'plain after the hit');
+  await stage.setScene(scene([arm()]));
+  stage.setCollision({ hit: ['arm-1'], stopped: [] });
+  stage.setCollision({ hit: [], stopped: [] });
+  const back = partMaterials(stage, 'arm-1');
+  assert.deepEqual(back.map((m) => m.color.getHexString()), before.map((m) => m.color.getHexString()), 'its colours back after the hit');
+
+  stage.carry('arm-1', [1, 1]);
+  const carried = partMaterials(stage, 'arm-1');
+  assert.ok(carried.every((m) => m.transparent && m.opacity <= 0.45), 'carried: every part see-through');
+  assert.deepEqual(carried.map((m) => m.color.getHexString()), ['ffd400', '1a1a1a', PLAIN_HEX], 'in its own colours');
+  stage.carry('arm-1', null);
+  same(partMaterials(stage, 'arm-1'), back, 'put down: as before');
+});
+
+test('the ghosts of a robot with product colours keep their one colour each', async () => {
+  const { stage } = makeStage({ fetchImpl: catalogFetch({ bundle: colouredBundle() }) });
+  await stage.setScene(scene([arm()]));
+  await stage.addGhost('a', { product: 'physical-sandbox/arm:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, colour: '#ff8a3d' });
+  assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === 'ff8a3d' && m.material.transparent));
+  await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
+  assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === 'ff8a3d'));
+});

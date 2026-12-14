@@ -24,7 +24,7 @@ const scene = (devices: any[]) => ({ site: 'local', devices, names: Object.fromE
 const scout = { id: 'scout-1', product: 'physical-sandbox/scout:1', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } };
 const arm = { id: 'so101-1', product: 'physical-sandbox/so101:1', pose: { xyz: [1, 0, 0], rpy: [0, 0, Math.PI / 2] } };
 
-async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any; surfaceAt?: (x: number, y: number, r?: number | null) => any; machines?: any[] } = {}) {
+async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: boolean; answer?: (path: string, body: any) => any; surfaceAt?: (x: number, y: number, r?: number | null) => any; machines?: any[]; productLook?: (id: string) => boolean | null } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="stage"><canvas id="c"></canvas></div><select id="place"></select><select id="devices"></select></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
@@ -50,6 +50,7 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       // Whether a robot drives (its bundle's locomotion): the arm does not
       drives: (id: string) => id !== 'so101-1',
       robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
+      ...(opts.productLook ? { hasProductLook: opts.productLook } : {}),
       ...(opts.surfaceAt ? { surfaceAt: opts.surfaceAt, clearSurface: () => { calls.cleared += 1; }, footprintOf: (id: string) => (id === 'so101-1' ? 0.2 : null) } : {}),
     };
     const api = {
@@ -571,7 +572,7 @@ test('ロボットの経路を隠す hides the paths on the stage, and ロボッ
 
 // ---- 色… (2e, 2026-12-14): the picked robot in one colour, kept in its render.colorHex ----
 
-test('色… in the picked robot\'s menu offers 色なし, the eight swatches and any colour; a choice is sent as scene/render', async () => {
+test('色… in the picked robot\'s menu offers 色なし, 色あり, the eight swatches and any colour; a choice is sent as scene/render', async () => {
   await mounted(async ({ click, menu, posts, settle, place, doc }) => {
     click(300, 200);
     const open = menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement;
@@ -581,10 +582,16 @@ test('色… in the picked robot\'s menu offers 色なし, the eight swatches an
     open.click();
     assert.equal(palette.hidden, false);
     const none = palette.querySelector('[data-word="colourNone"]') as HTMLButtonElement;
+    const product = palette.querySelector('[data-word="colourProduct"]') as HTMLButtonElement;
     assert.equal(none.textContent, '色なし');
+    assert.equal(product.textContent, '色あり');
     const swatches = [...palette.querySelectorAll('button[data-colour]')] as HTMLButtonElement[];
     assert.deepEqual(swatches.map((b) => b.dataset.colour), ['#ff8a3d', '#3d8bff', '#2fbf71', '#e5484d', '#a25ddc', '#f2c037', '#17b8be', '#8a8f98']);
-    assert.equal(none.getAttribute('aria-pressed'), 'true', 'none chosen: 色なし is pressed');
+    const buttons = [...palette.querySelectorAll('button')];
+    assert.deepEqual(buttons.indexOf(none) < buttons.indexOf(product) && buttons.indexOf(product) < buttons.indexOf(swatches[0]), true, '色なし, 色あり, then the swatches');
+    assert.equal(product.getAttribute('aria-pressed'), 'true', 'no render: 色あり is pressed');
+    assert.equal(none.getAttribute('aria-pressed'), 'false');
+    assert.equal(product.disabled, false);
     const free = palette.querySelector('input[type="color"]') as HTMLInputElement;
     assert.equal(free.getAttribute('aria-label'), '好きな色');
 
@@ -596,6 +603,7 @@ test('色… in the picked robot\'s menu offers 色なし, the eight swatches an
     assert.equal(palette.hidden, false, 'chosen: the colours stay');
     assert.equal(swatches[2].getAttribute('aria-pressed'), 'true');
     assert.equal(none.getAttribute('aria-pressed'), 'false');
+    assert.equal(product.getAttribute('aria-pressed'), 'false');
 
     // the scene comes back with it: the swatch is pressed when the menu opens again
     place.setScene(scene([scout, { ...arm, render: { colorHex: '#2fbf71' } }]), []);
@@ -611,13 +619,58 @@ test('色… in the picked robot\'s menu offers 色なし, the eight swatches an
     await settle();
     assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', colorHex: '#123456' }]);
 
+    none.click();
+    await settle();
+    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', kind: 'plain' }]);
+    assert.equal(none.getAttribute('aria-pressed'), 'true');
+    assert.equal(palette.hidden, false, 'the colours stay');
+    place.setScene(scene([scout, { ...arm, render: { kind: 'plain' } }]), []);
     click(205, 195);
     click(300, 200);
     (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
-    none.click();
+    assert.equal(none.getAttribute('aria-pressed'), 'true', 'kind plain: 色なし is pressed');
+    assert.ok(swatches.every((b) => b.getAttribute('aria-pressed') === 'false'));
+
+    product.click();
     await settle();
-    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', colorHex: null }]);
+    assert.deepEqual(posts.at(-1), ['scene/render', { id: 'so101-1', kind: 'product' }]);
+    assert.equal(product.getAttribute('aria-pressed'), 'true');
+    assert.equal(none.getAttribute('aria-pressed'), 'false');
   });
+});
+
+test('色あり cannot be pressed for a robot with no colours in its bundle, and says why', async () => {
+  await mounted(async ({ click, menu, posts, settle }) => {
+    click(300, 200);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    const palette = menu().querySelector('.ps-pick-palette') as HTMLElement;
+    const product = palette.querySelector('[data-word="colourProduct"]') as HTMLButtonElement;
+    const none = palette.querySelector('[data-word="colourNone"]') as HTMLButtonElement;
+    assert.equal(product.disabled, true);
+    assert.equal(product.title, 'この製品には配色のデータがありません');
+    assert.equal(product.getAttribute('aria-label'), '色あり（この製品には配色のデータがありません）', 'as on PS.com');
+    const note = palette.querySelector('.ps-pick-note') as HTMLElement;
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, 'この製品には配色のデータがありません');
+    // drawn as 色なし is: that one shows pressed
+    assert.equal(none.getAttribute('aria-pressed'), 'true');
+    assert.equal(product.getAttribute('aria-pressed'), 'false');
+    product.click();
+    await settle();
+    assert.equal(posts.filter(([path]: [string, any]) => path === 'scene/render').length, 0, 'nothing sent');
+    setLang('en');
+    assert.equal(note.textContent, 'This product has no colour data');
+    setLang('ja');
+
+    // another robot, with colours: 色あり can be pressed, and no note
+    click(300, 200);
+    click(205, 195);
+    (menu().querySelector('[data-word="colourMenu"]') as HTMLButtonElement).click();
+    assert.equal(product.disabled, false);
+    assert.equal(note.hidden, true);
+    assert.equal(product.title, '');
+    assert.equal(product.hasAttribute('aria-label'), false);
+  }, { productLook: (id) => id !== 'so101-1' });
 });
 
 test('色… is offered for a robot only, never while a record plays, and its refusal is said', async () => {

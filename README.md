@@ -133,8 +133,10 @@ was put on).
   and "Re-place", "Move" (for a robot that drives), "Colour…" and "Delete" come up beside it. A click away from
   the robots lets go. "Move" starts a move mode: each click on the floor sends the robot there, until Esc, the
   right button or a click on the robot again. A robot that drives (its bundle.json's `locomotion`: wheels, legs,
-  a drone) is driven along PS.com's drive plan. "Colour…" paints the whole robot in one colour ("No colour",
-  eight swatches, or any colour), kept in the record's `render.colorHex`. A robot whose bundle.json says
+  a drone) is driven along PS.com's drive plan. "Colour…" offers "No colour" (all plain, no textures),
+  "Product colours" (each part's colour or texture from the bundle; how a robot is placed; not offered for a
+  product with neither) and eight swatches or any colour (the whole robot in one colour), kept in the record's
+  `render` (`{kind: "plain"}`, none, `{colorHex}`). A robot whose bundle.json says
   nothing of how it drives is driven as a wheeled one on PS.com's default figures, and the pane says so. Drag a
   robot to carry it (it goes see-through) and let go where it goes; "Re-place" carries it until the next click.
   The left and right arrow keys turn the picked robot 15°, Delete takes it away, and Esc or the right button lets

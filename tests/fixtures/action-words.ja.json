@@ -23,6 +23,7 @@
   "idTaken": "その名前はもう使われています。別の名前を指定してください",
   "noDevice": "その名前のロボットはありません",
   "badRender": "色は #rrggbb の形（例: #ff8a3d）か、色なし（null）で指定してください",
+  "badRenderKind": "見た目は kind に \"plain\"（色なし）か \"product\"（色あり）、または colorHex に色を指定してください",
   "noProduct": "そのロボットは見つかりませんでした",
   "noRecord": "記録か、PS.com の記録の名前（handle/name）を指定してください",
   "offline": "PS.com に接続できませんでした",

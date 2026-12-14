@@ -740,6 +740,44 @@ test('scene/render gives a placed robot one colour (render.colorHex) and null ta
   } finally { await s.close(); }
 });
 
+test('scene/render takes kind plain (render {kind: "plain"}) or product (no render); a colour then replaces the kind; plain is kept through export and opening again', async () => {
+  const local = tmp();
+  makeBundle(join(local, 'myarm'), 'myarm');
+  const s = await setup({ localDirs: [local] });
+  try {
+    await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 0] });
+    assert.equal('render' in s.hub.scene().devices[0], false, 'placed: no render (product colours)');
+    let r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', kind: 'plain' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.device.render, { kind: 'plain' });
+    assert.deepEqual(s.red.retained('ps-pane/scene').devices[0].render, { kind: 'plain' }, 'the panes are told');
+
+    const exported = await s.call('POST', '/physical-sandbox/record/export', { name: 'plain' });
+    const record = JSON.parse(readFileSync(exported.json.file, 'utf8'));
+    assert.deepEqual(record.equipment.devices[0].render, { kind: 'plain' });
+
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', colorHex: '#E5484D' });
+    assert.deepEqual(r.json.device.render, { colorHex: '#e5484d' }, 'a colour replaces the kind');
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', kind: 'plain' });
+    assert.deepEqual(r.json.device.render, { kind: 'plain' }, 'plain replaces the colour');
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'myarm-1', kind: 'product' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal('render' in r.json.device, false, 'product: render taken away');
+    assert.equal('render' in s.hub.scene().devices[0], false);
+
+    r = await s.call('POST', '/physical-sandbox/stream/play', { record });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(s.hub.scene().devices[0].render, { kind: 'plain' }, 'opened again: plain');
+
+    for (const bad of [{ id: 'myarm-1', kind: 'surface' }, { id: 'myarm-1', kind: 5 }, { id: 'myarm-1', kind: null }, { id: 'myarm-1', kind: 'plain', colorHex: '#000000' }]) {
+      r = await s.call('POST', '/physical-sandbox/scene/render', bad);
+      assert.deepEqual([r.status, r.json.reason, r.json.error], [400, 'bad-render-kind', WORDS.badRenderKind], JSON.stringify(bad));
+    }
+    r = await s.call('POST', '/physical-sandbox/scene/render', { id: 'nobody', kind: 'plain' });
+    assert.deepEqual([r.status, r.json.reason], [404, 'no-device']);
+  } finally { await s.close(); }
+});
+
 test('goto sends a placed robot to a floor point by hand; moving one by place says where it now stands', async () => {
   const local = tmp();
   makeBundle(join(local, 'myarm'), 'myarm');

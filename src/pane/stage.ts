@@ -7,7 +7,9 @@
  * PS.com's video stage, devices/view.js standOn, so ROS lands on the site frame), each device on a holder
  * placed in ROS (`rotation.order = 'ZYX'`), a robot lifted onto the floor along ROS +Z. Items are
  * boxes (`shape.sizeM`, `render.colorHex`), centred on their place as PS.com's devices/view.js draws them. A robot
- * with `render.colorHex` is drawn in that one opaque colour (2e, 2026-12-14); without it in its own materials.
+ * is drawn by its `render` (2e and design §14, 2026-12-14): none or `{kind: 'product'}`, 色あり, in its product's
+ * colours (each visual's texture, else its `colorHex` and `opacity` in the bundle, else the plain look); `{kind:
+ * 'plain'}`, 色なし, all in the plain look with no texture; `{colorHex}`, 好きな色, all in that one opaque colour.
  *
  * Over a background the renderer is transparent and draws only into the picture's rectangle
  * (`fitRect`, `renderer.setViewport`); with a solved camera it looks through the real camera,
@@ -233,6 +235,8 @@ export interface PaneStage {
   footprintOf(id: string): number | null;
   /** Whether a robot drives (the hub's rule, plugin/hand-drive.ts handSpecOf: by its bundle's locomotion); null while it is not drawn. */
   drives(id: string): boolean | null;
+  /** Whether a robot's bundle has its product's colours (a visual's `colorHex` or texture), for 色あり; null while it is not drawn. */
+  hasProductLook(id: string): boolean | null;
   /** Where a device is drawn now on the floor (ROS x, y): its latest state, else its pose. */
   whereIs(id: string): [number, number] | null;
   /** The way a device faces now [rad about ROS +Z]: its latest state's yaw, else its pose's. */
@@ -337,8 +341,53 @@ interface Held {
   legs: LegMotion | null;
   /** The cylinder a pointer picks it by: its spread on the floor and its height [m] (PS.com boundsOf). */
   size: { radius: number; height: number } | null;
-  /** A robot drawn in one colour (`render.colorHex`): the colour, its one material, each mesh's own material. */
-  paint: { colour: string; material: any; own: Map<any, any> } | null;
+  /**
+   * How the robot body is drawn now (`skinOf`), the materials made for it (this robot's alone, let go
+   * when the look changes or the robot goes) and each mesh's own material as built; null: as built.
+   */
+  skin: { key: Skin; made: any[]; own: Map<any, any> } | null;
+}
+
+/** How a robot body is drawn: 色あり (`'product'`), 色なし (`'plain'`) or 好きな色 (a `#rrggbb`). */
+type Skin = 'product' | 'plain' | string;
+
+/** The plain look, as robot-build.js draws a visual with no texture. */
+const PLAIN_LOOK = { color: 0xc6cad0, metalness: 0.15, roughness: 0.62 };
+
+const isOpacity = (v: unknown): v is number => isNumber(v) && v >= 0 && v < 1;
+
+/** Whether a bundle has colours of its product (design §14): a visual with a `colorHex` or a texture. */
+export function hasProductColours(bundle: unknown): boolean {
+  const links = (bundle as Json)?.links;
+  if (!isObject(links)) return false;
+  return Object.values(links).some((link: any) => Array.isArray(link?.visuals)
+    && link.visuals.some((v: any) => isColour(v?.colorHex) || (typeof v?.texture === 'string' && v.texture !== '')));
+}
+
+/**
+ * Each mesh of a built robot and the bundle visual it was made from. robot-build.js hangs a link's
+ * meshes on it in the bundle's order and leaves out one it could not load: when a link has fewer
+ * meshes than visuals, a visual is matched only by a mesh standing at its origin.
+ */
+function visualsOf(robot: any): Map<any, Json> {
+  const found = new Map<any, Json>();
+  for (const [name, link] of Object.entries((robot?.data?.links ?? {}) as Record<string, any>)) {
+    const group = robot.linkGroups?.get(name);
+    const visuals = Array.isArray(link?.visuals) ? link.visuals : [];
+    if (!group || visuals.length === 0) continue;
+    const meshes = group.children.filter((c: any) => c.isMesh);
+    const short = meshes.length < visuals.length;
+    let i = 0;
+    for (const visual of visuals) {
+      const mesh = meshes[i];
+      if (!mesh) break;
+      const xyz = isXyz(visual?.origin?.xyz) ? visual.origin.xyz : [0, 0, 0];
+      if (short && mesh.position.distanceTo(new THREE.Vector3(xyz[0], xyz[1], xyz[2])) > 1e-6) continue;
+      found.set(mesh, visual);
+      i += 1;
+    }
+  }
+  return found;
 }
 
 export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
@@ -392,57 +441,92 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
   // ---- the scene ----
 
   function lookOf(device: Json): string {
-    // A robot's colour is painted over the robot as it is (paint): a new colour does not build it again
+    // A robot's colours are put over the robot as it is built (skin): another look does not build it again
     let render = device.render ?? null;
     if (device.type !== 'item' && isObject(render)) {
       const { colorHex: _colour, ...rest } = render;
+      if (rest.kind === 'plain' || rest.kind === 'product') delete rest.kind;
       render = Object.keys(rest).length ? rest : null;
     }
     return JSON.stringify([device.product ?? null, device.type ?? null, device.shape ?? null, render]);
   }
 
-  /** The colour a robot is drawn in (`render.colorHex`), or null: its own materials. */
-  function colourOf(h: Held): string | null {
-    const colour = h.isItem ? null : h.device.render?.colorHex;
-    return isColour(colour) ? colour.toLowerCase() : null;
+  /** How a robot is drawn, by its `render`: a colour, 色なし (`kind: 'plain'`), else 色あり. */
+  function skinOf(h: Held): Skin {
+    const render = h.device.render;
+    if (isColour(render?.colorHex)) return render.colorHex.toLowerCase();
+    return render?.kind === 'plain' ? 'plain' : 'product';
   }
 
-  /** Each mesh of the robot body back on its own material; the colour's material let go. */
-  function unpaint(h: Held): void {
-    if (!h.paint) return;
-    for (const [mesh, material] of h.paint.own) mesh.material = material;
-    h.paint.material.dispose();
-    h.paint = null;
+  /** Each mesh of the robot body back on its own material; the materials made for its look let go. */
+  function unskin(h: Held): void {
+    if (!h.skin) return;
+    for (const [mesh, material] of h.skin.own) mesh.material = material;
+    for (const material of h.skin.made) material.dispose();
+    h.skin = null;
   }
 
   /**
-   * The robot drawn as its device says: every mesh in its colour (one opaque material of its own,
-   * never one of the robot's, which may be shared), or its own materials. Under a hit's red the
-   * colour is changed under the mark (it comes back when the mark goes); a carried robot is
-   * painted when it is put down.
+   * The materials of a look, mesh by mesh, and those made for it. Made ones are this robot's alone, never
+   * one of the robot's own (which meshes share, and which hold its textures); 色あり keeps the own
+   * material of a visual with no colour of its own (its texture, or the plain look).
+   */
+  function materialsOf(h: Held, key: Skin, own: Map<any, any>): { of: Map<any, any>; made: any[] } {
+    const of = new Map<any, any>();
+    const made: any[] = [];
+    if (key !== 'product') {
+      const material = key === 'plain' ? new THREE.MeshStandardMaterial(PLAIN_LOOK) : new THREE.MeshStandardMaterial({ color: key, metalness: 0.1, roughness: 0.6 });
+      made.push(material);
+      for (const mesh of own.keys()) of.set(mesh, material);
+      return { of, made };
+    }
+    const visuals = visualsOf(h.robot);
+    const byColour = new Map<string, any>();
+    for (const [mesh, material] of own) {
+      const visual = visuals.get(mesh);
+      // A texture wins over a colour on the same part, as PS.com's robot-build.js draws it
+      if (!isColour(visual?.colorHex) || (typeof visual?.texture === 'string' && visual.texture !== '')) { of.set(mesh, material); continue; }
+      const opacity = isOpacity(visual.opacity) ? visual.opacity : 1;
+      const name = `${visual.colorHex.toLowerCase()} ${opacity}`;
+      let coloured = byColour.get(name);
+      if (!coloured) {
+        coloured = new THREE.MeshStandardMaterial({
+          color: visual.colorHex.toLowerCase(), metalness: PLAIN_LOOK.metalness, roughness: PLAIN_LOOK.roughness,
+          ...(opacity < 1 ? { transparent: true, opacity, depthWrite: false } : {}),
+        });
+        byColour.set(name, coloured);
+        made.push(coloured);
+      }
+      of.set(mesh, coloured);
+    }
+    return { of, made };
+  }
+
+  /**
+   * The robot drawn as its device says (skinOf). Another colour is changed in the one material in place.
+   * Under a hit's red the look is changed under the mark (it comes back when the mark goes); a carried
+   * robot is given its look when it is put down.
    */
   function paint(h: Held): void {
-    const colour = h.robot ? colourOf(h) : null;
-    if ((h.paint?.colour ?? null) === colour || carried.has(h.device.id)) return;
-    if (h.paint && colour) {
-      h.paint.material.color.set(colour);
-      h.paint.colour = colour;
+    if (!h.robot || carried.has(h.device.id)) return;
+    const key = skinOf(h);
+    if (h.skin?.key === key) return;
+    if (h.skin && isColour(h.skin.key) && isColour(key)) {
+      h.skin.made[0].color.set(key);
+      h.skin.key = key;
       return;
     }
     const mark = h.mark;
-    // The materials under the mark are the ones painted (or given back)
+    // The materials under the mark are the ones changed
     if (mark) for (const [mesh, material] of mark.materials) mesh.material = material;
-    unpaint(h);
-    if (colour) {
-      const material = new THREE.MeshStandardMaterial({ color: colour, metalness: 0.1, roughness: 0.6 });
-      const ownMaterials = new Map<any, any>();
-      h.robot.rosRoot.traverse((node: any) => {
-        if (!node.isMesh || !node.material) return;
-        ownMaterials.set(node, node.material);
-        node.material = Array.isArray(node.material) ? node.material.map(() => material) : material;
-      });
-      h.paint = { colour, material, own: ownMaterials };
+    unskin(h);
+    const own = new Map<any, any>();
+    h.robot.rosRoot.traverse((node: any) => { if (node.isMesh && node.material) own.set(node, node.material); });
+    const { of, made } = materialsOf(h, key, own);
+    for (const [mesh, material] of of) {
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(() => material) : material;
     }
+    h.skin = { key, made, own };
     if (mark) {
       for (const mesh of mark.materials.keys()) {
         mark.materials.set(mesh, mesh.material);
@@ -520,7 +604,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     if (!h) return;
     unmark(h);
     // Its own materials back on it, so that they are let go with it
-    unpaint(h);
+    unskin(h);
     h.holder.parent?.remove(h.holder);
     disposeObject(h.holder);
     held.delete(id);
@@ -619,7 +703,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
         holder.rotation.order = 'ZYX';
         const isItem = device.type === 'item';
         holder.visible = device.id !== hiddenId;
-        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null, paint: null };
+        h = { device, look: lookOf(device), pose: '', holder, robot: null, isItem, mark: null, legs: null, size: null, skin: null };
         held.set(device.id, h);
         if (isItem) { holder.add(boxOf(device)); site.add(holder); measure(h); }
         else if (typeof device.product === 'string' && device.product) waits.push(buildInto(h, device.product));
@@ -1511,6 +1595,7 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     carry,
     footprintOf,
     drives,
+    hasProductLook: (id) => { const h = held.get(id); return h?.robot ? hasProductColours(h.robot.data) : null; },
     whereIs,
     headingOf,
     missing: () => missingList.map((m) => ({ ...m })),
