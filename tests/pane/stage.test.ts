@@ -555,17 +555,13 @@ test('a place pointed at for the picked robot: a dotted ring there and a dotted 
   assert.equal(named(stage.scene, 'aim-ring').length, 0);
 });
 
-test('a click on the body of a robot finds it, not only one at its feet; a click beside it finds none', async () => {
+test('a click on the drawn shape of a robot finds it; a click away from it finds none', async () => {
   const { stage } = makeStage();
   await stage.setScene(scene([arm({ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } })]));
   stage.layout();
+  // The fixture arm's meshes are single triangles at its links: one lies under its feet
   const feet = stage.pagePointOf([0, 0])!;
   assert.equal(stage.robotAt(feet.x, feet.y), 'arm-1');
-  // The fixture arm is 0.3 m tall: a point of the page over its top, in the middle of its height
-  const top = new THREE.Vector3(0, 0.15, 0).project(stage.camera);
-  const page = { x: ((top.x + 1) / 2) * 640, y: ((1 - top.y) / 2) * 480 };
-  assert.ok(Math.abs(page.y - feet.y) > 1, 'not the same point as its feet');
-  assert.equal(stage.robotAt(page.x, page.y), 'arm-1');
   assert.equal(stage.robotAt(5, 5), null);
   // It follows the robot where a state puts it
   stage.applyState({ topic: 'ps/local/arm-1/state', payload: { at: 1, position: [3, 3, 0], yaw: 0 } });
@@ -1282,4 +1278,17 @@ test('the ghosts of a robot with product colours keep their one colour each', as
   assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === 'ff8a3d' && m.material.transparent));
   await stage.setScene(scene([arm({ render: { kind: 'plain' } })]));
   assert.ok(ghostMeshes(stage, 'a').every((m) => m.material.color.getHexString() === 'ff8a3d'));
+});
+
+// 2026-12-14 (the owner): dragging the background near a robot took hold of it. Only its own shape
+// answers now — not the cylinder round it, which reached well past its body
+test('a press beside a thing, inside the old pick cylinder but off its shape, finds nothing', async () => {
+  const { stage } = makeStage();
+  await stage.setScene(scene([{ id: 'crate', type: 'item', parent: 'site', shape: { sizeM: [0.4, 0.3, 0.2] }, render: { colorHex: '#ff0000' }, pose: { xyz: [0, 1, 0.1], rpy: [0, 0, 0] } }]));
+  stage.layout();
+  const on = stage.pagePointOf([0, 1])!;
+  assert.equal(stage.robotAt(on.x, on.y), 'crate');
+  // 0.18 m in front of its middle: inside the 0.2 m cylinder of before, on the floor before its side
+  const beside = stage.pagePointOf([0, 0.82])!;
+  assert.equal(stage.robotAt(beside.x, beside.y), null);
 });

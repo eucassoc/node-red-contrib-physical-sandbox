@@ -48,7 +48,10 @@ async function mounted(fn: (o: any) => Promise<void> | void, opts: { playing?: b
       setAim: (id: string | null, xy: [number, number] | null) => calls.aims.push([id, xy]),
       // Whether a robot drives (its bundle's locomotion): the arm does not
       drives: (id: string) => id !== 'so101-1',
-      robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0] ?? null,
+      // A body set by a test, else a small one round where each stands on the page (its own shape at its feet)
+      robotAt: (x: number, y: number) => [...bodies].find(([, b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[0]
+        ?? [...where].find(([, xy]) => { const p = pageOf(xy); return Boolean(p) && Math.abs(p!.x - x) <= 8 && Math.abs(p!.y - y) <= 8; })?.[0]
+        ?? null,
       ...(opts.productLook ? { hasProductLook: opts.productLook } : {}),
       ...(opts.surfaceAt ? { surfaceAt: opts.surfaceAt, clearSurface: () => { calls.cleared += 1; }, footprintOf: (id: string) => (id === 'so101-1' ? 0.2 : null) } : {}),
     };
@@ -635,8 +638,10 @@ test('色あり cannot be pressed for a robot with no colours in its bundle, and
 });
 
 test('色… is offered for a robot only, never while a record plays, and its refusal is said', async () => {
-  await mounted(async ({ click, menu, posts, said, settle, place, setPlaying }) => {
+  await mounted(async ({ click, menu, posts, said, settle, place, setPlaying, bodies }) => {
     place.setScene(scene([scout, arm, { id: 'crate-1', product: 'crate', type: 'item', pose: { xyz: [-1, 0, 0.1], rpy: [0, 0, 0] } }]), []);
+    // The stage draws the crate where it stands: its shape is there on the page
+    bodies.set('crate-1', [95, 195, 105, 205]);
     click(100, 200);
     assert.equal((menu().querySelector('[data-word="colourMenu"]') as HTMLElement).hidden, true, 'a thing has no 色…');
     click(205, 195);

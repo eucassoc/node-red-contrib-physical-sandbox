@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import * as defaultRobotBuild from '../pscom/robot-build.js';
 import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/camera-model.js';
-import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, CANNOT_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, nearestHit, type Faces, type Ray, type Standing } from './hand-marks.js';
+import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, CANNOT_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, type Faces, type Ray } from './hand-marks.js';
 import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
 import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
@@ -1136,17 +1136,30 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     return { origin: [origin.x, origin.y, origin.z], direction: [direction.x, direction.y, direction.z] };
   }
 
+  /**
+   * **The robot whose own shape is under the point, or null** (2026-12-14, the owner: dragging the
+   * background near a robot took hold of it — the cylinder round it reached well past its body).
+   * The ray is cast at the drawn meshes; the nearest hit names the robot it belongs to.
+   */
   function robotAt(clientX: number, clientY: number): string | null {
     const ray = rayAt(clientX, clientY);
     if (!ray) return null;
     scene.updateMatrixWorld(true);
-    const standing: Standing[] = [];
+    const caster = new THREE.Raycaster(new THREE.Vector3(...ray.origin), new THREE.Vector3(...ray.direction).normalize());
+    const owners = new Map<any, string>();
+    const holders: any[] = [];
     for (const h of held.values()) {
-      if (!h.size || !h.holder.visible) continue;
-      const at = h.holder.getWorldPosition(new THREE.Vector3());
-      standing.push({ id: h.device.id, at: [at.x, at.y, at.z], radius: h.size.radius, height: h.size.height });
+      if (!h.holder.visible) continue;
+      owners.set(h.holder, h.device.id);
+      holders.push(h.holder);
     }
-    return nearestHit(ray, standing);
+    for (const hit of caster.intersectObjects(holders, true)) {
+      if (!hit.object.visible) continue;
+      for (let node: any = hit.object; node; node = node.parent) {
+        if (owners.has(node)) return owners.get(node)!;
+      }
+    }
+    return null;
   }
 
   function setCollision(marks: CollisionMarks): void {

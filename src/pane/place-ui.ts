@@ -420,7 +420,11 @@ export function mountPlaceUi(opts: {
    * (the stage's cylinder), else the one standing nearest within reach — a robot that could not
    * be drawn has no body, and one on a town's background is a few pixels.
    */
-  const robotAt = (x: number, y: number): PlacedRow | null => rowOf(stage.robotAt?.(x, y) ?? null) ?? rowAt(drawnRows(), { x, y }, opts.pagePointOf);
+  // **Only the robot's own shape** (2026-12-14, the owner): a stage that can tell says, and nothing
+  // else is asked — the rows' boxes on the page reached past the body. A stage that cannot keeps them
+  const robotAt = (x: number, y: number): PlacedRow | null => (stage.robotAt
+    ? rowOf(stage.robotAt(x, y))
+    : rowAt(drawnRows(), { x, y }, opts.pagePointOf));
   /** Where a robot is drawn now, and its facing in degrees. */
   function nowOf(row: PlacedRow): PlacedRow {
     const xy = stage.whereIs(row.id) ?? row.xy;
