@@ -561,7 +561,7 @@ test('「フォルダ」 and 「HDF5」 give an episode or a demo as A or B; the
     // offered wherever comparing is, with no 記録を開く
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { compare: true } } as any);
     assert.equal(m.button('compareFromFolder')!.hidden, false);
-    assert.equal(m.button('compareFromFolder')!.textContent, 'フォルダ');
+    assert.equal(m.button('compareFromFolder')!.textContent, 'LeRobot（フォルダ）');
     assert.equal(m.button('compareFromHdf5')!.hidden, false);
     const folderForm = m.menu.querySelector('.ps-compare-start form.ps-folder') as HTMLFormElement;
     const hdf5Form = m.menu.querySelector('.ps-compare-start form.ps-hdf5') as HTMLFormElement;

@@ -262,8 +262,8 @@ export const WORDS = {
   compareFromPscom: { ja: 'PS.com の記録', en: 'PS.com record' },
   compareFromDataset: { ja: 'Hugging Face', en: 'Hugging Face' },
   // a LeRobot dataset in a folder and an Isaac Lab recording (HDF5) of this computer (PS.com's compare.wayFolder, compare.wayHdf5)
-  compareFromFolder: { ja: 'フォルダ', en: 'Folder' },
-  compareFromHdf5: { ja: 'HDF5', en: 'HDF5' },
+  compareFromFolder: { ja: 'LeRobot（フォルダ）', en: 'LeRobot (folder)' },
+  compareFromHdf5: { ja: 'Isaac Lab（HDF5）', en: 'Isaac Lab (HDF5)' },
   compareTrialEpisodes: { ja: '試験の回を選ぶ…', en: 'Choose an episode of a trial…' },
   compareOwnRecords: { ja: '自分の PS.com の記録を選ぶ…', en: 'Choose one of my PS.com records…' },
   comparePscom: { ja: 'この記録と比べる', en: 'Compare with this record' },
