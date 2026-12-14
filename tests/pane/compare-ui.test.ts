@@ -181,7 +181,7 @@ test('with no record opened, 比べる says to open one first, and a record give
     assert.equal(m.said.at(-1), '先に記録を開いてください');
     // Opened, the next one given is B against it: chosen once
     opensA(m, A, 'first.json');
-    m.button('compare')!.click();
+    m.button('compareFromFile')!.click();
     assert.equal(ask.textContent, word('compareChooseB'));
     await m.ui.chosen(text(B), 'second.json');
     assert.equal(m.ui.comparing(), true);
@@ -628,7 +628,13 @@ test('the ways to give a record stand in one row, each unfolding its own input, 
     m.ui.setStatus({ ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
     assert.equal(m.button('compareFromTrial')!.hidden, false);
     assert.equal(m.button('compareFromPscom')!.hidden, false);
-    assert.equal(m.button('compare')!.parentElement, m.button('compareFromTrial')!.parentElement, 'in one row with the file button');
+    // As PS.com's: the ways stand under 比べる…, folded until it is pressed, the PS record file first
+    const ways = m.menu.querySelector('.ps-compare-ways') as HTMLElement;
+    assert.equal(ways.hidden, true);
+    m.button('compare')!.click();
+    assert.equal(ways.hidden, false);
+    assert.equal(m.button('compareFromFile')!.parentElement, m.button('compareFromTrial')!.parentElement, 'in one row with the file way');
+    assert.equal(m.button('compareFromFile')!.parentElement!.firstElementChild, m.button('compareFromFile'));
     m.button('compareFromDataset')!.click();
     assert.deepEqual(folds(), [true, true, false]);
     assert.equal(m.button('compareFromDataset')!.getAttribute('aria-expanded'), 'true');

@@ -172,19 +172,32 @@ export function mountCompareUi(opts: {
 
   function makeStartUi(): NonNullable<typeof startUi> {
     const block = el('div', 'ps-compare-start');
+    const button = buttonOf('compare', 'ps-menu-item');
+    button.setAttribute('aria-expanded', 'false');
+    // **As PS.com's 比べる…** (2026-12-14, the owner): pressed, the ways to give B come up under it, the
+    // first a PS record file; pressed again, they go
+    const ways = el('div', 'ps-compare-ways');
+    ways.hidden = true;
     const row = el('div', 'ps-row');
-    const button = buttonOf('compare');
     const ask = el('p', 'ps-hint ps-compare-ask');
     ask.hidden = true;
     const input = el('input');
     input.type = 'file';
     input.accept = '.json,application/json';
     input.hidden = true;
-    row.append(button);
-    block.append(row, ask, input);
+    const fileWay = buttonOf('compareFromFile', 'ps-button ps-small');
+    row.append(fileWay);
+    ways.append(row);
+    block.append(button, ways, input);
     button.addEventListener('click', () => {
+      ways.hidden = !ways.hidden;
+      button.setAttribute('aria-expanded', String(!ways.hidden));
+      if (ways.hidden) { unfold(null); return; }
       begin();
-      input.click();
+    });
+    fileWay.addEventListener('click', () => {
+      begin();
+      if (status?.opened) input.click();
     });
     // The other ways, each a small button in the row that unfolds its own input under it (one at a time)
     const folds: Fold[] = [];
@@ -197,7 +210,7 @@ export function mountCompareUi(opts: {
       const made: Fold = { button: toggle, fold, offered, opened };
       toggle.addEventListener('click', () => unfold(fold.hidden ? made : null));
       row.append(toggle);
-      block.append(fold);
+      ways.append(fold);
       folds.push(made);
     };
 
@@ -272,6 +285,8 @@ export function mountCompareUi(opts: {
       input.value = ''; // the same file can be chosen again
       if (file) await chosen(await file.text(), file.name);
     });
+    // What is asked for, under the ways (PS.com's #video-compare-ask)
+    ways.append(ask);
     return { block, ask, input, folds };
   }
 

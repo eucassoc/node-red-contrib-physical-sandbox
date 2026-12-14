@@ -198,6 +198,10 @@ export const WORDS = {
   stopPlaying: { ja: '停止', en: 'Stop' },
   // a record of PS.com by its name, and the signed-in person's own (a host that opens them itself: `status.can.pscom`)
   openPscom: { ja: 'PS.com の記録を開く', en: 'Open a PS.com record' },
+  // 記録 ▾'s rows, as PS.com's (2026-12-14): each unfolds its field under it
+  myCatalog: { ja: 'マイカタログ', en: 'My catalog' },
+  pscomByName: { ja: 'PS.com の記録を名前で開く…', en: 'Open a PS.com record by its name…' },
+  datasetRow: { ja: 'Hugging Face のデータセットを開く', en: 'Open a Hugging Face dataset' },
   ownRecords: { ja: 'マイカタログ…', en: 'My catalog…' },
   ownRecordLine: { ja: '{title}（{ref}）', en: '{title} ({ref})' },
   // the episodes of the trials run into the work folder (psbx sim trial run): the words are the ps trial node's
@@ -257,6 +261,7 @@ export const WORDS = {
   compareTooLong: { ja: '記録が長すぎるため、比べられません', en: 'The records are too long to compare' },
   compareFailed: { ja: '比べられませんでした', en: 'The comparison could not be made' },
   // the other ways to give a record, each unfolding its own input: an episode of a trial, a record of PS.com (read by the hub), a dataset
+  compareFromFile: { ja: 'PS の記録（.json）', en: 'PS record (.json)' },
   compareFromTrial: { ja: '試験の回', en: 'Trial episode' },
   compareFromPscom: { ja: 'PS.com の記録', en: 'PS.com record' },
   compareFromDataset: { ja: 'Hugging Face', en: 'Hugging Face' },

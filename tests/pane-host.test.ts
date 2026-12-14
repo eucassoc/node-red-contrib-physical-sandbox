@@ -179,11 +179,16 @@ test('where the hub opens records of PS.com, one is opened by its name and one\'
   try {
     m.api.get = async (path: string) => (path === 'records/mine' ? { signedIn: true, rows: [{ ref: 'ada/walk', version: '2', title: '歩く' }, { ref: 'ada/run', version: '1' }] } : { episodes: [] });
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
-    assert.equal((m.root.querySelector('form[data-form="pscom"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
+    assert.equal((m.root.querySelector('[data-word="pscomByName"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true, pscom: true } } as any);
     const form = m.root.querySelector('form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
-    assert.equal(form.hidden, false);
+    // a row of 記録 ▾ (PS.com's shape): its field unfolds when it is pressed
+    const row = m.root.querySelector('[data-word="pscomByName"]') as HTMLButtonElement;
+    assert.equal(row.hidden, false);
+    assert.equal(form.parentElement!.hidden, true);
+    row.click();
+    assert.equal(form.parentElement!.hidden, false);
     assert.equal(input.placeholder, 'handle/name');
     // by its name
     m.answers(() => ({ source: 'bob/dance:3', count: 9, duration: 4, unmatched: [] }));

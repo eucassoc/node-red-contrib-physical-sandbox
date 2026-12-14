@@ -163,10 +163,10 @@ test('記録 holds no setting: no select, no switch, no site, no ps play list, n
     assert.equal(save.querySelector('.ps-plays'), null);
     const text = save.textContent ?? '';
     assert.ok(text.includes(openedLine({ opened: { ref: 'ada/walk', version: '3', own: true } } as PaneStatus)), text);
-    // the line comes before the saves it is about
+    // the line stands below 記録 ▾'s line, with what only the pane has (2026-12-14: PS.com's shape)
     const opened = [...save.querySelectorAll('p')].find((p) => p.textContent?.includes('ada/walk'))!;
-    const over = save.querySelector('[data-word="saveOver"]')!;
-    assert.ok(opened.compareDocumentPosition(over) & 4, 'the opened record, then 上書き保存');
+    const rule = save.querySelector('hr.ps-rule')!;
+    assert.ok(rule.compareDocumentPosition(opened) & 4, 'the line, then the opened record');
   });
 });
 
