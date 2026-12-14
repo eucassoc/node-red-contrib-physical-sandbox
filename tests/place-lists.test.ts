@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { listLabelsOf, menuGroupsOf, rowsOfList } from '../src/pane/place-lists.js';
 import type { MachineRow } from '../src/pane/place-ui.js';
 
-const words = { defaultName: 'デフォルトのリスト', records: '記録で使った物', local: 'このパソコンのフォルダ' };
+const words = { defaultName: '公式の機器と物', records: '記録で使った物', local: 'このパソコンのフォルダ' };
 
 test('the PS.com lists are labelled: their names, the default\'s word, the automatic lists\' words', () => {
   const lists = listLabelsOf({ signedIn: true, lists: [{ id: 'a1', name: '', default: true }, { id: 'b2', name: '倉庫' }], auto: [{ id: 'auto:records' }] }, words);
-  assert.deepEqual(lists.map((l) => [l.id, l.label]), [['a1', 'デフォルトのリスト'], ['b2', '倉庫'], ['auto:records', '記録で使った物']]);
+  assert.deepEqual(lists.map((l) => [l.id, l.label]), [['a1', '公式の機器と物'], ['b2', '倉庫'], ['auto:records', '記録で使った物']]);
   assert.deepEqual(listLabelsOf({ signedIn: false, lists: [], auto: [] }, words), []);
 });
 
@@ -19,11 +19,11 @@ const machines: MachineRow[] = [
 
 test('signed in, Place is one menu: each list a heading over its items, then this computer\'s folders', () => {
   const groups = menuGroupsOf([
-    { label: 'デフォルトのリスト', items: [{ item: 'physical-sandbox/so101', version: '1', status: 'ok', ref: 'physical-sandbox/so101:1' }] },
+    { label: '公式の機器と物', items: [{ item: 'physical-sandbox/so101', version: '1', status: 'ok', ref: 'physical-sandbox/so101:1' }] },
     { label: '空', items: [{ item: 'x/y', status: 'missing' }] },
   ], machines, words);
   assert.deepEqual(groups!.map((g) => [g.label, g.rows.map((r) => r.ref)]), [
-    ['デフォルトのリスト', ['physical-sandbox/so101:1']],
+    ['公式の機器と物', ['physical-sandbox/so101:1']],
     ['このパソコンのフォルダ', ['local:0/mine']],
   ]);
 });
