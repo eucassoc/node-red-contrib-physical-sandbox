@@ -469,48 +469,15 @@ const longList = [
   { ref: 'myarm', label: 'myarm', source: 'local', kind: 'machine' },
 ];
 
-test('配置 has no filter box while the list is short', async () => {
-  await mounted(async ({ place }) => {
-    assert.equal(place.filter.hidden, true);
-    assert.equal(place.filter.placeholder, '名前やカテゴリで絞り込む');
-  });
-});
-
-test('a long 配置 shows a filter box that narrows every group by name or category, keeping the groups', async () => {
+test('配置 has no filter box (2026-12-14): a long list is every robot by where it comes from, the category on the pointer', async () => {
   await mounted(async ({ place, select }) => {
-    const filter = place.filter as HTMLInputElement;
-    assert.equal(filter.hidden, false, 'more than 20: a filter box');
-    assert.equal(filter.getAttribute('aria-label'), '名前やカテゴリで絞り込む');
-    const shown = () => [...select.querySelectorAll('optgroup')].map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.textContent)]);
-    const type = (text: string) => { filter.value = text; filter.dispatchEvent(new (globalThis as any).window.Event('input')); };
-    // by the category's words (PS.com catalog.category.arm) and the catalog's own
-    type('アーム');
-    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['SO-101']]]);
-    type('humanoid');
-    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['G1']]]);
-    // by a display name, the name in the ref, the maker; every word must be found, any case
-    type('ヒト型');
-    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['G1']]]);
-    type('MYARM');
-    assert.deepEqual(shown(), [[WORDS.sourceLocal.ja, ['myarm']]]);
-    type('robotstudio アーム');
-    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['SO-101']]]);
-    type('移動ロボット 13');
-    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, ['Bot 13']]]);
-    type('nothing-like-this');
-    assert.deepEqual(shown(), []);
-    assert.equal(select.options[0].textContent, '配置…', 'the prompt stays');
-    type('');
-    assert.equal(select.querySelectorAll('option').length, 23);
-    // The category beside the ref on the pointer
+    assert.equal((place as any).filter, undefined, 'no filter box');
+    const shown = () => [...select.querySelectorAll('optgroup')].map((g) => [g.label, g.querySelectorAll('option').length]);
+    assert.deepEqual(shown(), [[WORDS.sourceCatalog.ja, 21], [WORDS.sourceLocal.ja, 1]]);
+    assert.equal(select.options[0].textContent, '配置…', 'the prompt first');
     const so101 = [...select.options].find((o) => o.value === 'physical-sandbox/so101:1')!;
     assert.equal(so101.title, 'physical-sandbox/so101:1 · アーム');
     assert.equal([...select.options].find((o) => o.value === 'myarm')!.title, 'myarm');
-    // A robot chosen stays chosen while the filter still shows it
-    type('so101');
-    select.value = 'physical-sandbox/so101:1';
-    type('so');
-    assert.equal(select.value, 'physical-sandbox/so101:1');
   }, { machines: longList });
 });
 

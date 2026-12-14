@@ -716,7 +716,7 @@ feedButton.addEventListener('click', () => {
   if (feed.on()) say(word('feedOn'));
 });
 
-bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, place.listSelect, place.filter, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu, feedButton);
+bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeSelect, devicesSelect, place.pathToggle, saveMenu.menu, feedButton);
 onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitle(); });
 
 // The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)

@@ -150,15 +150,10 @@ export const WORDS = {
   clickFloor: { ja: '床をクリックすると、そこに置きます（Esc でやめる）', en: 'Click the floor to place it there (Esc to cancel)' },
   placePrompt: { ja: '配置…', en: 'Place…' },
   // 配置's lists (2026-12-14, PS.com stage-lists.js): the account's PS.com lists, then the pane's own two
-  placeList: { ja: 'リスト', en: 'List' },
   listDefault: { ja: 'デフォルトのリスト', en: 'Default list' },
   listOwn: { ja: '自分の登録', en: 'My registrations' },
   listRecords: { ja: '記録で使った物', en: 'Used in my records' },
   listLocal: { ja: 'このパソコンのフォルダ', en: 'Folders on this computer' },
-  listAll: { ja: 'すべて（カタログ・キャッシュ・フォルダ）', en: 'Everything (catalog, cache, folders)' },
-  listFromCatalog: { ja: 'カタログから', en: 'From the catalog' },
-  listEmpty: { ja: 'このリストには何もありません', en: 'This list is empty' },
-  listUnavailable: { ja: '使えない物が {n} 個あります（見つからない・非公開）', en: '{n} cannot be used (not found or private)' },
   listUnreadable: { ja: 'リストを読めませんでした', en: 'The list could not be read' },
   place: { ja: '配置', en: 'Place' },
   devices: { ja: '配置済み', en: 'Placed' },
@@ -168,7 +163,6 @@ export const WORDS = {
   defaultMotion: { ja: '既定の走り方（未登録）で動かしています', en: 'Driving on the default motion (not registered)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
   // the 配置 filter and the catalog's categories (PS.com place.filter, catalog.category.*)
-  placeFilter: { ja: '名前やカテゴリで絞り込む', en: 'Filter by name or category' },
   categoryArm: { ja: 'アーム', en: 'Arm' },
   categoryMobile: { ja: '移動ロボット', en: 'Mobile robot' },
   categoryHumanoid: { ja: 'ヒューマノイド', en: 'Humanoid' },
