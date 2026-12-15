@@ -11,9 +11,9 @@ export const WORDS = {
   backgroundLost: { ja: '背景の映像を取得できませんでした', en: 'The background could not be fetched' },
   // this computer's camera as the background (PS.com 「カメラを使う」, 2026-12-12)
   openCamera: { ja: 'カメラを使う', en: 'Use a camera' },
-  cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像は PS.com には送られません。この Node-RED に送られるのも、「この映像をフローに流す」を押している間だけです', en: 'A camera connected to this computer as the background. The picture is never sent to PS.com, and goes to this Node-RED only while "Send this picture to the flow" is pressed' },
+  cameraHint: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像は PS.com には送られません。この Node-RED に送られるのも、「この映像をフローに流す」を押している間だけです。「エージェントに映像を渡す」を入れている間は、エージェント（とその AI の会社）にも渡ります', en: 'A camera connected to this computer as the background. The picture is never sent to PS.com, and goes to this Node-RED only while "Send this picture to the flow" is pressed. While "Give the agent the picture" is on, it also goes to the agent (and its AI company)' },
   // the same, where the pane is not Node-RED's (psbx's stage): there is no flow to send the picture to
-  cameraHintAlone: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像はこのパソコンの中だけで使われ、PS.com には送られません', en: 'A camera connected to this computer as the background. The picture is used on this computer only and is never sent to PS.com' },
+  cameraHintAlone: { ja: 'このパソコンにつないだカメラの映像を背景にします。映像はこのパソコンの中だけで使われ、PS.com には送られません。「エージェントに映像を渡す」を入れている間は、エージェント（とその AI の会社）にも渡ります', en: 'A camera connected to this computer as the background. The picture is used on this computer only and is never sent to PS.com. While "Give the agent the picture" is on, it also goes to the agent (and its AI company)' },
   camera: { ja: 'カメラ', en: 'Camera' },
   cameraN: { ja: 'カメラ {n}', en: 'Camera {n}' },
   cameraShown: { ja: 'カメラの映像を背景にしました', en: 'The camera is now the background' },
@@ -216,6 +216,8 @@ export const WORDS = {
   loginDone: { ja: 'PS.com に @{handle} でログインしました', en: 'Signed in to PS.com as @{handle}' },
   loginExpired: { ja: 'コードの期限が切れました。もう一度「PS.com ログイン」を押してください', en: 'The code expired. Press "Sign in to PS.com" again' },
   loggedOut: { ja: 'PS.com からログアウトしました', en: 'Signed out of PS.com' },
+  // 再生 after a hit paused the play (PS.com video.resume)
+  playResume: { ja: '再開', en: 'Resume' },
   // 再生 with no record open (PS.com compare.openFirst's words)
   playOpenFirst: { ja: '先に記録を開いてください', en: 'Open a record first' },
   datasetRow: { ja: 'Hugging Face のデータセットを開く', en: 'Open a Hugging Face dataset' },

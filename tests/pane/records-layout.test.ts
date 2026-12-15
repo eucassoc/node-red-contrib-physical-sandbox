@@ -141,3 +141,15 @@ test('試験の回を開く stands under 再生 only while an episode of a trial
     assert.ok(!m.order().includes('select:episode'), 'another record: not shown');
   } finally { await m.done(); }
 });
+
+// 2026-12-15: a play paused by a hit (衝突時 全体を止める) goes on from 記録 ▾, as PS.com's 再生 turns into 再開
+test('a play paused by a hit: 再生 says 再開 beside 停止, and goes on', async () => {
+  const m = mounted({ ...PSBX, playing: { source: 'a.record.json', t: 1, duration: 4 }, collision: { mode: 'stopAll', pairs: [], stopped: [], paused: true } });
+  try {
+    assert.deepEqual(m.order().slice(0, 2), ['playResume', 'stopPlaying']);
+    (m.menu.querySelector('[data-word="playResume"]') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(m.posted.at(-1), ['stream/resume', undefined]);
+    assert.equal(word('playResume'), '再開');
+  } finally { await m.done(); }
+});

@@ -11,7 +11,7 @@
  */
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
-import { buttonOf, labelOf, lang, say as word, onLang, type WordKey } from './words.js';
+import { buttonOf, labelOf, lang, relabel, say as word, onLang, type WordKey } from './words.js';
 import { datasetField, datasetRefOf, refusalText, type DatasetReader, type DatasetRecord } from './lerobot.js';
 import { episodeOf, folderField, folderNameOf, hdf5Field, localNote, type LocalReaders } from './local-data.js';
 import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
@@ -298,6 +298,7 @@ export function mountRecordsUi(opts: {
 
   stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
   againButton.addEventListener('click', async () => {
+    if (againButton.dataset.word === 'playResume') { api.post('stream/resume').catch(fail); return; }
     if (!status?.opened) { say(word('playOpenFirst')); return; }
     const sent = boxesNow();
     if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
@@ -589,8 +590,11 @@ export function mountRecordsUi(opts: {
 
     // 再生 and what stands under it: the record open, or what is being recorded
     const opened = Boolean(status.opened);
+    // A play a hit paused (衝突時 全体を止める): 再生 says 再開 beside 停止 and goes on (PS.com's replayBar)
+    const paused = Boolean(status.playing && status.collision?.paused);
     stopButton.hidden = !status.playing;
-    againButton.hidden = Boolean(status.playing);
+    againButton.hidden = Boolean(status.playing) && !paused;
+    relabel(againButton, paused ? 'playResume' : 'playAgain');
     openedText.hidden = !opened;
     sendBlock.hidden = !opened;
     collisionRow.hidden = !opened || !status.collision;
