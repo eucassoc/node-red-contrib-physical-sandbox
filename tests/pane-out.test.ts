@@ -34,7 +34,7 @@ async function playOut(clock: ReturnType<typeof fakeClock>): Promise<void> {
 
 test('the status says the pane may open records (can.open), beside compare and trials', () => {
   const { hub } = setup();
-  assert.deepEqual(hub.status().can, { open: true, compare: true, trials: true });
+  assert.deepEqual(hub.status().can, { open: true, compare: true, trials: true, pscom: true });
   hub.close();
 });
 

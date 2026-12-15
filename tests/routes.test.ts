@@ -89,6 +89,8 @@ test('reads ask for flows.read and everything that changes something for flows.w
     const routes: [string, string, string][] = [
       ['GET', '/physical-sandbox/records/search', 'flows.read'],
       ['GET', '/physical-sandbox/records/recent', 'flows.read'],
+      ['GET', '/physical-sandbox/records/mine', 'flows.read'],
+      ['GET', '/physical-sandbox/records/get', 'flows.read'],
       ['POST', '/physical-sandbox/records/recent', 'flows.write'],
       ['GET', '/physical-sandbox/scene', 'flows.read'],
       ['GET', '/physical-sandbox/scene/background', 'flows.read'],
@@ -850,6 +852,108 @@ test('stream/play opens a record (sent, or from PS.com) and plays it to the pane
     r = await s.call('POST', '/physical-sandbox/stream/play', { ref: 'ada/walk' });
     assert.equal(r.status, 503);
     assert.equal(r.json.error, WORDS.offline);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+// 2026-12-15: the two boxes of PS.com's 記録を開く (record-send.js), as psbx's stage hub answers them
+const moveRecord = {
+  schemaVersion: 3, frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [],
+  equipment: {
+    site: { id: 'local' },
+    devices: [
+      { id: 'left', product: 'physical-sandbox/so101:1', owner: 'viewer', parent: 'site', pose: { xyz: [2, 0, 0], rpy: [0, 0, 0] } },
+      { id: 'scout-1', product: 'physical-sandbox/scout:1', owner: 'viewer', parent: 'site', pose: { xyz: [0, 3, 0], rpy: [0, 0, 0] } },
+    ],
+  },
+  names: { left: 'left', 'scout-1': 'scout-1' },
+  traces: [
+    { deviceId: 'left', samples: [{ t: 0, joints: { j: 0 } }, { t: 1, joints: { j: 1 } }] },
+    { deviceId: 'scout-1', samples: [{ t: 0, position: [0, 3, 0] }, { t: 1, position: [1, 3, 0] }] },
+  ],
+  routes: [],
+};
+
+test('stream/play with its position alone stands the record and plays nothing; with neither box it is refused in both languages', async () => {
+  const s = await setup();
+  try {
+    let r = await s.call('POST', '/physical-sandbox/stream/play', { record: walkRecord, file: 'walk.record.json', position: true, motion: false });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.playing], [0, [], null]);
+    assert.deepEqual(s.red.retained('ps-pane/status').opened, { file: 'walk.record.json' });
+    assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['arm']);
+    assert.equal(s.red.published.filter((p) => p.topic === 'ps-pane/state').length, 0, 'nothing played');
+    // played again from the hub's copy, both boxes by default
+    r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true });
+    assert.deepEqual([r.status, r.json.count, r.json.unmatched], [200, 2, []]);
+    for (const bad of [{ record: walkRecord, position: false, motion: false }, { replay: true, position: false, motion: false }]) {
+      r = await s.call('POST', '/physical-sandbox/stream/play', bad);
+      assert.deepEqual([r.status, r.json.reason, r.json.message], [400, 'nothing', { ja: '「位置」か「動き」を選んでください', en: 'Choose Position or Motion' }], JSON.stringify(bad));
+    }
+    assert.equal((await s.call('POST', '/physical-sandbox/stream/play', { position: false, motion: false })).json.reason, 'no-record', 'no record is said first');
+  } finally { await s.close(); }
+});
+
+test('stream/play with its motion alone moves what stands from where it was put, names the robots with none to move, and opens nothing', async () => {
+  const fake = await new FakePsCom().start();
+  fake.seed('ada', 'move', '2', moveRecord, { visibility: 'public' });
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
+    let r = await s.call('POST', '/physical-sandbox/stream/play', { record: moveRecord, file: 'move.record.json', position: false, motion: true });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([r.json.source, r.json.count, r.json.unmatched], ['move.record.json', 2, ['scout-1']]);
+    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' }, 'the opened record stays');
+    assert.deepEqual(s.hub.scene().devices.map((d) => [d.id, d.pose?.xyz]), [['arm', [0, 0, 0]], ['box', [1, 0, 0]]], 'what stands stays where it was put');
+    const played = s.red.published.filter((p) => p.topic === 'ps-pane/state').map((p) => p.data.topic);
+    assert.deepEqual(played, ['ps/local/arm/state'], 'left\'s motion moves the arm of the same product');
+    s.clock.advance(1000);
+    // played again: the record last played, on what stands
+    r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true, position: false, motion: true });
+    assert.deepEqual([r.json.source, r.json.count, r.json.unmatched], ['move.record.json', 2, ['scout-1']]);
+    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' });
+    // with its position it is stood
+    r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true, position: true, motion: true });
+    assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.opened], [4, [], { file: 'move.record.json' }]);
+    assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['left', 'scout-1']);
+    // a record of PS.com by its name, its motion alone: PS.com is asked, the stage is not stood as it
+    await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
+    r = await s.call('POST', '/physical-sandbox/stream/play', { ref: 'ada/move', position: false });
+    assert.deepEqual([r.status, r.json.source, r.json.count, r.json.unmatched], [200, 'ada/move:2', 2, ['scout-1']]);
+    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' });
+    // another record opened since (as a ps play node opens one): 再生 plays the opened one, not the one played on what stood
+    s.hub.open(walkRecord, { file: 'walk.record.json', record: walkRecord });
+    r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true });
+    assert.deepEqual([r.json.source, r.json.count], ['walk.record.json', 2]);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+test('GET records/mine: the signed-in person\'s own PS.com records, newest first; signed out, none', async () => {
+  const fake = await new FakePsCom().start();
+  fake.seed('ada', 'walk', '3', walkRecord, { title: '散歩', updatedAt: '2026-12-01T00:00:00.000Z' });
+  fake.seed('ada', 'plain', '1', walkRecord, { updatedAt: '2026-12-02T00:00:00.000Z' });
+  fake.seed('ada', 'so101', '1', {}, { kind: 'machine' });
+  fake.seed('bob', 'theirs', '1', walkRecord, { visibility: 'public' });
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    let r = await s.call('GET', '/physical-sandbox/records/mine');
+    assert.deepEqual([r.status, r.json], [200, { signedIn: false, rows: [] }]);
+    assert.equal(fake.calls.length, 0, 'PS.com is not asked signed out');
+    await s.hub.client.loginStart();
+    await s.hub.client.loginPoll();
+    r = await s.call('GET', '/physical-sandbox/records/mine');
+    assert.deepEqual(r.json, { signedIn: true, rows: [{ ref: 'ada/plain', version: '1' }, { ref: 'ada/walk', version: '3', title: '散歩' }] });
+    assert.equal(new URL(fake.calls.at(-1)!.path, 'http://x').searchParams.get('owner'), 'me');
+    // the pane offers マイカタログ
+    assert.equal(s.red.retained('ps-pane/status').can.pscom, true);
+    // one of them read for 比べる, nothing opened
+    r = await s.call('GET', '/physical-sandbox/records/get?ref=ada%2Fwalk');
+    assert.deepEqual([r.status, r.json.ref, r.json.version, r.json.latest, r.json.own, r.json.record], [200, 'ada/walk', '3', '3', true, walkRecord]);
+    assert.equal(s.hub.openedRecord(), null);
+    r = await s.call('GET', '/physical-sandbox/records/get?ref=ada%2Fnone');
+    assert.deepEqual([r.status, r.json.reason], [404, 'not-found']);
+    await fake.stop();
+    r = await s.call('GET', '/physical-sandbox/records/mine');
+    assert.deepEqual(r.json, { signedIn: true, rows: [] }, 'PS.com out of reach: none');
   } finally { await s.close(); await fake.stop(); }
 });
 

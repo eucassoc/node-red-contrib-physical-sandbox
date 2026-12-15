@@ -114,9 +114,11 @@ export interface Status {
    * psbx's stage says more, a hub before 2026-12-13 says nothing). `compare`: `GET record/opened`
    * gives the opened record, for 「比べる」. `trials`: `GET trials` lists the episodes of the trials
    * run on this computer, and `stream/play` opens one (`{trial, episode}`). `open`: the pane shows its
-   * ways to open a record (a file, the datasets; 0.8.0), which `stream/play` plays.
+   * ways to open a record (a file, the datasets; 0.8.0), which `stream/play` plays. `pscom`: the hub
+   * reads PS.com's records itself, so the pane offers マイカタログ (`GET records/mine`, one's own),
+   * opening one by its name (`stream/play {ref}`) and comparing with one (`GET records/get`).
    */
-  can: { open: boolean; compare: boolean; trials: boolean };
+  can: { open: boolean; compare: boolean; trials: boolean; pscom: boolean };
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -1560,7 +1562,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       flows: flowList(),
       shown,
       feed: feedNow(),
-      can: { open: true, compare: true, trials: true },
+      can: { open: true, compare: true, trials: true, pscom: true },
     };
   }
 

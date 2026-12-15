@@ -693,6 +693,33 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     }
   }));
 
+  // マイカタログ of the pane (2026-12-15, as psbx's stage hub): the signed-in person's own PS.com records,
+  // newest first, `{signedIn, rows: [{ref, version, title?}]}`. Signed out, PS.com away or refusing: none
+  app.get(`${P}/records/mine`, read, handle(async (req, res) => {
+    const { signedIn, handle: mine } = hub.client.status();
+    res.set('Cache-Control', 'no-store');
+    if (!signedIn || !mine) { res.json({ signedIn: false, rows: [] }); return; }
+    let found;
+    try {
+      found = await hub.client.searchRecords({ mine: true, limit: 500 });
+    } catch (e) {
+      if (e instanceof SignIn) { hub.refreshStatus(); res.json({ signedIn: false, rows: [] }); return; } // the token was refused
+      if (e instanceof Offline || e instanceof Refused) { res.json({ signedIn: true, rows: [] }); return; }
+      throw e;
+    }
+    const rows = found.filter((r) => r.handle === mine && isRecordRef(`${r.ref}:${r.version}`)).map((r) => {
+      const title = r.display.ja || r.display.en;
+      return { ref: r.ref, version: r.version, ...(title ? { title } : {}) };
+    });
+    res.json({ signedIn: true, rows });
+  }));
+
+  // A record of PS.com by its name, read for the pane to compare (`?ref=handle/name[:version]`):
+  // `{record, ref, version, latest, own}`; nothing is opened or played
+  app.get(`${P}/records/get`, read, handle(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await actions.fetchRecord(typeof req.query?.ref === 'string' ? req.query.ref : ''));
+  }));
+
   // The records chosen lately in this Node-RED's ps play settings (newest first, ten at most), kept on this computer
   const recentFile = join(hub.dirs.root, 'recent-records.json');
   const RECENT_MAX = 10;

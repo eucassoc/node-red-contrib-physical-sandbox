@@ -12,11 +12,12 @@
 import { autoCatalogName, autoTitle, cleanTitle } from '../core/record-name.js';
 import { deviceStem, parseRef } from '../pscom/catalog-client.js';
 import { isTopicName } from '../pscom/state.js';
-import type { Device } from '../core/stream.js';
+import { sendPlan, sendSteps } from '../pscom/record-send.js';
+import { asVersion3, type Device } from '../core/stream.js';
 import { defaultCacheRoot, readBundleJson, type MachineRow } from '../core/machines.js';
 import { filled, Offline, Refused, SignIn, Taken, type Both } from '../core/pscom-client.js';
 import { refusalBoth, save, UNSENT_WORDS, type SaveResult } from '../core/unsent.js';
-import { Busy, type Hub, type Status } from './hub.js';
+import { Busy, type Hub, type Opened, type Status } from './hub.js';
 import { episodeRecord, NoEpisode } from './trials.js';
 
 type Json = Record<string, any>;
@@ -66,6 +67,7 @@ export const PLAIN = {
   gotoItem: { ja: '物は床をクリックしても動きません。「置き直す」で置き場所を変えてください', en: 'An object does not move to a floor click. Use Re-place to move it' },
   noProduct: { ja: 'そのロボットは見つかりませんでした', en: 'That robot was not found' },
   noRecord: { ja: '記録か、PS.com の記録の名前（handle/name）を指定してください', en: 'Give a record, or the name of a PS.com record (handle/name)' },
+  nothingSent: { ja: '「位置」か「動き」を選んでください', en: 'Choose Position or Motion' },
   noEpisode: { ja: 'その試験の回は見つかりませんでした', en: 'That episode of a trial was not found' },
   badCollisionMode: { ja: '衝突時は off・notify・stopRobot・stopAll のどれかを指定してください', en: 'Give off, notify, stopRobot or stopAll for what to do on a hit' },
   offline: { ja: 'PS.com に接続できませんでした', en: 'PS.com could not be reached' },
@@ -169,6 +171,9 @@ class CatalogCache {
   }
 }
 
+/** What `play` answers: the source played, its messages and length, the robots of the record with none to move. */
+export interface PlayAnswer { source: string; count: number; duration: number; unmatched: string[]; status: Status }
+
 export interface ActionOptions {
   cacheRoot?: string;
   fetchImpl?: FetchLike;
@@ -204,9 +209,15 @@ export interface Actions {
   /**
    * Open a record and play it (`{record, file?}`, `{ref}` from PS.com, `{trial, episode}` an episode
    * of a trial run on this computer (opened as a file record `<trial> #<n>`), or `{replay: true}`, the
-   * opened one again from the hub's copy), with `loop` and `speed`.
+   * record played last again, else the opened one, from the hub's copy), with `loop` and `speed`.
+   * The two boxes of PS.com's 記録を開く (`position`, `motion`; each sent unless false; record-send.js),
+   * as psbx's stage hub: with the position the stage is stood as the record; with the motion alone
+   * what stands stays, and each robot of the record moves one of the same product standing, from
+   * where that one was put (`unmatched`: the record's robots with none to move); neither is refused.
    */
-  play(body: Json): Promise<{ source: string; count: number; duration: number; status: Status }>;
+  play(body: Json): Promise<PlayAnswer>;
+  /** A record of PS.com by its name (`handle/name[:version]`), read and not opened (「比べる」). */
+  fetchRecord(ref: unknown): Promise<{ record: Json; ref: string; version: string; latest: string; own: boolean }>;
   /**
    * Save the stream (`{mode: 'new'|'over', name?, title?}`) as hub.recordNow writes it: one save at a
    * time, kept when PS.com cannot be reached. Saved, it is the opened record and the stream is re-based on it.
@@ -358,54 +369,111 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     return { site: scene.site, status: hub.status() };
   }
 
-  async function play(body: Json): Promise<{ source: string; count: number; duration: number; status: Status }> {
-    const { record, ref, file, loop, speed, replay } = body;
-    let source: string;
-    let played: Json;
-    if (replay === true) {
-      // 再生・頭へ: the record already open, from the hub's copy (not opened again: the stream, the
-      // live recording and the opened record stay as they are, and PS.com is not asked)
-      const opened = hub.openedRecord();
-      if (!opened) throw new Answer(400, WORDS.noRecord, 'no-record');
-      source = 'ref' in opened ? `${opened.ref}:${opened.version}` : opened.file;
-      played = opened.record;
-    } else if (typeof ref === 'string' && ref) {
-      let got;
-      try {
-        got = await hub.client.openRecord(ref);
-      } catch (e) {
-        hub.refreshStatus(); // a token PS.com refused is forgotten
-        if (e instanceof Offline) throw new Answer(503, WORDS.offline, 'offline');
-        if (e instanceof SignIn) throw new Answer(401, WORDS.signIn, 'sign-in');
-        if (e instanceof Refused && e.status === 404) throw new Answer(404, { ja: `${WORDS.notFound}（${ref}）`, en: `${PLAIN.notFound.en} (${ref})` }, 'not-found');
-        // A refusal made here carries its own words (a PS.com item that is not a record, a bad name); PS.com's bare codes do not
-        if (e instanceof Refused || e instanceof TypeError) throw new Answer(400, e instanceof Refused && e.words ? e.words : PLAIN.noRecord, e instanceof Refused ? e.code : 'bad-ref');
-        throw e;
+  /** A record of PS.com by its name, refused in the pane's words (and a token PS.com refused forgotten). */
+  async function fetchRecord(ref: unknown): Promise<{ record: Json; ref: string; version: string; latest: string; own: boolean }> {
+    if (typeof ref !== 'string' || !ref.trim()) throw new Answer(400, WORDS.noRecord, 'bad-ref');
+    const asked = ref.trim();
+    let got;
+    try {
+      got = await hub.client.openRecord(asked);
+    } catch (e) {
+      hub.refreshStatus(); // a token PS.com refused is forgotten
+      if (e instanceof Offline) throw new Answer(503, WORDS.offline, 'offline');
+      if (e instanceof SignIn) throw new Answer(401, WORDS.signIn, 'sign-in');
+      if (e instanceof Refused && e.status === 404) throw new Answer(404, { ja: `${WORDS.notFound}（${asked}）`, en: `${PLAIN.notFound.en} (${asked})` }, 'not-found');
+      // A refusal made here carries its own words (a PS.com item that is not a record, a bad name); PS.com's bare codes do not
+      if (e instanceof Refused || e instanceof TypeError) throw new Answer(400, e instanceof Refused && e.words ? e.words : PLAIN.noRecord, e instanceof Refused ? e.code : 'bad-ref');
+      throw e;
+    }
+    return { record: got.record, ref: asked.split(':')[0], version: got.version, latest: got.latest, own: got.own };
+  }
+
+  /**
+   * The record played last (by `play`), with what it is opened as when stood, and the opened record
+   * at that time: 再生 plays it again while that is still the opened one (a ps play node or another
+   * record opened since: the opened one is played).
+   */
+  let lastPlayed: { record: Json; source: string; opened: Opened; openedThen: Opened | null } | null = null;
+
+  /** The robots standing that a record's motion can move (not the items), by the names they answer to. */
+  function placedRobots(): (Device & { name: string })[] {
+    const scene = hub.scene();
+    const nameOf = (id: string): string => {
+      for (const table of [scene.names, scene.streamNames ?? {}]) {
+        const name = Object.keys(table).find((k) => table[k] === id);
+        if (name !== undefined) return name;
       }
-      const base = ref.split(':')[0];
-      hub.open(got.record, { ref: base, version: got.version, latest: got.latest, own: got.own, record: got.record });
-      source = `${base}:${got.version}`;
-      played = got.record;
+      return id;
+    };
+    return scene.devices.filter((d) => d.type !== 'item').map((d) => ({ ...d, name: nameOf(d.id) }));
+  }
+
+  async function play(body: Json): Promise<PlayAnswer> {
+    const { record, ref, file, loop, speed, replay } = body;
+    const position = body.position !== false;
+    const motion = body.motion !== false;
+    // What is played: the record, the name it is played under, what it is opened as when stood, and
+    // whether it is the opened record itself (sent with its motion, it is not stood again)
+    let played: { record: Json; source: string; opened: Opened };
+    let same = false;
+    if (replay === true) {
+      // 再生・頭へ: from the hub's copy (PS.com is not asked)
+      const opened = hub.openedRecord();
+      if (lastPlayed && lastPlayed.openedThen === opened) {
+        played = lastPlayed;
+      } else if (opened) {
+        const source = 'ref' in opened ? `${opened.ref}:${opened.version}` : opened.file;
+        played = { record: opened.record, source, opened };
+      } else {
+        throw new Answer(400, WORDS.noRecord, 'no-record');
+      }
+      // The record already open: with its motion, the stream, the live recording and the opened record stay as they are
+      same = opened !== null && opened.record === played.record;
+    } else if (typeof ref === 'string' && ref) {
+      // Asked of PS.com before the stage is touched
+      const got = await fetchRecord(ref);
+      const opened: Opened = { ref: got.ref, version: got.version, latest: got.latest, own: got.own, record: got.record };
+      played = { record: got.record, source: `${got.ref}:${got.version}`, opened };
     } else if ('trial' in body) {
       // An episode of a trial in the hub's trial folders (trials.ts), as psbx's stage opens one
       const { trial, episode } = body;
+      let got: Json;
       try {
-        played = episodeRecord(hub.trialFolders(), trial, episode);
+        got = episodeRecord(hub.trialFolders(), trial, episode);
       } catch (e) {
         if (e instanceof NoEpisode) throw new Answer(400, WORDS.noEpisode, 'no-record', { detail: e.message });
         throw e;
       }
-      source = `${trial} #${episode}`;
-      hub.open(played, { file: source, record: played });
+      const source = `${trial} #${episode}`;
+      played = { record: got, source, opened: { file: source, record: got } };
     } else if (isObject(record)) {
-      source = typeof file === 'string' && file ? file : 'record';
-      hub.open(record, { file: source, record });
-      played = record;
+      const source = typeof file === 'string' && file ? file : 'record';
+      played = { record, source, opened: { file: source, record } };
     } else {
       throw new Answer(400, WORDS.noRecord, 'no-record');
     }
-    const result = hub.play(played, { loop: loop === true, speed: finite(speed) ? speed : undefined, source });
-    return { source, ...result, status: hub.status() };
+    if (!position && !motion) throw new Answer(400, WORDS.nothingSent, 'nothing');
+
+    const steps = sendSteps({ position, motion, same });
+    const how = { loop: loop === true, speed: finite(speed) ? speed : undefined, source: played.source };
+    let unmatched: string[] = [];
+    let result = { count: 0, duration: 0 };
+    if (steps.stand) hub.open(played.record, played.opened);
+    if (steps.replay === 'record') {
+      result = hub.play(played.record, how);
+    } else if (steps.replay === 'standing') {
+      let plan;
+      try {
+        plan = sendPlan(asVersion3(played.record), placedRobots() as Parameters<typeof sendPlan>[1], { position: false, motion: true });
+      } catch (e) {
+        if (e instanceof TypeError) throw new Answer(400, WORDS.noRecord, 'no-record', { detail: e.message });
+        throw e;
+      }
+      unmatched = plan.unmatched;
+      result = hub.play(plan.record, how);
+    }
+    lastPlayed = { ...played, openedThen: hub.openedRecord() };
+    return { source: played.source, ...result, unmatched, status: hub.status() };
   }
 
   async function saveStream(body: Json): Promise<SaveResult & { skipped: string[] }> {
@@ -466,6 +534,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     render,
     setSite,
     play,
+    fetchRecord,
     save: saveStream,
     clear: () => hub.afterSaves(() => { hub.clearStream(); return { status: hub.status() }; }),
   };
