@@ -1,5 +1,5 @@
 /**
- * Playing state messages in time: what the hub's playback (the pane's) and the `ps play` node share.
+ * Playing state messages in time: the hub's playback (a record the pane or a `ps out` plays, and the agent's messages).
  *
  * The messages are on the record's time (`at` from 0, in time order, as `recordToMessages` gives
  * them). Each one goes to `onMessage` when it is due, with `at` on the clock: the start plus its
@@ -60,8 +60,6 @@ export interface Player {
   /** Go on from where it paused: the messages due after the pause come as late as the pause was long. */
   resume(): void;
   paused(): boolean;
-  /** How many messages of this round have gone. */
-  sent(): number;
   /** Where it is on the record's time [s, to the millisecond]. */
   t(): number;
 }
@@ -143,7 +141,6 @@ export function createPlayer(o: PlayerOptions): Player {
       step();
     },
     paused: () => pausedAt !== null,
-    sent: () => next,
     t: () => Math.round(((pausedAt ?? clock.now()) - start) * speed) / 1000,
   };
 }

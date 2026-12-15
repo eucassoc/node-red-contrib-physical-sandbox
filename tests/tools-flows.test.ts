@@ -173,7 +173,7 @@ test('ps_flow_propose: imported into a new tab with new ids, the notice is shown
     // n1 is an id the person's flow already has
     const nodes = [
       { id: 'n1', type: 'inject', name: 'agent', x: 100, y: 60, wires: [['p1']] },
-      { id: 'p1', type: 'ps play', name: 'dance', source: 'inline', x: 260, y: 60, wires: [[]] },
+      { id: 'p1', type: 'ps out', name: 'dance', x: 260, y: 60, wires: [] },
     ];
     const answer = await call(client, 'ps_flow_propose', { nodes, newTab: true });
     assert.equal(answer.isError, undefined, answer.content?.[0]?.text);
@@ -223,7 +223,7 @@ test('ps_flow_propose: a proposal that brings its own tab is shown in that tab, 
     const nodes = [
       { id: 't1', type: 'tab', label: 'Dance' }, // the same id as the person's tab
       { id: 'a', type: 'inject', z: 't1', name: 'go', wires: [['b']] },
-      { id: 'b', type: 'ps play', z: 't1', name: 'dance', wires: [[]] },
+      { id: 'b', type: 'ps out', z: 't1', name: 'dance', wires: [] },
     ];
     const result = json(await call(client, 'ps_flow_propose', { nodes }));
     const now = editor.nodes();
@@ -260,7 +260,7 @@ test('ps_flow_propose: credentials are taken out before the editor is asked, and
 });
 
 test('ps_flow_propose: types this Node-RED does not have are imported all the same and named in the answer', async () => {
-  const editor = openEditor({ nodeSet: deployed, knownTypes: ['inject', 'debug', 'ps play'] });
+  const editor = openEditor({ nodeSet: deployed, knownTypes: ['inject', 'debug', 'ps out'] });
   const client = await mcp();
   try {
     const answer = await call(client, 'ps_flow_propose', { nodes: [{ id: 'a', type: 'inject', wires: [['b']] }, { id: 'b', type: 'node-red-contrib-something' }] });

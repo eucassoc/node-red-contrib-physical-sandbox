@@ -34,17 +34,12 @@ test('the words of a hit are the fixed ones', () => {
   assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
   assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
   assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
-  // the old ps play's setting (kept one version), and 「続ける」 the ps account's, in the same words; ps in and
-  // ps out have none: the pane's 衝突時 is the one setting (2026-12-15)
-  for (const node of ['ps-play'] as const) {
-    const [jaNode, enNode] = (['ja', 'en-US'] as const).map((lang) => readCatalog(node, lang)[node]);
-    const both2 = (pick: (c: any) => string) => [pick(jaNode), pick(enNode)];
-    assert.deepEqual(both2((c) => c.label.collision), ['衝突時', 'On a hit'], node);
-    assert.deepEqual(both2((c) => c.collision.off), ['調べない', 'Do not check'], node);
-    assert.deepEqual(both2((c) => c.collision.notify), ['知らせるだけ', 'Only tell'], node);
-    assert.deepEqual(both2((c) => c.collision.stopRobot), ['当たったロボットを止める', 'Stop the robot that hit'], node);
-    assert.deepEqual(both2((c) => c.collision.stopAll), ['全体を止める', 'Stop everything'], node);
-  }
+  // the pane's 衝突時 is the one setting (2026-12-15), and 「続ける」 is the ps account's, in the same words
+  assert.deepEqual(both('collisionTitle'), ['衝突時', 'On a hit']);
+  assert.deepEqual(both('collisionOff'), ['調べない', 'Do not check']);
+  assert.deepEqual(both('collisionNotify'), ['知らせるだけ', 'Only tell']);
+  assert.deepEqual(both('collisionStopRobot'), ['当たったロボットを止める', 'Stop the robot that hit']);
+  assert.deepEqual(both('collisionStopAll'), ['全体を止める', 'Stop everything']);
   const [jaAccount, enAccount] = (['ja', 'en-US'] as const).map((lang) => readCatalog('ps-account', lang)['ps-account']);
   assert.deepEqual([jaAccount.button.resume, enAccount.button.resume], ['続ける', 'Go on']);
 });

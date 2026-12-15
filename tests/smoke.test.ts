@@ -111,19 +111,20 @@ test('GET /nodes lists the node sets with their types, enabled', async () => {
   assert.equal(status, 200);
   const sets = (JSON.parse(body) as any[]).filter((s) => s.module === 'node-red-contrib-physical-sandbox');
   const byName = Object.fromEntries(sets.map((s) => [s.name, s]));
-  for (const [name, type] of [['ps-in', 'ps in'], ['ps-out', 'ps out'], ['ps-play', 'ps play'], ['ps-account', 'ps account'], ['ps-pane', 'ps pane'], ['ps-frames', 'ps frames'], ['ps-trial', 'ps trial']]) {
+  for (const [name, type] of [['ps-in', 'ps in'], ['ps-out', 'ps out'], ['ps-account', 'ps account'], ['ps-frames', 'ps frames'], ['ps-trial', 'ps trial']]) {
     const set = byName[name];
     assert.ok(set, `no node set ${name} in ${body}`);
     assert.equal(set.err, undefined, `${name}: ${JSON.stringify(set.err)}`);
     assert.equal(set.enabled, true);
     assert.deepEqual(set.types, [type]);
   }
+  assert.deepEqual(Object.keys(byName).sort(), ['ps-account', 'ps-frames', 'ps-in', 'ps-out', 'ps-trial'], 'these five and no other');
 });
 
 test('the editor gets the templates and help of both nodes', async () => {
   const { status, body } = await get('/nodes', 'text/html');
   assert.equal(status, 200);
-  for (const type of ['ps in', 'ps out', 'ps play', 'ps account', 'ps pane', 'ps frames']) {
+  for (const type of ['ps in', 'ps out', 'ps account', 'ps frames', 'ps trial']) {
     assert.match(body, new RegExp(`RED\\.nodes\\.registerType\\(\\s*['"]${type}['"]`));
     assert.match(body, new RegExp(`data-template-name="${type}"`));
     assert.match(body, new RegExp(`data-help-name="${type}"`));
@@ -137,7 +138,7 @@ async function getLang(path: string, lang: string, accept = 'application/json'):
 }
 
 test('each node\'s catalog and help come in Japanese and in English', async () => {
-  for (const name of ['ps-in', 'ps-out', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames', 'ps-trial']) {
+  for (const name of ['ps-in', 'ps-out', 'ps-account', 'ps-frames', 'ps-trial']) {
     const catalogs: Record<string, any> = {};
     for (const lang of ['ja', 'en-US']) {
       catalogs[lang] = JSON.parse(await getLang(`/nodes/node-red-contrib-physical-sandbox/${name}/messages?lng=${lang}`, lang));
@@ -152,14 +153,14 @@ test('each node\'s catalog and help come in Japanese and in English', async () =
   }
   const ja = await getLang('/nodes', 'ja', 'text/html');
   const en = await getLang('/nodes', 'en-US', 'text/html');
-  for (const type of ['ps in', 'ps out', 'ps play']) {
+  for (const type of ['ps in', 'ps out']) {
     assert.match(ja, new RegExp(`data-help-name="${type}"`));
     assert.match(en, new RegExp(`data-help-name="${type}"`));
   }
-  assert.match(ja, /記録の動きを/);
-  assert.doesNotMatch(ja, /Plays a record's motion/);
-  assert.match(en, /Plays a record's motion/);
-  assert.doesNotMatch(en, /記録の動きを/);
+  assert.match(ja, /Physical Sandbox のペインに流します/);
+  assert.doesNotMatch(ja, /Into the Physical Sandbox pane/);
+  assert.match(en, /Into the Physical Sandbox pane/);
+  assert.doesNotMatch(en, /Physical Sandbox のペインに流します/);
 });
 
 /** Subscribe to `ps-pane/#` on Node-RED's comms socket as an editor does; the messages it is sent. */

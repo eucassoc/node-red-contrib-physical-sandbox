@@ -23,7 +23,7 @@ the same text as its source. Four exceptions, all marked:
   `core/usd-refs.ts` (Node; PS.com's are written for the browser).
 
 - `place-menu.js` (2026-12-14, from commit `28cd51f`): 「配置」 as a menu of two steps, the lists then what each holds; the pane's 配置 button opens it.
-- `record-send.js` (2026-12-12): what a record sends to the stage, its position, its motion, or both; `ps play`'s "Send to the pane" uses it.
+- `record-send.js` (2026-12-12): what a record sends to the stage, its position, its motion, or both; the pane's 記録 ▾ and a record played by `ps out` use it (actions.ts).
 - `compare.js` (2026-12-13, from commit `ff3bbfd`): the gaps between two motions of one robot, for 「比べる」.
 - `lerobot-read.js` (2026-12-13, from commit `5ba6fd9`; copied again on 2026-12-14, from commit `10c48ae`: `localDataset(files, parquet)`, a dataset in a folder of this computer read as one on Hugging Face, and `recordOf({..., source})`): a LeRobot episode read as a motion. It is handed its Parquet reader (hyparquet, which the pane bundles).
 - `isaac-read.js` (2026-12-14, from commit `10c48ae`): an Isaac Lab recording (HDF5) read as a motion. It is handed a file already opened by jsfive (which the pane bundles, from npm; PS.com's is `app/vendor/jsfive.js`). Written against sample files only (`tests/fixtures/isaac-*.hdf5`, PS.com's `tests/app/fixtures/`; `isaac-sample.hdf5` as remade in commit `3e21c02`, inside the catalog Panda's joint limits), not a real Isaac Lab file: unverified.

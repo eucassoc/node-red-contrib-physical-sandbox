@@ -19,7 +19,7 @@
       "name": "名前（出力のフォルダの名前にもなります）"
     },
     "tip": {
-      "psbx": "このノードは、この PC に入っている psbx（pip install 'physical-sandbox[sim]'）を起動して、MuJoCo の場を回します。回（エピソード）が終わるたびに出力 1 に結果を送ります。msg.record をそのまま ps play につなぐと、その回をペインに送れます。"
+      "psbx": "このノードは、この PC に入っている psbx（pip install 'physical-sandbox[sim]'）を起動して、MuJoCo の場を回します。回（エピソード）が終わるたびに出力 1 に結果を送ります。出力 1 を ps out につなぐと、その回をペインで再生します。"
     },
     "outputs": {
       "episodes": "回ごとの結果（msg.record に記録のファイル）",

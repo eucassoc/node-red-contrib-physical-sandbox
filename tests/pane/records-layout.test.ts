@@ -96,7 +96,7 @@ test('衝突時 shows the hub\'s mode, and choosing one sends it', async () => {
   } finally { await m.done(); }
 });
 
-test('on Node-RED a record opened by a ps play node is played again from 記録 ▾, with the same rows under 再生 (no ways to open)', async () => {
+test('a record opened while the pane offers no ways to open is played again from 記録 ▾, with the same rows under 再生', async () => {
   const m = mounted({ recorded: 2, opened: { ref: 'taro/a', version: '1', own: true }, playing: null, login: { signedIn: true, handle: 'taro' }, can: { compare: true, trials: true }, collision: { mode: 'off', pairs: [], stopped: [], paused: false } });
   try {
     await m.listed();

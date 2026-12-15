@@ -1,11 +1,10 @@
 /**
- * The "ps account" config node: the PS.com account of this Node-RED, chosen in the settings of
- * `ps play`. Signing in is the pane's 「PS.com ログイン」 at the end of its bar (0.8.0); its settings
- * say so.
+ * The "ps account" config node: the PS.com account of this Node-RED. Signing in is the pane's
+ * 「PS.com ログイン」 at the end of its bar; its settings say so.
  *
  * There is one sign-in per Node-RED: the token is kept in `<userDir>/physical-sandbox/ps-com-token.json`
- * (pscom-client.ts tokenFileIn) and the hub's client uses it for every PS.com call (the pane's saves,
- * `ps play`'s PS.com records, the agent). Two `ps account` nodes show the same account.
+ * (pscom-client.ts tokenFileIn) and the hub's client uses it for every PS.com call (the pane's saves
+ * and PS.com records, `ps out`'s PS.com records, the agent). Two `ps account` nodes show the same account.
  *
  * Its switch `agentFrames` (「エージェントに映像を渡す」, 0.5.3) lets the agent (`ps-nodered-mcp`)
  * have the pane's frames while it is deployed on (off by default; any one ps account on is enough).

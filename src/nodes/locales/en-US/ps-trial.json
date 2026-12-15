@@ -19,7 +19,7 @@
       "name": "Name (also the name of the output folder)"
     },
     "tip": {
-      "psbx": "This node starts psbx on this computer (pip install 'physical-sandbox[sim]') to run a MuJoCo field. Each episode goes out on output 1 as it ends. Wire msg.record to ps play to send that episode to the pane."
+      "psbx": "This node starts psbx on this computer (pip install 'physical-sandbox[sim]') to run a MuJoCo field. Each episode goes out on output 1 as it ends. Wire output 1 to ps out to play each episode in the pane."
     },
     "outputs": {
       "episodes": "Each episode (its record's file in msg.record)",

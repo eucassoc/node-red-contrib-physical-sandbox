@@ -2,8 +2,8 @@
 // through the ps-nodered-mcp bridge on stdio (as Claude Desktop does), and a fake editor
 // (the real editor.html link script run in node:vm) answers over the real comms WebSocket and the real answer route.
 // The agent places OpenArm, raises both hands with ps_ik, plays a 4-beat loop, is refused the pane's
-// pictures (the switch is off), turns the motion into an inline record and proposes
-// `inject → ps play → mqtt out` in a new tab. Nothing is deployed: GET /flows is as it was.
+// pictures (the switch is off), turns the motion into a record and proposes `inject → ps out` (the
+// record as msg.record) and `ps in → mqtt out` in a new tab. Nothing is deployed: GET /flows is as it was.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -155,27 +155,28 @@ test('the agent makes OpenArm raise both hands, loops the motion, and proposes a
   assert.match(frames.content[0].text, /エージェントに映像を渡す/);
   assert.ok(!frames.content.some((c: any) => c.type === 'image'));
 
-  // The motion as the inline record of a ps play node
+  // The motion as a record, for a flow to hand to ps out
   const inline = json(await call('ps_record_inline', { messages }));
   assert.deepEqual(inline.unknownNames, []);
   assert.equal(inline.record.traces[0].samples.length, 4);
 
-  // Propose inject → ps play → mqtt out; the editor imports it, Node-RED runs what it ran
+  // Propose inject → ps out, and ps in → mqtt out; the editor imports it, Node-RED runs what it ran
   const flowsBefore = await runningFlows();
   const nodes = [
-    { id: 'go', type: 'inject', name: 'start', payload: 'start', payloadType: 'str', x: 120, y: 80, wires: [['play']] },
-    { id: 'play', type: 'ps play', name: 'bon odori', source: 'inline', record: JSON.stringify(inline.record), loop: true, x: 300, y: 80, wires: [['out']] },
-    { id: 'out', type: 'mqtt out', name: 'to the robot', topic: '', qos: '0', retain: '', x: 480, y: 80, wires: [] },
+    { id: 'go', type: 'inject', name: 'bon odori', props: [{ p: 'record', v: JSON.stringify(inline.record), vt: 'json' }, { p: 'loop', v: 'true', vt: 'bool' }], x: 120, y: 80, wires: [['play']] },
+    { id: 'play', type: 'ps out', name: 'pane', site: '', x: 300, y: 80, wires: [] },
+    { id: 'from', type: 'ps in', name: 'pane', site: '', x: 120, y: 140, wires: [['out'], []] },
+    { id: 'out', type: 'mqtt out', name: 'to the robot', topic: '', qos: '0', retain: '', x: 300, y: 140, wires: [] },
   ];
   const proposed = json(await call('ps_flow_propose', { nodes, newTab: true }));
-  assert.equal(proposed.imported, 3);
+  assert.equal(proposed.imported, 4);
   assert.equal(proposed.deployed, false);
   assert.equal(editor.imports.length, 1);
   assert.deepEqual(editor.imports[0].options, { addFlow: true, generateIds: true, touchImport: true, notify: true });
   const added = editor.nodes().filter((n) => n.z === proposed.tab);
-  assert.deepEqual(added.map((n) => n.type), ['inject', 'ps play', 'mqtt out']);
+  assert.deepEqual(added.map((n) => n.type), ['inject', 'ps out', 'ps in', 'mqtt out']);
   assert.deepEqual(added[0].wires, [[added[1].id]]);
-  assert.deepEqual(added[1].wires, [[added[2].id]]);
+  assert.deepEqual(added[2].wires, [[added[3].id], []]);
   await settle(100);
   assert.deepEqual(await runningFlows(), flowsBefore, 'the agent never deploys');
 });

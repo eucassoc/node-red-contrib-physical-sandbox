@@ -184,7 +184,7 @@ export const WORDS = {
   sourceLocal: { ja: 'このパソコンのフォルダ', en: 'Folder on this computer' },
 
   // playback
-  saveSignIn: { ja: 'PS.com に保存するには、ps play・ps in ノードの設定の「PS.com アカウント」でログインしてください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, sign in with "PS.com account" in the settings of a ps play or ps in node. Until then a save is kept on this computer as not saved to PS.com' },
+  saveSignIn: { ja: 'PS.com に保存するには、帯の最後の「PS.com ログイン」でログインしてください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, sign in with "Sign in to PS.com" at the end of the bar. Until then a save is kept on this computer as not saved to PS.com' },
   playing: { ja: '再生中: {source}（{d} 秒）', en: 'Playing {source} ({d} s)' },
   // a host that opens records itself (psbx's stage: the hub's status says `can.open`); the words of the two boxes are PS.com's
   saveSignInPsbx: { ja: 'PS.com に保存するには、ターミナルで psbx login を実行してください。ログインするまでは、このパソコンに「PS.com 未保存」として残ります', en: 'To save to PS.com, run psbx login in a terminal. Until then a save is kept on this computer as not saved to PS.com' },

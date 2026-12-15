@@ -11,10 +11,8 @@
     },
     "status": {
       "notLoaded": "The plugin is not loaded",
-      "badSite": "Not a valid site name",
-      "moved": "Inputs now go to ps out"
+      "badSite": "Not a valid site name"
     },
-    "moved": "Inputs now go to ps out: replace this ps in with ps out (its output is now what the pane gives out)",
     "outputs": {
       "messages": "What the pane gives out",
       "events": "Hits and clears"

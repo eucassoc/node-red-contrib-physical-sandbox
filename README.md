@@ -21,11 +21,11 @@ npm i node-red-contrib-physical-sandbox
 ```
 
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
-nodes `ps in`, `ps out`, `ps trial` and `ps frames` (and the config node `ps account`; `ps play (old)` is kept for one
-version, see [Moving from 0.7](#moving-from-07)). The plugin never deploys flows and never does anything without a click.
+nodes `ps in`, `ps out`, `ps trial` and `ps frames` (and the config node `ps account`). `ps out` is where a flow
+sends into the pane, and `ps in` is where what the pane gives out comes into a flow, as Node-RED's `mqtt out` and
+`mqtt in`. The plugin never deploys flows and never does anything without a click.
 
-After removing it in "Manage palette" and installing it again (even the same version), restart Node-RED. Up to 0.7.0,
-the button of `ps play` otherwise says "Could not start or stop it".
+After removing it in "Manage palette" and installing it again (even the same version), restart Node-RED.
 
 ## The pane
 
@@ -43,7 +43,7 @@ stand on the picture's top left, and messages at its foot. In a narrow sidebar t
 picture keeps the whole width.
 
 **A scene for each flow tab.** The pane's scene (site, background, floor, placed robots, recording) is kept once
-for each Node-RED flow tab. A `ps in`, `ps out` or `ps play` node works on the scene of the flow tab it sits on. Several
+for each Node-RED flow tab. A `ps in` or `ps out` node works on the scene of the flow tab it sits on. Several
 flows on one tab share that tab's scene (a node inside a subflow works on the scene of the flow tab its subflow
 was put on).
 
@@ -51,19 +51,19 @@ was put on).
   under the bar, named as the flow tabs are. With one or none there is no row and the pane is as it was.
 - **When the pane switches.** The pane shows one of the scenes at a time. It switches:
   - when you click a tab in the pane;
-  - when a `ps out` is sent a record to play (or a `ps play` starts): the flow tab of that node is shown;
+  - when a `ps out` is sent a record to play: the flow tab of that node is shown;
   - when a state message arrives at a `ps out`, but only if nothing had arrived on that flow tab for 5 seconds. A
     flow that keeps streaming does not take the view from the tab you chose.
 
   The flow tab open in the editor is not followed.
-- **States of a tab that is not shown** still go out of the nodes as before, but the pane does not draw them and
-  they are not recorded in the pane.
+- **States of a tab that is not shown** are neither drawn nor recorded in the pane, and that tab's `ps in` sends
+  nothing until its tab is shown.
 - **The pane's hand and the agent.** What you do in the pane (background, floor, placing, saving) and the agent's
   tools work on the scene shown. Switching stops what the pane was playing in the scene left.
 - **What is kept.** Each tab's scene (site, background, floor, placed robots) and which tab was shown come back
-  after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `flow-scenes.json`). A scene made with an
-  earlier version is taken over by the first flow tab that holds one of these nodes; the other tabs start
-  empty. A flow tab left with neither loses its tab in the pane after a deploy; its scene is kept and comes back
+  after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `flow-scenes.json`). The scene the pane
+  has before any flow tab holds one of these nodes is taken over by the first flow tab that gets one; the other
+  tabs start empty. A flow tab left with neither loses its tab in the pane after a deploy; its scene is kept and comes back
   when a node is put there again.
 
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
@@ -191,10 +191,7 @@ hit" and "Stop everything". It is kept in `<userDir>/physical-sandbox/collision.
   while it is held are recorded but not shown. It goes on from its next state that would not hit (with a
   `clear`), from a message to `ps out` whose `topic` is `release`, or from a deploy.
 - **A played robot.** On a stop it stops just before the robot it would hit and stays there until the play ends,
-  is stopped or starts again. "Stop everything" also pauses every play; "Go on" goes on.
-- **`ps play` (old)** keeps its own setting for the robots it plays; two robots under different settings take the
-  stronger (Do not check < Only tell < Stop the robot that hit < Stop everything). A `ps pane` node left in a
-  flow from 0.5.2 still loads; it does nothing and warns that its settings moved, and it can be deleted.
+  is stopped or starts again. "Stop everything" also pauses the play; "Go on" goes on.
 
 ## `ps out`: into the pane
 
@@ -212,8 +209,26 @@ message moves the robots but is not recorded.
 `msg.ref` (a PS.com record, `handle/name` or `handle/name:version`) or `msg.trial` and `msg.episode` (an episode
 of a trial run here), or the same in `msg.payload`, opens that record in the pane and plays it, as "Record ▾"
 does: its flow tab is shown first, the scene stands as the record and the robots move. `msg.loop` and
-`msg.speed` go with it; `msg.position: false` or `msg.motion: false` leaves that part out. The status says what
-plays, or in red why it could not (a `catch` node hears it). An inject or `ps trial` can start a play this way.
+`msg.speed` go with it. The status says what plays, or in red why it could not (a `catch` node hears it). An
+inject (with `msg.record` set to a record as JSON) or `ps trial` can start a play this way; to start music or a
+video together with it, wire the same inject to the music node as well.
+
+`msg.position` and `msg.motion` (both on unless `false`) are the two boxes of "Record ▾": what of the record goes to
+the pane.
+
+- **Position and Motion**: the robots in that flow tab's scene are replaced with the record's robots, and they
+  move as recorded. The robots that were placed there are gone, and the site becomes the record's. A record with a
+  place (a public background) or a floor brings them too; one without leaves out the background and floor an
+  earlier record brought and keeps the ones you chose.
+- **Motion alone**: nothing is replaced. The robots that stand in the scene keep their places (an arm put on a
+  table top stays on it) and move as the record's robots did. A robot of the record moves one of the same product:
+  the one of the same name first, else in the order they were put. A motion that drives (positions) sets out from
+  where that robot was put, facing as it was put. The states play on the scene's site as it is.
+- **Position alone**: the scene is replaced with the record's and nothing moves.
+- **Neither** is refused.
+
+Only that tab's scene changes: the scenes of the other flow tabs stay as they are. The states a play shows come
+out of `ps in` (below); wire it to `mqtt out` to send them to a robot.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
 least one of `joints` and `position` (metres, ROS axes); `{ "joints": { "shoulder": 0.5 } }` alone is enough, as
@@ -262,59 +277,6 @@ box, a pillar: any of its meshes as drawn) is told the same way, with `"with": "
 the floor (the USD's floor is no hit), only while a pane shows it, and the same one or two messages may leave
 `ps in` first. It is checked before the floor is decided too; a USD whose floor is not at the site's floor then
 makes every robot hit it: decide the floor. A 3DGS background is not checked (it has no faces).
-
-## `ps play` (old): from a record out to MQTT
-
-**Deprecated in 0.8.0; it goes in the next version.** Use "Record ▾" or `ps out` to play a record, and `ps in`
-for its states. Until then a flow with `ps play` loads and works as below, and each deploy warns once.
-
-`ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
-The record is either this node's own (JSON pasted in, or "From a file" to read a record file of this computer)
-or a PS.com record (`handle/name` or `handle/name:version`); a message may hand one in as `msg.record` (the record
-itself or the path of its file), which is then played in place of the node's own. Its field suggests records as you type, as
-Node-RED's own suggestions do: from the first character, a moment after the last key, at most 10 from PS.com's
-catalog with the typed part in bold (name, handle/name and date); ↑ ↓ choose, Enter or a click takes one, Esc
-closes. Focused while empty, it suggests your own records (signed in) and the ones chosen lately in this
-Node-RED. The last row, "Search the PS.com catalog…", opens the catalog's records page in the browser. A
-handle/name typed as it is needs no suggestion. What you type is sent to PS.com only, to search the records). Its settings also hold the speed, looping, the PS.com account (below) and
-"Send to the pane", two boxes, "Position" and "Motion" (both on for a new node): what of the record goes to the
-pane at each play.
-
-- **Position and Motion**: playing replaces the robots in that flow tab's scene with the record's robots, and
-  they move as recorded. The robots that were placed there are gone, and the site becomes the record's. A record
-  with a place (a public background) or a floor brings them too; one without leaves out the background and floor
-  an earlier record brought and keeps the ones you chose.
-- **Motion alone**: nothing is replaced. The robots that stand in the scene keep their places (an arm put on a
-  table top stays on it) and move as the record's robots did. A robot of the record moves one of the same product:
-  the one of the same name first, else in the order they were put. A motion that drives (positions) sets out from
-  where that robot was put, facing as it was put. The motion of a record's robot with none to move goes out of
-  the node as recorded, so a flow with nothing in the pane still plays into `mqtt out`. The states play on the
-  scene's site as it is.
-- **Position alone**: the scene is replaced with the record's and nothing moves in the pane; the record's motion
-  still goes out of the node.
-- **Neither**: nothing goes to the pane; the record's motion still goes out of the node.
-
-A node from 0.7.0 or before had one box, "Open in the pane": on reads as Position and Motion, off as Motion alone
-(a robot that drives used to jump to the record's place then; it now sets out from where it stands).
-
-Either way, playing shows that flow tab in the pane. Only that tab's scene is replaced: the scenes of the other
-flow tabs stay as they are.
-
-The node's button in the editor
-(once deployed) sends it `start`, or `stop` while it plays.
-Send it `start`, `stop` or `rewind` as the payload, or `{"command": "start", "speed": 2, "loop": true}`.
-Wire its output to `mqtt out` to publish; retain is `mqtt out`'s setting.
-
-To start music or a video together with it, wire the same inject to the music node as well: both start on the
-same message.
-
-What `ps play` plays is not recorded in the pane, and neither are its messages when they come back through a
-broker and `ps out`; they still move the robots.
-
-On the pane's "Stop the robot that hit", the states of a robot that stopped are not sent on the output either,
-so a robot listening through `mqtt out` stops where the pane's does. On "Stop everything", the node pauses with
-every play and goes on with its button, a `resume` message, "Go on" in the `ps account` settings, or the agent's `ps_stream_resume`. Each start, stop, rewind, loop round and end of the node frees
-the robots that were stopped, and so does a deploy.
 
 ## `ps trial`: trials of a simulated field
 
@@ -387,27 +349,14 @@ There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-to
 PS.com records and the agent all use it. Signed out, the pane's "Record ▾" only says that saves are kept on this
 computer.
 
-The `ps account` config node no longer signs in (its settings say where to). It holds the agent switch "Share the
-pane's frames with the agent" (below), and shows what the agent plays now with "Stop", and "Go on" after a hit
-paused the plays (both act at once).
+The `ps account` config node holds the agent switch "Share the pane's frames with the agent" (below), and shows
+what the agent plays now with "Stop", and "Go on" after a hit paused the play (both act at once). Signing in is
+not done there; its settings point to the pane's button.
 
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your
 copy is saved as a new record and the pane says so. A copy that can never go (it uses a robot only this
 computer has, or belongs to another account) can be taken away with "Remove" on its line.
-
-## Moving from 0.7
-
-0.8.0 names the nodes as Node-RED's MQTT nodes: `ps in` is where the pane's messages come into a flow, `ps out`
-is where a flow sends into the pane.
-
-- **`ps in` of 0.7 with wires into it**: replace it with `ps out` (same Site). Until you do, it shows a red
-  status, warns once at deploy, and still passes what comes in to the pane. Its output is now what the pane
-  gives out, not the messages it was given.
-- **"On a hit" of `ps in`** is gone: the pane's "On a hit" is the one setting.
-- **`ps play`** still works for this version and warns once at deploy: play records with "Record ▾", or send
-  `msg.record`, `msg.ref` or `msg.trial` and `msg.episode` to `ps out` (an inject or `ps trial` before it).
-- **Signing in** moved from `ps account` to the pane's "Sign in to PS.com".
 
 ## Claude Desktop
 
@@ -440,7 +389,7 @@ Limits of "this computer only":
 
 - **Look at the setup.** The status of the pane (sign-in, scene, editors and panes open, the pictures switch) and the robots available, with their joints and chains.
 - **Work out poses.** Inverse kinematics for a chain of a robot (position only in this version): the joint angles that put a hand at a point, or the closest ones when it is out of reach.
-- **Set the scene and play motion.** Place or remove robots, play state messages in the pane (a new attempt replaces the last one; loops can be stopped), and turn messages into a record for a `ps play` node.
+- **Set the scene and play motion.** Place or remove robots, play state messages in the pane (a new attempt replaces the last one; loops can be stopped), and turn messages into a record that a proposed flow hands to `ps out` as `msg.record`.
 - **Choose a public background.** Show the town round an address or a latitude and longitude in Japan, as the pane's "Background by address or latitude and longitude" does (`ps_scene_background`), or take it away. An address the agent gives is searched by GSI's address search from Node-RED (see below).
 - **Check collisions.** Ask when robots of the record overlap (`ps_collisions`, checked every 0.1 s on the record's own motion, at a wider step for a very long record; the answer gives the step), choose what to do on a hit (`ps_scene_collision`: off, notify, stopRobot or stopAll) and go on after a stopAll pause (`ps_stream_resume`).
 - **Open and save records.** Open a PS.com record, and save the stream as a new record or as the next version of the open one (same rules as the pane).
@@ -457,7 +406,7 @@ The agent never deploys. `ps_flow_propose` makes the Node-RED editor import the 
 
 ### Example
 
-You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon odori). The agent places OpenArm, works out arm poses with the inverse kinematics tool (both hands above the head, and so on), and plays them in a loop. You see the robot dancing in the pane. Then it may offer a flow: it proposes `inject → ps play → mqtt out` in a new tab of the editor, waiting for your Deploy. Music is not part of this: sync it with another node. The background (the real site behind the robot) is chosen by you in the pane.
+You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon odori). The agent places OpenArm, works out arm poses with the inverse kinematics tool (both hands above the head, and so on), and plays them in a loop. You see the robot dancing in the pane. Then it may offer a flow: it proposes `inject → ps out` (the dance as `msg.record`) and `ps in → mqtt out` in a new tab of the editor, waiting for your Deploy. Music is not part of this: sync it with another node. The background (the real site behind the robot) is chosen by you in the pane.
 
 ## Privacy and limits
 

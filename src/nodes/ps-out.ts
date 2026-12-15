@@ -1,7 +1,6 @@
 /**
- * The "ps out" node (0.8.0): into the pane, the end of a flow as Node-RED's `mqtt out` is. It has
- * no output. It takes over the input of `ps in` up to 0.7 (whose output is now what the pane gives
- * out), and starts a play now that `ps play` goes.
+ * The "ps out" node: into the pane, the end of a flow as Node-RED's `mqtt out` is. It has no
+ * output: what the pane gives out comes out of `ps in`.
  *
  * MQTT's messages: each `ps/<site>/<id>/<kind>` message goes to the hub as a live (`mqtt`) message
  * (to-pane.ts: `at` given when there is none, the broker's `retain` flag). The status says why the
@@ -17,7 +16,7 @@
  * the pane's 記録 ▾ does (actions.play), its flow tab's scene shown first. `loop`, `speed`,
  * `position` and `motion` go with it (the position and the motion are sent unless false).
  *
- * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08), as `ps in` did.
+ * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08), as `ps in` does.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import { readFileSync } from 'node:fs';

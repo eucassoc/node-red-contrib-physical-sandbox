@@ -1,4 +1,4 @@
-// 2026-12-03 (0.5.3): records opened one after another (two ps play nodes, "Open in the pane"): each
+// 2026-12-03 (0.5.3): records opened one after another (the pane's 記録 ▾, or ps out with the position): each
 // time the pane is the record's — its site, robots, background and floor. A background or floor that
 // an earlier record brought does not stay for a record that has none; one the person chose does.
 import { test } from 'node:test';

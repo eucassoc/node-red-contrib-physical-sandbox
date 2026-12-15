@@ -1,6 +1,5 @@
 /**
- * MQTT's messages into the pane, as `ps out` takes them (and a `ps in` of 0.7 that still has wires
- * into it, for one version): what was the input side of `ps in` up to 0.7.
+ * MQTT's messages into the pane, as `ps out` takes them.
  *
  * A payload without `at` is given the time it came (the hub's clock, in ms), on a copy; one with `at`
  * keeps its own. Each `ps/<site>/<id>/<kind>` message (its payload an object, JSON text or a Buffer,

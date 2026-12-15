@@ -34,9 +34,7 @@
     "nodes": {
       "ps-in": "dist/nodes/ps-in.js",
       "ps-out": "dist/nodes/ps-out.js",
-      "ps-play": "dist/nodes/ps-play.js",
       "ps-account": "dist/nodes/ps-account.js",
-      "ps-pane": "dist/nodes/ps-pane.js",
       "ps-frames": "dist/nodes/ps-frames.js",
       "ps-trial": "dist/nodes/ps-trial.js"
     }

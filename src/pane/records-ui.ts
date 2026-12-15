@@ -3,9 +3,9 @@
  * save over writes (the opened one), the two saves, the export, and the copies kept while PS.com
  * could not be reached (red, with 「再送信する」, and 「取り除く」 on each).
  *
- * The pane's settings are not here (0.5.2): what to do on a hit and the agent's frames are the
- * `ps pane` config node's, signing in is the `ps account` node's, and playing is the `ps play`
- * nodes'. What plays and the hits are said in the bands over the picture (collisionLines, playingLine).
+ * What to do on a hit (衝突時) is under 再生; the agent's frames are the `ps account` node's switch,
+ * and signing in is 「PS.com ログイン」 at the end of the bar. A record is opened here, or played by a
+ * message to `ps out`. What plays and the hits are said in the bands over the picture (collisionLines, playingLine).
  *
  * Everything the pane shows here comes from the hub's retained status, so every pane shows the same.
  */
@@ -89,7 +89,7 @@ export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: 
   return { over: Boolean(opened && 'ref' in opened && opened.own === true && status?.login?.signedIn), asNew: true };
 }
 
-/** Whether the pane itself opens records (a host with no `ps play` node: psbx's stage). */
+/** Whether the pane itself opens records (the hub says so: `status.can.open`). */
 export const openOffered = (status: PaneStatus | null): boolean => status?.can?.open === true;
 
 /** Whether the hub lists the episodes of trials (psbx: run into the work folder; Node-RED: by its ps trial nodes). */
@@ -190,7 +190,7 @@ export function mountRecordsUi(opts: {
 
   // ---- the stream and saving ----
 
-  // Which record a save over writes: the one opened (by a ps play node, or saved last)
+  // Which record a save over writes: the one opened (here, by a ps out, or saved last)
   const openedText = el('p', 'ps-line ps-opened');
   const recordingRow = el('div', 'ps-row');
   const recordingText = el('span', 'ps-line ps-recording');
@@ -231,9 +231,9 @@ export function mountRecordsUi(opts: {
       fail(e);
     }
   });
-  // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
+  // ---- opening and playing (`status.can.open`) ----
 
-  // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
+  // Made the first time the hub says it can
   type OpenUi = {
     /** The ways to open, after 再生 and what stands under it. */
     block: HTMLElement; pscom: HTMLButtonElement; ownRow: HTMLButtonElement; own: HTMLSelectElement;

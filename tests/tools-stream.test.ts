@@ -1,5 +1,5 @@
 // The scene, stream and record tools (src/plugin/tools/stream.ts): the agent places robots, plays
-// a stream in the pane, turns it into a record for a `ps play` node and saves it, by the pane's own
+// a stream in the pane, turns it into a record that a flow hands to `ps out` and saves it, by the pane's own
 // rules (src/plugin/actions.ts), through an MCP client on the plugin's route of a small Node-RED.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,12 +11,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createHub } from '../src/plugin/hub.js';
 import { mountMcp, MCP_ROUTE } from '../src/plugin/mcp.js';
-import { WORDS } from '../src/plugin/actions.js';
+import { createActions, WORDS } from '../src/plugin/actions.js';
 import { readSettings } from '../src/plugin/settings.js';
 import { OFFLINE, SIGN_IN } from '../src/core/unsent.js';
 import { applyState, newStore } from '../src/pscom/state.js';
 import { dispatch } from '../src/pane/comms-client.js';
-import psPlayNode from '../src/nodes/ps-play.js';
+import psOutNode from '../src/nodes/ps-out.js';
 import { fakeClock, fakeRed } from './helpers/fake-red.js';
 import { FakePsCom } from './helpers/fake-pscom.js';
 
@@ -45,12 +45,13 @@ async function small(o: { catalogBase?: string; adminJsonParser?: boolean; fetch
   const red = fakeRed({ userDir: dir, adminJsonParser: o.adminJsonParser });
   const clock = fakeClock();
   const hub = createHub(red.RED, { userDir: dir, settings, clock, pollMs: 0 });
-  mountMcp(red.RED, hub, { userDir: dir, cacheRoot: cache(), fetchImpl: o.fetchImpl });
+  const actions = createActions(hub, { cacheRoot: cache(), fetchImpl: o.fetchImpl });
+  mountMcp(red.RED, hub, { userDir: dir, actions, fetchImpl: o.fetchImpl });
   const url = await red.listen();
   const key = readFileSync(join(dir, 'physical-sandbox', 'mcp-key'), 'utf8').trim();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(url + MCP_ROUTE), { requestInit: { headers: { Authorization: `Bearer ${key}` } } }));
-  return { red, hub, clock, client, async close() { await client.close(); hub.close(); await red.close(); } };
+  return { red, hub, actions, clock, client, async close() { await client.close(); hub.close(); await red.close(); } };
 }
 
 const call = async (client: Client, name: string, args: Record<string, unknown> = {}): Promise<any> => client.callTool({ name, arguments: args });
@@ -175,7 +176,7 @@ test('ps_stream_play: bad messages are answered by index with the reason, anothe
   } finally { await s.close(); }
 });
 
-test('ps_record_inline: the record, pasted into a ps play node, plays the same states as ps_stream_play', async () => {
+test('ps_record_inline: the record, handed to ps out as msg.record, plays the same states as ps_stream_play', async () => {
   const s = await small();
   try {
     json(await call(s.client, 'ps_scene_place', { product: 'physical-sandbox/so101:1', xyz: [0, 0] }));
@@ -206,10 +207,10 @@ test('ps_record_inline: the record, pasted into a ps play node, plays the same s
     const fromAgent = relative(heard('agent'));
     assert.equal(fromAgent.length, 62);
 
-    // a ps play node with the record as its inline source
-    const withHub = (red: any) => { red.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub: s.hub } : undefined); return psPlayNode(red); };
-    await helper.load([withHub], [{ id: 'play', type: 'ps play', name: '', source: 'inline', record: JSON.stringify(inline.record), ref: '', loop: false, speed: 1, wires: [[]] }]);
-    helper.getNode('play').receive({ payload: 'start' });
+    // a ps out node handed the record (as an inject node of a proposed flow hands it)
+    const withPlugin = (red: any) => { red.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub: s.hub, actions: s.actions } : undefined); return psOutNode(red); };
+    await helper.load([withPlugin], [{ id: 'out', type: 'ps out', name: '', site: '', wires: [] }]);
+    helper.getNode('out').receive({ record: inline.record });
     for (let i = 0; i < 5; i += 1) await new Promise((done) => setImmediate(done));
     s.clock.advance(2000);
     const fromNode = relative(heard('record'));

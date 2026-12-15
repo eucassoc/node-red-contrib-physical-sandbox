@@ -1,6 +1,6 @@
-// `ps out` (0.8.0): into the pane, as Node-RED's `mqtt out` is the end of a flow. It takes what the
-// `ps in` of 0.7 took (MQTT's `ps/<site>/<id>/<kind>` messages, into the hub, with the same statuses),
-// has no output, and plays a record handed to it (`record`, `ref`, `{trial, episode}`) with the
+// `ps out`: into the pane, as Node-RED's `mqtt out` is the end of a flow. It takes MQTT's
+// `ps/<site>/<id>/<kind>` messages into the hub (its status says why one was not shown), has no
+// output, and plays a record handed to it (`record`, `ref`, `{trial, episode}`) with the
 // pane's own play (actions.play). Run in node-red-node-test-helper with a stub hub and stub actions.
 import { test, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -156,7 +156,7 @@ test('ps out drops what is not a message without throwing, and says so once with
   assert.equal(yellow[0].fill, 'yellow');
 });
 
-test('ps out says why the pane did not show a message, as ps in of 0.7 did, and clears it with the next one shown', async () => {
+test('ps out says why the pane did not show a message, and clears it with the next one shown', async () => {
   const hub = stubHub();
   const answers: any[] = [
     { ok: false, reason: 'other-site', site: 'site', paneSite: 'local' },

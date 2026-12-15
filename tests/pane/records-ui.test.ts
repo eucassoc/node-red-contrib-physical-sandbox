@@ -151,7 +151,7 @@ test('signed out, a save says it is kept until signed in with the nodes\' settin
 });
 
 // 2026-12-15: 記録 ▾ holds the record, its saves, and under 再生 ステージに送信 and 衝突時; no other setting
-test('記録 holds no other setting: no site, no ps play list, no switch; it says which record a save over writes, under 再生', async () => {
+test('記録 holds no other setting: no site, no list of plays, no switch; it says which record a save over writes, under 再生', async () => {
   await mounted(async ({ save, records }) => {
     records.setStatus({
       recorded: 2, login: { signedIn: true, handle: 'ada' }, agentFrames: true, defaultSite: 'local',

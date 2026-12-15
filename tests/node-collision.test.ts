@@ -1,10 +1,7 @@
-// 0.5.3 (2026-12-03): the pane has no settings node. What to do on a hit is ps play's own setting
-// for the robots it plays; since 0.8.0 the robots ps out brings in from MQTT follow the pane's one
-// 衝突時 (the hub's own setting), and ps in has none. A pair of robots under two settings takes the
-// stronger (off < notify < stopRobot < stopAll). A stop of a ps out robot holds it where it hit:
-// its later states are kept in the record but not shown, until one would not hit, a `release`
-// message, or a deploy. The agent's frames are the ps account node's switch. An old ps pane node
-// still loads, and says where its settings went.
+// What to do on a hit is the pane's one 衝突時 (the hub's own setting): the robots ps out brings in
+// from MQTT follow it, and no node has a setting of its own. A stop of a ps out robot holds it where
+// it hit: its later states are kept in the record but not shown, until one would not hit, a
+// `release` message, or a deploy. The agent's frames are the ps account node's switch.
 import { test, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -13,9 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import psInNode from '../src/nodes/ps-in.js';
 import psOutNode from '../src/nodes/ps-out.js';
-import psPlayNode from '../src/nodes/ps-play.js';
 import psAccountNode from '../src/nodes/ps-account.js';
-import psPaneNode from '../src/nodes/ps-pane.js';
 import { createHub } from '../src/plugin/hub.js';
 import { readSettings } from '../src/plugin/settings.js';
 import { fakeClock, fakeRed } from './helpers/fake-red.js';
@@ -42,7 +37,7 @@ async function realHub() {
 }
 
 function withHub(hub: unknown) {
-  return [psInNode, psOutNode, psPlayNode, psAccountNode, psPaneNode].map((fn) => (red: any) => {
+  return [psInNode, psOutNode, psAccountNode].map((fn) => (red: any) => {
     red._ = catalogUnderscore('ja');
     red.plugins.get = (id: string) => (id === 'physical-sandbox' && hub ? { type: 'physical-sandbox', hub } : undefined);
     return fn(red);
@@ -130,54 +125,6 @@ test('ps out robots under the pane\'s 知らせるだけ are told and not stoppe
   }
 });
 
-// ---- ps play ----
-
-const crash = {
-  schemaVersion: 3, frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [], routes: [],
-  equipment: { site: { id: 'local' }, devices: [robot('a', 0), robot('b', 3), robot('c', 6)] }, names: { a: 'a', b: 'b', c: 'c' },
-  traces: [{ deviceId: 'a', samples: [{ t: 0, position: [0, 0, 0], yaw: 0 }, { t: 2, position: [3, 0, 0], yaw: 0 }] }],
-};
-const playNode = (extra: Record<string, unknown> = {}) => [{ id: 'play', type: 'ps play', name: 'crash', source: 'inline', record: JSON.stringify(crash), loop: false, speed: 1, wires: [['out']], ...extra }, { id: 'out', type: 'helper' }];
-async function playOut(clock: any) { for (let i = 0; i < 40; i += 1) { clock.advance(100); await tick(); } }
-
-test('ps play with 全体を止める stops its robot and pauses; its button (toggle) goes on', async () => {
-  const { hub, clock } = await realHub();
-  hub.setCollisionMode('off');
-  await helper.load(withHub(hub), playNode({ collision: 'stopAll' }));
-  helper.getNode('play').receive({ payload: 'start' }); await settle();
-  await playOut(clock);
-  assert.deepEqual(hub.status().collision.stopped.map((s: any) => s.name), ['a']);
-  assert.equal(hub.status().collision.paused, true);
-  assert.equal(hub.commandPlay('play', 'toggle'), true);
-  await settle();
-  assert.equal(hub.status().collision.paused, false, 'the button goes on from a pause');
-  hub.close();
-});
-
-test('ps play with 知らせるだけ plays through, whatever the hub\'s own setting', async () => {
-  const { hub, clock } = await realHub();
-  hub.setCollisionMode('stopAll');
-  await helper.load(withHub(hub), playNode({ collision: 'notify' }));
-  helper.getNode('play').receive({ payload: 'start' }); await settle();
-  await playOut(clock);
-  assert.deepEqual(hub.status().collision.stopped, []);
-  assert.equal(shownX(hub, 'a'), 3);
-  hub.close();
-});
-
-test('a ps play node from 0.5.2 (no setting) takes the setting 0.5.2 kept (collision.json)', async () => {
-  const { hub, clock } = await realHub();
-  hub.setCollisionMode('stopRobot');
-  const events: any[] = [];
-  hub.onEvent((e) => events.push(e));
-  await helper.load(withHub(hub), playNode());
-  helper.getNode('play').receive({ payload: 'start' }); await settle();
-  await playOut(clock);
-  assert.ok(events.some((e) => e.topic === 'ps/local/a/event' && e.payload.event === 'hit' && e.payload.stopped === true), 'the play\'s robot stopped');
-  assert.equal(shownX(hub, 'a'), 0, 'not shown in b');
-  hub.close();
-});
-
 // ---- ps account: the agent's frames ----
 
 test('ps account\'s switch lets the agent have the frames while deployed; off by default and when it goes', async () => {
@@ -192,28 +139,11 @@ test('ps account\'s switch lets the agent have the frames while deployed; off by
   hub.close();
 });
 
-// ---- ps pane from 0.5.2 ----
-
-test('a ps pane node left from 0.5.2 loads without an error, changes nothing and says its settings moved', async () => {
-  const { hub } = await realHub();
-  hub.setCollisionMode('notify');
-  await helper.load(withHub(hub), [{ id: 'pane', type: 'ps pane', name: '', collision: 'stopAll', agentFrames: true }]);
-  const pane = helper.getNode('pane');
-  assert.ok(pane, 'loaded');
-  assert.equal(hub.collisionMode(), 'notify');
-  assert.equal(hub.status().agentFrames, false);
-  hub.close();
-});
-
 // ---- the editor ----
 
 const html = (name: string) => readFileSync(join(repoRoot, 'src', 'nodes', `${name}.html`), 'utf8');
 
-test('ps play keeps its four hit settings; ps in and ps out have none (the pane\'s 衝突時); ps account has the agent switch and the agent\'s play, no sign-in; nothing chooses a ps pane', () => {
-  const play = html('ps-play');
-  assert.match(play, /collision: \{ value: 'notify'/);
-  for (const mode of ['off', 'notify', 'stopRobot', 'stopAll']) assert.match(play, new RegExp(`<option value="${mode}"`), mode);
-  for (const name of ['ps-play', 'ps-in', 'ps-out']) assert.doesNotMatch(html(name), /type: 'ps pane'/, `${name}: no ps pane`);
+test('ps in and ps out have no hit setting (the pane\'s 衝突時); ps account has the agent switch and the agent\'s play, no sign-in', () => {
   for (const name of ['ps-in', 'ps-out']) {
     assert.doesNotMatch(html(name), /collision|<option/, `${name}: no hit setting`);
   }
@@ -223,6 +153,4 @@ test('ps play keeps its four hit settings; ps in and ps out have none (the pane\
   assert.doesNotMatch(account, /siteReset|scene\/site/, 'no site in the settings');
   assert.doesNotMatch(account, /login\/(start|poll|logout|status)|ps-account-login|ps-account-logout/, 'signing in is the pane\'s');
   assert.match(account, /data-i18n="ps-account\.tip\.signIn"/);
-  const pane = html('ps-pane');
-  assert.match(pane, /ps-pane\.moved/);
 });

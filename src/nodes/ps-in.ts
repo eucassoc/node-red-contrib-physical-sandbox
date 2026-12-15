@@ -1,6 +1,6 @@
 /**
- * The "ps in" node (0.8.0): what the pane gives out, as Node-RED's `mqtt in` is where a flow
- * begins. It has no input; what came into `ps in` up to 0.7 now goes into `ps out`.
+ * The "ps in" node: what the pane gives out, as Node-RED's `mqtt in` is where a flow begins. It has
+ * no input: messages for the pane go into `ps out`.
  *
  * The first output sends, in the same form as MQTT's messages:
  * - what the hand does in a pane, with `from: 'pane'`: a robot driven to a floor click says
@@ -19,15 +19,10 @@
  * With a site set, only that site's messages are sent; a site that is not a site name sends nothing
  * and says so in red. The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): what
  * it sends is the shown scene's, so it sends only while its tab is shown.
- *
- * A `ps in` of 0.7 that still has wires into it (an old flow) says so: a red status and one warning,
- * "inputs now go to ps out". For this version what still comes in goes to the pane as `ps out`
- * takes it (to-pane.ts), with no statuses of its own and nothing passed on.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import type { Hub } from '../plugin/hub.js';
 import { isTopicName, parseTopic } from '../pscom/state.js';
-import { takeIntoPane } from './to-pane.js';
 
 interface PsInDef extends NodeDef {
   site?: string;
@@ -35,17 +30,6 @@ interface PsInDef extends NodeDef {
 
 export default function psInNode(RED: NodeAPI): void {
   const hubOf = (): Hub | undefined => (RED as any).plugins?.get?.('physical-sandbox')?.hub;
-
-  /** Whether a node of the deployed flows has a wire into node `id` (a ps in of 0.7 in an old flow). */
-  function wiredInto(id: string): boolean {
-    let found = false;
-    try {
-      (RED.nodes as any).eachNode?.((n: any) => {
-        if (!found && Array.isArray(n?.wires) && n.wires.some((port: unknown) => Array.isArray(port) && port.includes(id))) found = true;
-      });
-    } catch { /* an older Node-RED: nothing is said */ }
-    return found;
-  }
 
   function PsIn(this: Node, config: PsInDef): void {
     RED.nodes.createNode(this, config);
@@ -81,20 +65,7 @@ export default function psInNode(RED: NodeAPI): void {
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'record' }, null]);
     });
 
-    // A ps in of 0.7 with wires into it: say once where inputs went, and take what comes as ps out does
-    const legacy = wiredInto(node.id);
-    const live = legacy && !badSite ? hubOf()?.useLiveSource?.(node.id) : undefined;
-    if (legacy) {
-      node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.moved') });
-      node.warn(RED._('ps-in.moved'));
-      node.on('input', (msg: any, _send: unknown, done: (err?: Error) => void) => {
-        if (msg?.topic === 'release') hubOf()?.releaseStopsOf?.(node.id);
-        else if (!badSite) takeIntoPane(hubOf(), msg, { site, source: node.id, flow: flow?.id });
-        done();
-      });
-    }
-
-    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); live?.release(); flow?.leave(); });
+    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); flow?.leave(); });
   }
   RED.nodes.registerType('ps in', PsIn);
 }

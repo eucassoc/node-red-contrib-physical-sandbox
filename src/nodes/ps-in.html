@@ -8,7 +8,7 @@
       return length >= 1 && length <= 80 && !/[\/+#\u0000-\u001f\u007f]/.test(s) && s.charAt(0) !== '$'
         && s !== '__proto__' && s !== 'constructor' && s !== 'prototype';
     }
-    // 0.8.0: what the pane gives out, with no input (as mqtt in); its input of 0.7 is ps out's.
+    // What the pane gives out, with no input (as mqtt in); messages for the pane go into ps out.
     // What to do on a hit is the pane's one setting (記録 ▾, under 再生).
     RED.nodes.registerType('ps in', {
       category: 'physical sandbox',

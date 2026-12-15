@@ -11,10 +11,8 @@
     },
     "status": {
       "notLoaded": "プラグインが読み込まれていません",
-      "badSite": "現地の名前が正しくありません",
-      "moved": "入力は ps out へ"
+      "badSite": "現地の名前が正しくありません"
     },
-    "moved": "入力は ps out に移りました。この ps in を ps out に置き換えてください（ps in の出力は、ペインが出すものになりました）",
     "outputs": {
       "messages": "ペインが出すもの",
       "events": "衝突したとき・離れたとき"

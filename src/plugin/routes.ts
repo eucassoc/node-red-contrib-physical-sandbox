@@ -672,26 +672,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     }
   }));
 
-  // ---- choosing a record in ps play's settings by searching PS.com (0.5.4) ----
-
-  // PS.com's records for the words typed (its search: newest first), `limit` at a time (20; more with もっと見る).
-  // What is typed goes to PS.com as the search's q only. `mine=1`: one's own (signed in).
-  app.get(`${P}/records/search`, read, handle(async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
-    const mine = req.query.mine === '1';
-    const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ''), 10) || 20, 1), 200);
-    const catalogUrl = `${hub.settings.catalogBase}/catalog/records${q.trim() ? `?${new URLSearchParams({ q: q.trim() })}` : ''}`;
-    const signedIn = hub.client.status().signedIn;
-    if (mine && !signedIn) { res.json({ rows: [], signedIn: false, more: false, catalogUrl }); return; }
-    try {
-      const rows = await hub.client.searchRecords({ q, mine, limit });
-      res.json({ rows, signedIn, more: rows.length >= limit, catalogUrl });
-    } catch (e) {
-      if (e instanceof Offline) { res.json({ rows: [], offline: true, more: false, catalogUrl }); return; }
-      if (e instanceof SignIn) { hub.refreshStatus(); res.json({ rows: [], signedIn: false, more: false, catalogUrl }); return; } // the token was refused
-      throw e;
-    }
-  }));
+  // ---- PS.com's records ----
 
   // マイカタログ of the pane (2026-12-15, as psbx's stage hub): the signed-in person's own PS.com records,
   // newest first, `{signedIn, rows: [{ref, version, title?}]}`. Signed out, PS.com away or refusing: none
@@ -718,29 +699,6 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   // `{record, ref, version, latest, own}`; nothing is opened or played
   app.get(`${P}/records/get`, read, handle(async (req, res) => {
     res.set('Cache-Control', 'no-store').json(await actions.fetchRecord(typeof req.query?.ref === 'string' ? req.query.ref : ''));
-  }));
-
-  // The records chosen lately in this Node-RED's ps play settings (newest first, ten at most), kept on this computer
-  const recentFile = join(hub.dirs.root, 'recent-records.json');
-  const RECENT_MAX = 10;
-  const readRecent = (): { ref: string; title: string | null }[] => {
-    try {
-      const rows = JSON.parse(readFileSync(recentFile, 'utf8'));
-      return Array.isArray(rows) ? rows.filter((r) => r && typeof r.ref === 'string').slice(0, RECENT_MAX) : [];
-    } catch { return []; }
-  };
-  app.get(`${P}/records/recent`, read, handle((req, res) => { res.json({ rows: readRecent() }); }));
-  app.post(`${P}/records/recent`, write, jsonBody, handle((req, res) => {
-    const { ref, title } = req.body ?? {};
-    if (typeof ref !== 'string' || !isRecordRef(ref) || (title !== undefined && title !== null && typeof title !== 'string')) {
-      throw new Answer(400, WORDS.badRecent, 'bad-ref');
-    }
-    const rows = [{ ref, title: typeof title === 'string' && title ? title.slice(0, 200) : null }, ...readRecent().filter((r) => r.ref !== ref)].slice(0, RECENT_MAX);
-    mkdirSync(hub.dirs.root, { recursive: true });
-    const tmp = `${recentFile}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(rows) + '\n');
-    renameSync(tmp, recentFile);
-    res.json({ rows });
   }));
 
   // ---- the stream ----
@@ -859,16 +817,6 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ login: hub.client.status() });
   }));
 
-  // ---- the ps play nodes: their button in the editor starts and stops them ----
-
-  app.get(`${P}/plays`, read, handle((req, res) => { res.json({ plays: hub.plays() }); }));
-  app.post(`${P}/plays/command`, write, jsonBody, handle((req, res) => {
-    const { id, command } = req.body ?? {};
-    if (command !== 'start' && command !== 'stop' && command !== 'toggle') throw new Answer(400, WORDS.badPlayCommand, 'bad-command');
-    if (typeof id !== 'string' || !hub.commandPlay(id, command)) throw new Answer(404, WORDS.noPlay, 'no-play');
-    res.json({ plays: hub.plays() });
-  }));
-
   // ---- the pane's picture into the flow (the ps frames nodes, 2026-12-12) ----
 
   // One JPEG of a pane whose person pressed 「この映像をフローに流す」, as its raw bytes (image/jpeg,
@@ -888,7 +836,6 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   }));
 
   // ---- what to do on a hit (衝突時, 2026-12-15): the pane's choice under 再生, kept in collision.json ----
-  // (each ps play and ps in node keeps its own setting for the robots it moves; the stronger wins)
 
   app.post(`${P}/collision/mode`, write, jsonBody, handle((req, res) => {
     try {
@@ -908,8 +855,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ status: hub.status() });
   }));
 
-  // ---- the ps pane node's settings: what the pane is now (its site, what plays, the hits) ----
-  // (what to do on a hit and the agent's frames are the node's own settings, set when it is deployed)
+  // ---- what the pane is now (its site, what plays, the hits): shown in the ps account node's settings ----
 
   app.get(`${P}/pane/status`, read, handle((req, res) => { res.json({ site: hub.scene().site, status: hub.status() }); }));
 }

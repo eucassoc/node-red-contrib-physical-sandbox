@@ -1,7 +1,7 @@
 /**
  * The pane page: the stage over the background, under one bar of what the hand does on the picture
- * (背景 ▾, 床を決定, 配置) and 記録 ▾ (saving). The pane's settings are the nodes' (0.5.2): `ps pane`
- * (on a hit, the agent's frames), `ps account` (PS.com) and `ps play` (playing). The same page runs in the editor's sidebar (an iframe the
+ * (背景 ▾, 床を決定, 配置) and 記録 ▾ (opening, playing and saving records, and 衝突時). The agent's
+ * frames are the `ps account` node's switch. The same page runs in the editor's sidebar (an iframe the
  * editor forwards the hub's messages to) and in a window of its own (which hears `/comms` itself).
  */
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
@@ -784,7 +784,7 @@ let shownTown = '';
 /** This page, for the plugin's count of open panes. */
 const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 /**
- * Whether the agent may have the frames (the ps pane node's 「エージェントに映像を渡す」, in the
+ * Whether the agent may have the frames (the ps account node's 「エージェントに映像を渡す」, in the
  * hub's status): the hub asks only while it is on, and the pane looks again before drawing.
  */
 let sharesFrames = false;

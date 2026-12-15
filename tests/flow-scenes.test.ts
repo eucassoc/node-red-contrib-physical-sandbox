@@ -162,25 +162,6 @@ test('the broker\'s retained message and a message for another site than the tab
   assert.equal(hub.status().shown, 'A');
 });
 
-test('a ps play\'s states for a tab that is not shown are sent on but not drawn, and never take the view', () => {
-  const { hub, red, clock } = setup();
-  hub.joinFlow('A', 'n1');
-  hub.joinFlow('B', 'n2');
-  clock.advance(10_000);
-  const before = red.published.length;
-  assert.deepEqual(hub.pushPlayed(state('cart', 1), { source: 'n2', flow: 'B' }), { held: false });
-  assert.equal(hub.status().shown, 'A');
-  assert.deepEqual(drawn(red.published.slice(before)), []);
-  // its round and its end are not the shown scene's: the hand may still send a robot there
-  hub.playStarted({}, { flow: 'B' });
-  hub.setScene({ devices: [robot('arm')] as any, names: { arm: 'arm' } });
-  return hub.goto('arm', [1, 0]).then((answer) => {
-    assert.notDeepEqual(answer, { problem: 'playing' });
-    hub.playEnded({ flow: 'B' });
-    hub.close();
-  });
-});
-
 test('a switch stops the hub\'s own playback and leaves no playing line, drive marks, hits or count of the scene left', async () => {
   const { hub, red, clock } = setup();
   hub.joinFlow('A', 'n1');

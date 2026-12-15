@@ -27,7 +27,7 @@ test('propose: a claim first; once granted, importNodes with the exact options, 
     workspace: 'tab1',
     post: async (body) => (body.claim ? { granted: true, ticket: 'T1' } : { taken: true }),
   });
-  const nodes = [{ id: 'a', type: 'inject', wires: [['b']] }, { id: 'b', type: 'ps play' }];
+  const nodes = [{ id: 'a', type: 'inject', wires: [['b']] }, { id: 'b', type: 'ps out' }];
   assert.equal(editor.red.nodes.dirty(), false);
   editor.deliver('ps-editor/request', { id: 'r2', op: 'propose', args: { nodes, newTab: true } });
   await settle();
@@ -52,12 +52,12 @@ test('propose: the types this editor does not have are listed in the answer (tab
   const editor = fakeEditor({ knownTypes: ['inject', 'debug'], post: async (body) => (body.claim ? { granted: true, ticket: 'T' } : {}) });
   const nodes = [
     { id: 't', type: 'tab' }, { id: 'g', type: 'group', z: 't' }, { id: 'j', type: 'junction', z: 't' }, { id: 's', type: 'subflow:abc', z: 't' },
-    { id: 'a', type: 'inject', z: 't' }, { id: 'b', type: 'ps play', z: 't' }, { id: 'c', type: 'ps play', z: 't' }, { id: 'd', type: 'mqtt out', z: 't' },
+    { id: 'a', type: 'inject', z: 't' }, { id: 'b', type: 'ps out', z: 't' }, { id: 'c', type: 'ps out', z: 't' }, { id: 'd', type: 'mqtt out', z: 't' },
   ];
   editor.deliver('ps-editor/request', { id: 'r6', op: 'propose', args: { nodes, newTab: true } });
   await settle();
   assert.equal(editor.imports.length, 1, 'imported all the same');
-  assert.deepEqual(editor.posted.at(-1).result.notInstalled, ['ps play', 'mqtt out']);
+  assert.deepEqual(editor.posted.at(-1).result.notInstalled, ['ps out', 'mqtt out']);
 });
 
 test('propose: a proposal that brings its own tab is shown in that tab, and the answer names it', async () => {

@@ -58,10 +58,7 @@ export const PLAIN = {
   noDevice: { ja: 'その名前のロボットはありません', en: 'There is no robot of that name' },
   badRender: { ja: '色は #rrggbb の形（例: #ff8a3d）か、色なし（null）で指定してください', en: 'Give the colour as #rrggbb (for example #ff8a3d), or null for no colour' },
   badRenderKind: { ja: '見た目は kind に "plain"（色なし）か "product"（色あり）、または colorHex に色を指定してください', en: 'Give kind as "plain" (no colour) or "product" (product colours), or a colour in colorHex' },
-  badRecent: { ja: '記録は handle/name で指定してください', en: 'Give the record as handle/name' },
-  badPlayCommand: { ja: '操作は start・stop・toggle のどれかを指定してください', en: 'Give start, stop or toggle' },
   noFlow: { ja: 'そのフローのタブはありません', en: 'There is no such flow tab' },
-  noPlay: { ja: 'その ps play ノードはありません。フローをデプロイしてください', en: 'There is no such ps play node. Deploy the flow' },
   badGoto: { ja: 'ロボットと行き先（x, y）を指定してください', en: 'Give a robot and where it goes (x, y)' },
   gotoPlaying: { ja: '再生中は、床をクリックしてロボットを動かせません。再生を停止してから操作してください', en: 'A robot cannot be sent while a record plays. Stop the playback first' },
   gotoItem: { ja: '物は床をクリックしても動きません。「置き直す」で置き場所を変えてください', en: 'An object does not move to a floor click. Use Re-place to move it' },
@@ -390,8 +387,8 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
 
   /**
    * The record played last (by `play`), with what it is opened as when stood, and the opened record
-   * at that time: 再生 plays it again while that is still the opened one (a ps play node or another
-   * record opened since: the opened one is played).
+   * at that time: 再生 plays it again while that is still the opened one (another record opened
+   * since: the opened one is played).
    */
   let lastPlayed: { record: Json; source: string; opened: Opened; openedThen: Opened | null } | null = null;
 

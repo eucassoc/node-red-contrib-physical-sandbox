@@ -3,7 +3,7 @@
  * public background by an address or a place (`ps_scene_background`; an address is searched from
  * here, by GSI's address search), plays a
  * stream of state messages in the pane (`ps_stream_play`, `ps_stream_stop`), turns messages into a
- * record for a `ps play` node's inline source (`ps_record_inline`), opens a PS.com record
+ * record that a proposed flow hands to a `ps out` node as `msg.record` (`ps_record_inline`), opens a PS.com record
  * (`ps_record_open`) and saves the stream (`ps_record_save`).
  *
  * Everything that the pane can do too goes through the same actions (actions.ts), so the agent's
@@ -175,7 +175,8 @@ export function registerStreamTools(server: McpServer, hub: Hub, actions: Action
 
   server.registerTool('ps_record_inline', {
     description: 'State messages (as ps_stream_play takes them) turned into a record on the current scene (its devices, names and floor), '
-      + 'ready to be put as the inline record of a ps play node (its record property, as JSON text or the object) in a proposed flow. '
+      + 'ready to be handed to a ps out node as msg.record in a proposed flow (for example an inject node that sets msg.record to this record as JSON, wired to ps out, '
+      + 'which opens and plays it in the pane; msg.loop and msg.speed go with it). '
       + 'Nothing is played or kept. unknownNames lists the outside names no device of the scene answers to (their messages are left out); '
       + 'otherSite the sites other than the scene\'s and how many messages were for them (left out); invalid the messages that are not ones, '
       + 'by index with the reason. A record keeps at most 30 states a second per device, to the millimetre, each device\'s trace from its own '

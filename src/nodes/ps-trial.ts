@@ -12,7 +12,7 @@
  *
  * Output 1, once per episode: `msg.payload` is the episode's line (`episode`, `seed`, `start`,
  * `result` success | fail | unknown, `reason`, `durationS`, `events`), `msg.record` the path of its
- * recording — wire it to `ps play` to send that episode to the pane. Output 2, at the end: the
+ * recording — wire it to `ps out` to play that episode in the pane. Output 2, at the end: the
  * count (`episodes`, `success`, `fail`, `unknown`, `out`).
  *
  * Nothing leaves this computer: no picture is made, and the records are files in the folder.
