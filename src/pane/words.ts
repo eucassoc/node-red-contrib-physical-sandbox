@@ -23,6 +23,11 @@ export const WORDS = {
   feed: { ja: 'この映像をフローに流す', en: 'Send this picture to the flow' },
   feedHint: { ja: 'この画面の映像（背景とロボット。カメラの映像も含みます）を、押している間、この Node-RED の ps frames ノードに JPEG で流します。ほかには送られません。もう一度押すと止まります', en: 'While pressed, this screen\'s picture (the background and the robots, a camera\'s too) goes as JPEG to the ps frames nodes of this Node-RED only. Press again to stop' },
   feedOn: { ja: 'フローに流しています', en: 'Sending to the flow' },
+  // 「エージェントに映像を渡す」 after 映像配信 (agent-frames-ui.ts, 2026-12-15; was the ps account node's switch; PS.com 「コマを渡す」)
+  agentFrames: { ja: 'エージェントに映像を渡す', en: 'Give the agent the picture' },
+  agentFramesHint: { ja: 'オンの間、MCP でつないだエージェントがこの画面の映像（背景の写真・動画・カメラの映像を含みます）を取得できます。映像はエージェントを通じて、そのエージェントの AI の会社にも渡ります。PS.com には送られません。既定はオフです', en: 'While on, the agent connected over MCP can take this screen\'s picture (the background photo, video or camera included). Through the agent it also goes to the agent\'s AI company. It is never sent to PS.com. Off by default' },
+  agentFramesOn: { ja: 'エージェントが映像を取得できるようにしました', en: 'The agent can now take the picture' },
+  agentFramesOff: { ja: 'エージェントに映像を渡すのをやめました', en: 'The agent no longer gets the picture' },
   // a video's playback (PS.com #video-playback)
   play: { ja: '再生', en: 'Play' },
   pause: { ja: '一時停止', en: 'Pause' },

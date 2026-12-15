@@ -67,6 +67,7 @@ export const PLAIN = {
   nothingSent: { ja: '「位置」か「動き」を選んでください', en: 'Choose Position or Motion' },
   noEpisode: { ja: 'その試験の回は見つかりませんでした', en: 'That episode of a trial was not found' },
   badCollisionMode: { ja: '衝突時は off・notify・stopRobot・stopAll のどれかを指定してください', en: 'Give off, notify, stopRobot or stopAll for what to do on a hit' },
+  badAgentFrames: { ja: '「エージェントに映像を渡す」は {"on": true} か {"on": false} で指定してください', en: 'Give "Give the agent the picture" as {"on": true} or {"on": false}' },
   offline: { ja: 'PS.com に接続できませんでした', en: 'PS.com could not be reached' },
   signIn: { ja: 'PS.com にログインしてください', en: 'Sign in to PS.com' },
   notFound: { ja: '記録が見つかりませんでした', en: 'The record was not found' },

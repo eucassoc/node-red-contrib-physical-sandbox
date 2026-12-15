@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WORDS } from '../../src/pane/words.js';
-import { readCatalog } from '../helpers/node-catalog.js';
 
 /** A key's words in one language, filled in (as the pane's `say` does). */
 const fill = (language: 'ja' | 'en') => (key: keyof typeof WORDS, params: Record<string, unknown> = {}): string =>
@@ -34,19 +33,26 @@ test('the words of a hit are the fixed ones', () => {
   assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
   assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
   assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
-  // the pane's 衝突時 is the one setting (2026-12-15), and 「続ける」 is the ps account's, in the same words
+  // the pane's 衝突時 is the one setting (2026-12-15)
   assert.deepEqual(both('collisionTitle'), ['衝突時', 'On a hit']);
   assert.deepEqual(both('collisionOff'), ['調べない', 'Do not check']);
   assert.deepEqual(both('collisionNotify'), ['知らせるだけ', 'Only tell']);
   assert.deepEqual(both('collisionStopRobot'), ['当たったロボットを止める', 'Stop the robot that hit']);
   assert.deepEqual(both('collisionStopAll'), ['全体を止める', 'Stop everything']);
-  const [jaAccount, enAccount] = (['ja', 'en-US'] as const).map((lang) => readCatalog('ps-account', lang)['ps-account']);
-  assert.deepEqual([jaAccount.button.resume, enAccount.button.resume], ['続ける', 'Go on']);
+});
+
+test('the agent\'s switch is the pane\'s button, in PS.com\'s words (2026-12-15)', () => {
+  assert.deepEqual([WORDS.agentFrames.ja, WORDS.agentFrames.en], ['エージェントに映像を渡す', 'Give the agent the picture']);
+  // the title says the picture, background included, goes to the agent's AI company
+  assert.match(WORDS.agentFramesHint.ja, /背景/);
+  assert.match(WORDS.agentFramesHint.ja, /AI/);
+  assert.match(WORDS.agentFramesHint.en, /background/);
+  assert.match(WORDS.agentFramesHint.en, /AI/);
 });
 
 test('every word is used by the pane: none is left behind by a part that moved to the nodes', () => {
   const dir = join(import.meta.dirname, '..', '..', 'src', 'pane');
-  const source = ['main.ts', 'records-ui.ts', 'place-ui.ts', 'floor-ui.ts', 'stage.ts', 'address-search.ts', 'comms-client.ts', 'flow-tabs.ts', 'background-menu.ts', 'eye-lineup.ts', 'fixed-ui.ts', 'floor-tools.ts', 'video-source.ts', 'feed.ts', 'compare-ui.ts', 'lerobot.ts', 'local-data.ts', 'record-lists.ts', 'login-ui.ts']
+  const source = ['main.ts', 'records-ui.ts', 'place-ui.ts', 'floor-ui.ts', 'stage.ts', 'address-search.ts', 'comms-client.ts', 'flow-tabs.ts', 'background-menu.ts', 'eye-lineup.ts', 'fixed-ui.ts', 'floor-tools.ts', 'video-source.ts', 'feed.ts', 'compare-ui.ts', 'lerobot.ts', 'local-data.ts', 'record-lists.ts', 'login-ui.ts', 'agent-frames-ui.ts']
     .map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
   const unused = Object.keys(WORDS).filter((key) => !new RegExp(`['"]${key}['"]`).test(source));
   assert.deepEqual(unused, []);

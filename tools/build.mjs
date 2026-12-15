@@ -23,7 +23,6 @@ await build({
     'plugin/index': 'src/plugin/index.ts',
     'nodes/ps-in': 'src/nodes/ps-in.ts',
     'nodes/ps-out': 'src/nodes/ps-out.ts',
-    'nodes/ps-account': 'src/nodes/ps-account.ts',
     'nodes/ps-frames': 'src/nodes/ps-frames.ts',
     'nodes/ps-trial': 'src/nodes/ps-trial.ts',
     'bin/ps-nodered-mcp': 'src/bin/ps-nodered-mcp.ts',

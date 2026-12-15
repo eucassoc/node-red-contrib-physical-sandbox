@@ -42,7 +42,8 @@ test('a new hub has an empty scene on the configured site and tells the panes at
     collision: { mode: 'notify', pairs: [], stopped: [], paused: false, solid: [], stops: [] },
     flows: [], shown: null, feed: null,
     // What this hub can do for a pane that asks before it offers (2026-12-13): comparing two records
-    can: { open: true, compare: true, trials: true, pscom: true },
+    // and the pane's 「エージェントに映像を渡す」 (2026-12-15)
+    can: { open: true, compare: true, trials: true, pscom: true, agent: true },
   });
 });
 

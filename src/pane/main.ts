@@ -1,10 +1,11 @@
 /**
  * The pane page: the stage over the background, under one bar of what the hand does on the picture
  * (背景 ▾, 床を決定, 配置) and 記録 ▾ (opening, playing and saving records, and 衝突時). The agent's
- * frames are the `ps account` node's switch. The same page runs in the editor's sidebar (an iframe the
+ * frames are 「エージェントに映像を渡す」 on the bar (agent-frames-ui.ts). The same page runs in the editor's sidebar (an iframe the
  * editor forwards the hub's messages to) and in a window of its own (which hears `/comms` itself).
  */
 import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, listenToEditor, PaneError, tokenInUse, tokenOf, type PaneHandlers } from './comms-client.js';
+import { mountAgentFramesUi } from './agent-frames-ui.js';
 import { mountFloorUi } from './floor-ui.js';
 import { mountFloorTools, type FloorTools } from './floor-tools.js';
 import { mountFlowTabs } from './flow-tabs.js';
@@ -756,8 +757,10 @@ floorTools = mountFloorTools({
     ? { element: background, ...backgroundSize, kind: backgroundKey === 'camera' ? 'camera' : background instanceof HTMLVideoElement ? 'video' : 'image' }
     : null),
 });
-// 床を表示 before 映像配信, as PS.com's bar; then 「PS.com ログイン」 last (login-ui.ts, 2026-12-15)
+// 床を表示 before 映像配信, as PS.com's bar; then 「エージェントに映像を渡す」 (agent-frames-ui.ts) and
+// 「PS.com ログイン」 last (login-ui.ts, 2026-12-15)
 feedButton.before(floorTools.barItem);
+const agentFrames = mountAgentFramesUi({ after: feedButton, api, say });
 const login = mountLoginUi({ bar, api, say });
 byId<HTMLDivElement>('ps-bands').prepend(...floorTools.bands);
 
@@ -784,8 +787,8 @@ let shownTown = '';
 /** This page, for the plugin's count of open panes. */
 const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 /**
- * Whether the agent may have the frames (the ps account node's 「エージェントに映像を渡す」, in the
- * hub's status): the hub asks only while it is on, and the pane looks again before drawing.
+ * Whether the agent may have the frames (「エージェントに映像を渡す」 on the bar, kept by the hub, in its
+ * status): the hub asks only while it is on, and the pane looks again before drawing.
  */
 let sharesFrames = false;
 const answers = createPaneAnswers(api, page, {
@@ -842,6 +845,7 @@ const handlers: PaneHandlers = {
     feed.setFeed((status as PaneStatus).feed);
     records.setStatus(status as PaneStatus);
     login.setStatus(status as PaneStatus);
+    agentFrames.setStatus(status as PaneStatus);
     compare.setStatus(status as PaneStatus);
     setCameraHint(status as PaneStatus);
     flowTabs.setStatus(status);

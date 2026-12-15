@@ -6,7 +6,7 @@
 // record, replays at each time (hub.statesAt) and the pane draws it on its own copy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -22,7 +22,7 @@ import { FRAME_MAX_BYTES, FRAME_MAX_SIDE, FRAMES_MAX, frameBudget } from '../src
 import { fakeClock, fakeRed } from './helpers/fake-red.js';
 import { jpegOf, pngOf, pngSize } from './helpers/png.js';
 
-const SWITCH_OFF = 'ps account ノード（PS.com アカウント）の設定で「エージェントに映像を渡す」を入れて、デプロイしてください';
+const SWITCH_OFF = 'Physical Sandbox のペインのバーにある「エージェントに映像を渡す」を押して、オンにしてください';
 
 async function small(o: { framesTimeoutMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ps-tools-frames-'));
@@ -145,13 +145,33 @@ test('switch off: the tool tells the person to turn it on, and no frames request
   } finally { await s.close(); }
 });
 
-test('the switch is not kept across a restart: a new hub on the same folder starts with it off', async () => {
+test('the switch is kept in agent-frames.json across a restart (the pane\'s button, 2026-12-15); off when the file is missing or bad', async () => {
   const s = await small();
   try {
+    const file = join(s.hub.userDir, 'physical-sandbox', 'agent-frames.json');
+    const again = () => createHub(s.red.RED, { userDir: s.hub.userDir, settings: s.hub.settings, clock: fakeClock(), pollMs: 0 });
     s.hub.setAgentFrames(true);
-    const again = createHub(s.red.RED, { userDir: s.hub.userDir, settings: s.hub.settings, clock: fakeClock(), pollMs: 0 });
-    try { assert.equal(again.status().agentFrames, false); } finally { again.close(); }
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { on: true });
+    let h = again();
+    try { assert.equal(h.status().agentFrames, true, 'kept'); } finally { h.close(); }
+    s.hub.setAgentFrames(false);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { on: false });
+    h = again();
+    try { assert.equal(h.status().agentFrames, false); } finally { h.close(); }
+    for (const bad of ['not json', '{"on":"yes"}', '[true]', 'true']) {
+      writeFileSync(file, bad);
+      h = again();
+      try { assert.equal(h.status().agentFrames, false, bad); } finally { h.close(); }
+    }
   } finally { await s.close(); }
+});
+
+test('a hub whose folder has no agent-frames.json starts with the switch off', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-agent-frames-'));
+  mkdirSync(join(dir, 'physical-sandbox'), { recursive: true });
+  const red = fakeRed({ userDir: dir });
+  const hub = createHub(red.RED, { userDir: dir, settings: readSettings({}, { userDir: dir, env: {} }), clock: fakeClock(), pollMs: 0 });
+  try { assert.equal(hub.status().agentFrames, false); } finally { hub.close(); }
 });
 
 test('switch on but no pane open: the agent is told to open the editor (the link\'s words, then English)', async () => {
@@ -295,7 +315,7 @@ test('turning the switch off mid-session refuses the next call, and no request g
     const pane = openPane(s);
     given(await call(s.client, 'ps_pane_frames'));
     assert.equal(s.framesAsked().length, 1);
-    // the person turns it off (the ps account node's switch, deployed)
+    // the person turns it off (the pane's button)
     s.hub.setAgentFrames(false);
     assert.equal(refusal(await call(s.client, 'ps_pane_frames')), FRAMES_WORDS.switchOff);
     assert.equal(s.framesAsked().length, 1);

@@ -3,8 +3,8 @@
  * save over writes (the opened one), the two saves, the export, and the copies kept while PS.com
  * could not be reached (red, with 「再送信する」, and 「取り除く」 on each).
  *
- * What to do on a hit (衝突時) is under 再生; the agent's frames are the `ps account` node's switch,
- * and signing in is 「PS.com ログイン」 at the end of the bar. A record is opened here, or played by a
+ * What to do on a hit (衝突時) is under 再生; the agent's frames are 「エージェントに映像を渡す」 on the bar
+ * (agent-frames-ui.ts), and signing in is 「PS.com ログイン」 at the end of the bar. A record is opened here, or played by a
  * message to `ps out`. What plays and the hits are said in the bands over the picture (collisionLines, playingLine).
  *
  * Everything the pane shows here comes from the hub's retained status, so every pane shows the same.
@@ -33,7 +33,8 @@ export interface PaneStatus {
   defaultSite?: string;
   /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
   host?: string;
-  can?: { open?: boolean; trials?: boolean; pscom?: boolean; compare?: boolean };
+  /** `agent`: the pane shows 「エージェントに映像を渡す」 (Node-RED's hub; psbx's stage says false for now). */
+  can?: { open?: boolean; trials?: boolean; pscom?: boolean; compare?: boolean; agent?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
     mode: CollisionMode;

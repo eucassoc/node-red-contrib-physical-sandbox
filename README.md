@@ -21,7 +21,7 @@ npm i node-red-contrib-physical-sandbox
 ```
 
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
-nodes `ps in`, `ps out`, `ps trial` and `ps frames` (and the config node `ps account`). `ps out` is where a flow
+nodes `ps in`, `ps out`, `ps trial` and `ps frames`. `ps out` is where a flow
 sends into the pane, and `ps in` is where what the pane gives out comes into a flow, as Node-RED's `mqtt out` and
 `mqtt in`. The plugin never deploys flows and never does anything without a click.
 
@@ -38,7 +38,7 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
 floor", "Place…", "Placed…", "Record ▾"). The bar holds only what the hand does on the picture (the background, the floor,
 placing and moving robots), opening, playing and saving records ("Record ▾", with "On a hit" under its "Play"), and
-signing in to PS.com (at the end of the bar); the agent switch is in `ps account` (below). What plays, the hits and the copies PS.com does not have
+the agent switch "Give the agent the picture" (below), and "Sign in to PS.com" (at the end of the bar). What plays, the hits and the copies PS.com does not have
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
@@ -349,10 +349,6 @@ There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-to
 PS.com records and the agent all use it. Signed out, the pane's "Record ▾" only says that saves are kept on this
 computer.
 
-The `ps account` config node holds the agent switch "Share the pane's frames with the agent" (below), and shows
-what the agent plays now with "Stop", and "Go on" after a hit paused the play (both act at once). Signing in is
-not done there; its settings point to the pane's button.
-
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your
 copy is saved as a new record and the pane says so. A copy that can never go (it uses a robot only this
@@ -398,7 +394,7 @@ Limits of "this computer only":
 
 ### The pictures switch
 
-The switch "Share the pane's frames with the agent" in the settings of a `ps account` node is **off by default**: without a `ps account` node, or with the switch off and deployed, it is off. While it is **on** and deployed, the agent can ask for pictures of the pane (`ps_pane_frames`), and those pictures include the background photo or video. They go to the agent, and through it to the AI provider the agent runs on. This is the one place where pictures leave your machine. They are never sent to PS.com. With the switch off, nothing is sent and the tool is refused.
+The button "Give the agent the picture" on the pane's bar (right before "Sign in to PS.com") is **off by default**. Press it to turn it on (it turns amber) and again to turn it off; Node-RED keeps the choice in `<userDir>/physical-sandbox/agent-frames.json`, so it stays the same after a restart and in every pane. While it is **on**, the agent can ask for pictures of the pane (`ps_pane_frames`), and those pictures include the background photo or video. They go to the agent, and through it to the AI provider the agent runs on. This is the one place where pictures leave your machine. They are never sent to PS.com. With the switch off, nothing is sent and the tool is refused.
 
 ### No deploying
 
@@ -410,7 +406,7 @@ You ask Claude: 「OpenArm に盆踊りさせて」 (make OpenArm dance a bon od
 
 ## Privacy and limits
 
-- The background photo or video never leaves this computer, except while you turn on the `ps account` node's "Share the pane's frames with the agent" switch: then the pictures go to the connected agent and its AI provider (never to PS.com); and while you press the pane's "Send this picture to the flow" (a `ps frames` node deployed): then they go to this Node-RED's flows. Only the record (states and the scene's devices)
+- The background photo or video never leaves this computer, except while you turn on the pane's "Give the agent the picture" button: then the pictures go to the connected agent and its AI provider (never to PS.com); and while you press the pane's "Send this picture to the flow" (a `ps frames` node deployed): then they go to this Node-RED's flows. Only the record (states and the scene's devices)
   goes to PS.com, and only when you save.
 - When Node-RED's `adminAuth` is on, the textures of robots are not loaded (the shapes are).
 - An address typed in the pane is looked up by this browser in Geolonia's address data

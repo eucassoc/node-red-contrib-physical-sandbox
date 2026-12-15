@@ -111,20 +111,20 @@ test('GET /nodes lists the node sets with their types, enabled', async () => {
   assert.equal(status, 200);
   const sets = (JSON.parse(body) as any[]).filter((s) => s.module === 'node-red-contrib-physical-sandbox');
   const byName = Object.fromEntries(sets.map((s) => [s.name, s]));
-  for (const [name, type] of [['ps-in', 'ps in'], ['ps-out', 'ps out'], ['ps-account', 'ps account'], ['ps-frames', 'ps frames'], ['ps-trial', 'ps trial']]) {
+  for (const [name, type] of [['ps-in', 'ps in'], ['ps-out', 'ps out'], ['ps-frames', 'ps frames'], ['ps-trial', 'ps trial']]) {
     const set = byName[name];
     assert.ok(set, `no node set ${name} in ${body}`);
     assert.equal(set.err, undefined, `${name}: ${JSON.stringify(set.err)}`);
     assert.equal(set.enabled, true);
     assert.deepEqual(set.types, [type]);
   }
-  assert.deepEqual(Object.keys(byName).sort(), ['ps-account', 'ps-frames', 'ps-in', 'ps-out', 'ps-trial'], 'these five and no other');
+  assert.deepEqual(Object.keys(byName).sort(), ['ps-frames', 'ps-in', 'ps-out', 'ps-trial'], 'these four and no other (ps account went, 2026-12-15)');
 });
 
 test('the editor gets the templates and help of both nodes', async () => {
   const { status, body } = await get('/nodes', 'text/html');
   assert.equal(status, 200);
-  for (const type of ['ps in', 'ps out', 'ps account', 'ps frames', 'ps trial']) {
+  for (const type of ['ps in', 'ps out', 'ps frames', 'ps trial']) {
     assert.match(body, new RegExp(`RED\\.nodes\\.registerType\\(\\s*['"]${type}['"]`));
     assert.match(body, new RegExp(`data-template-name="${type}"`));
     assert.match(body, new RegExp(`data-help-name="${type}"`));
@@ -138,7 +138,7 @@ async function getLang(path: string, lang: string, accept = 'application/json'):
 }
 
 test('each node\'s catalog and help come in Japanese and in English', async () => {
-  for (const name of ['ps-in', 'ps-out', 'ps-account', 'ps-frames', 'ps-trial']) {
+  for (const name of ['ps-in', 'ps-out', 'ps-frames', 'ps-trial']) {
     const catalogs: Record<string, any> = {};
     for (const lang of ['ja', 'en-US']) {
       catalogs[lang] = JSON.parse(await getLang(`/nodes/node-red-contrib-physical-sandbox/${name}/messages?lng=${lang}`, lang));

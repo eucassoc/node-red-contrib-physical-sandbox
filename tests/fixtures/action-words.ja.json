@@ -28,6 +28,7 @@
   "noRecord": "記録か、PS.com の記録の名前（handle/name）を指定してください",
   "noEpisode": "その試験の回は見つかりませんでした",
   "badCollisionMode": "衝突時は off・notify・stopRobot・stopAll のどれかを指定してください",
+  "badAgentFrames": "「エージェントに映像を渡す」は {\"on\": true} か {\"on\": false} で指定してください",
   "offline": "PS.com に接続できませんでした",
   "signIn": "PS.com にログインしてください",
   "notFound": "記録が見つかりませんでした",

@@ -14,7 +14,7 @@ const helper = require('node-red-node-test-helper');
 before(() => helper.init(require.resolve('node-red')));
 afterEach(async () => { await helper.unload(); });
 
-const NODES = ['ps-in', 'ps-out', 'ps-account', 'ps-frames', 'ps-trial'] as const;
+const NODES = ['ps-in', 'ps-out', 'ps-frames', 'ps-trial'] as const;
 const japanese = /[぀-ヿ一-鿿]/;
 
 function flatten(o: Record<string, any>, prefix = ''): Record<string, string> {

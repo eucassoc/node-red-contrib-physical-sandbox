@@ -1,16 +1,15 @@
 // What to do on a hit is the pane's one 衝突時 (the hub's own setting): the robots ps out brings in
 // from MQTT follow it, and no node has a setting of its own. A stop of a ps out robot holds it where
 // it hit: its later states are kept in the record but not shown, until one would not hit, a
-// `release` message, or a deploy. The agent's frames are the ps account node's switch.
+// `release` message, or a deploy.
 import { test, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import psInNode from '../src/nodes/ps-in.js';
 import psOutNode from '../src/nodes/ps-out.js';
-import psAccountNode from '../src/nodes/ps-account.js';
 import { createHub } from '../src/plugin/hub.js';
 import { readSettings } from '../src/plugin/settings.js';
 import { fakeClock, fakeRed } from './helpers/fake-red.js';
@@ -37,7 +36,7 @@ async function realHub() {
 }
 
 function withHub(hub: unknown) {
-  return [psInNode, psOutNode, psAccountNode].map((fn) => (red: any) => {
+  return [psInNode, psOutNode].map((fn) => (red: any) => {
     red._ = catalogUnderscore('ja');
     red.plugins.get = (id: string) => (id === 'physical-sandbox' && hub ? { type: 'physical-sandbox', hub } : undefined);
     return fn(red);
@@ -125,32 +124,15 @@ test('ps out robots under the pane\'s 知らせるだけ are told and not stoppe
   }
 });
 
-// ---- ps account: the agent's frames ----
-
-test('ps account\'s switch lets the agent have the frames while deployed; off by default and when it goes', async () => {
-  const { hub } = await realHub();
-  await helper.load(withHub(hub), [{ id: 'acc', type: 'ps account', name: '' }]);
-  assert.equal(hub.status().agentFrames, false, 'off by default');
-  await helper.unload();
-  await helper.load(withHub(hub), [{ id: 'acc', type: 'ps account', name: '', agentFrames: true }, { id: 'acc2', type: 'ps account', name: '', agentFrames: false }]);
-  assert.equal(hub.status().agentFrames, true, 'one switched on is enough');
-  await helper.unload();
-  assert.equal(hub.status().agentFrames, false);
-  hub.close();
-});
-
 // ---- the editor ----
 
 const html = (name: string) => readFileSync(join(repoRoot, 'src', 'nodes', `${name}.html`), 'utf8');
 
-test('ps in and ps out have no hit setting (the pane\'s 衝突時); ps account has the agent switch and the agent\'s play, no sign-in', () => {
+test('ps in and ps out have no hit setting (the pane\'s 衝突時); there is no ps account node any more (2026-12-15)', () => {
   for (const name of ['ps-in', 'ps-out']) {
     assert.doesNotMatch(html(name), /collision|<option/, `${name}: no hit setting`);
   }
-  const account = html('ps-account');
-  assert.match(account, /agentFrames: \{ value: false \}/);
-  for (const id of ['node-config-input-agentFrames', 'ps-account-playing', 'ps-account-stop', 'ps-account-resume']) assert.match(account, new RegExp(`id="${id}"`), id);
-  assert.doesNotMatch(account, /siteReset|scene\/site/, 'no site in the settings');
-  assert.doesNotMatch(account, /login\/(start|poll|logout|status)|ps-account-login|ps-account-logout/, 'signing in is the pane\'s');
-  assert.match(account, /data-i18n="ps-account\.tip\.signIn"/);
+  for (const file of ['ps-account.html', 'ps-account.ts']) assert.equal(existsSync(join(repoRoot, 'src', 'nodes', file)), false, file);
+  const nodes = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))['node-red'].nodes;
+  assert.equal(Object.hasOwn(nodes, 'ps-account'), false);
 });

@@ -847,6 +847,15 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ status: hub.status() });
   }));
 
+  // ---- 「エージェントに映像を渡す」 (2026-12-15, moved from the ps account node): the pane's button, kept in agent-frames.json ----
+
+  app.post(`${P}/agent-frames`, write, jsonBody, handle((req, res) => {
+    const on = req.body?.on;
+    if (typeof on !== 'boolean') throw new Answer(400, WORDS.badAgentFrames, 'bad-agent-frames');
+    hub.setAgentFrames(on);
+    res.json({ status: hub.status() });
+  }));
+
   // ---- the pane's tabs: the scene of another flow tab is shown ----
 
   app.post(`${P}/flow/show`, write, jsonBody, handle((req, res) => {
@@ -855,7 +864,7 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ status: hub.status() });
   }));
 
-  // ---- what the pane is now (its site, what plays, the hits): shown in the ps account node's settings ----
+  // ---- what the pane is now (its site and its status): a read for scripts and tests ----
 
   app.get(`${P}/pane/status`, read, handle((req, res) => { res.json({ site: hub.scene().site, status: hub.status() }); }));
 }

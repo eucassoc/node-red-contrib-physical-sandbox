@@ -117,8 +117,9 @@ export interface Status {
    * ways to open a record (a file, the datasets; 0.8.0), which `stream/play` plays. `pscom`: the hub
    * reads PS.com's records itself, so the pane offers マイカタログ (`GET records/mine`, one's own),
    * opening one by its name (`stream/play {ref}`) and comparing with one (`GET records/get`).
+   * `agent`: the pane shows 「エージェントに映像を渡す」, which posts `agent-frames {on}` (2026-12-15).
    */
-  can: { open: boolean; compare: boolean; trials: boolean; pscom: boolean };
+  can: { open: boolean; compare: boolean; trials: boolean; pscom: boolean; agent: boolean };
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -213,8 +214,6 @@ export interface Hub {
   useLiveSource(source: string): { release(): void };
   /** Free the robots a `ps out` node's stops hold (its `release` message); whether there were any. */
   releaseStopsOf(source: string): boolean;
-  /** A `ps account` node's switch: the agent may have the frames while any one deployed has it on. */
-  useAgentFrames(id: string, on: boolean): () => void;
   /**
    * A `ps frames` node: while it is deployed the panes are told to offer their picture (status
    * `feed`), and `deliver` is handed each picture a pane sends, no sooner than its `fps` allows.
@@ -294,6 +293,10 @@ export interface Hub {
   afterSaves<T>(fn: () => T): Promise<T>;
   /** Whether the scene's floor is the opened record's: the corners must then be clicked in its order. */
   floorIsKnown(): boolean;
+  /**
+   * The pane's 「エージェントに映像を渡す」: whether the agent may have the pane's picture. Kept in
+   * `<userDir>/physical-sandbox/agent-frames.json` (`{ "on": … }`), read at start (off when missing or bad).
+   */
   setAgentFrames(on: boolean): void;
   /** Send the kept copies (at start, after a login, on 再送信する), after any save under way (one at a time with saves). */
   sendUnsent(): Promise<SendAllResult>;
@@ -1343,10 +1346,26 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   let opened: Opened | null = null;
   let openedFloor: string | null = null;
-  /** The agent's frames: switched on here (setAgentFrames), or by a ps account node deployed with its switch on. */
-  let agentFramesSet = false;
-  const agentFramesBy = new Set<string>();
-  const agentFramesOn = () => agentFramesSet || agentFramesBy.size > 0;
+  /** The agent's frames: the pane's button 「エージェントに映像を渡す」 (setAgentFrames), kept in agent-frames.json. */
+  const agentFramesFile = join(root, 'agent-frames.json');
+  let agentFramesSet = readAgentFrames();
+  const agentFramesOn = () => agentFramesSet;
+  function readAgentFrames(): boolean {
+    try { return JSON.parse(readFileSync(agentFramesFile, 'utf8'))?.on === true; } catch { return false; }
+  }
+  function setAgentFrames(on: boolean): void {
+    agentFramesSet = on === true;
+    mkdirSync(root, { recursive: true });
+    const tmp = `${agentFramesFile}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify({ on: agentFramesSet }) + '\n');
+      renameSync(tmp, agentFramesFile);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      RED.log?.warn?.(`physical-sandbox: agent-frames.json: ${(e as Error)?.message ?? e}`);
+    }
+    publishStatus();
+  }
   /** The `ps frames` nodes deployed, by id: their settings, what they are handed, and when the next picture is due for each. */
   const feeds = new Map<string, { fps: number; maxSide: number; deliver: (frame: FeedFrame) => void; due: number | null }>();
   function feedNow(): Status['feed'] {
@@ -1481,7 +1500,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       flows: flowList(),
       shown,
       feed: feedNow(),
-      can: { open: true, compare: true, trials: true, pscom: true },
+      can: { open: true, compare: true, trials: true, pscom: true, agent: true },
     };
   }
 
@@ -1849,12 +1868,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     rebase,
     afterSaves,
     floorIsKnown: () => openedFloor !== null && openedFloor === cornersKey(scene.floor),
-    setAgentFrames: (on) => { agentFramesSet = on === true; publishStatus(); },
-    useAgentFrames(id, on) {
-      if (on) agentFramesBy.add(id); else agentFramesBy.delete(id);
-      publishStatus();
-      return () => { if (agentFramesBy.delete(id)) publishStatus(); };
-    },
+    setAgentFrames,
     useFeed,
     takeFrame,
     latestStates: () => snapshot(),

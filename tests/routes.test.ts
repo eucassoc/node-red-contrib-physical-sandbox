@@ -118,6 +118,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['GET', '/physical-sandbox/trials', 'flows.read'],
       ['GET', '/physical-sandbox/trials/record', 'flows.read'],
       ['POST', '/physical-sandbox/collision/mode', 'flows.write'],
+      ['POST', '/physical-sandbox/agent-frames', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
       ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
@@ -1068,15 +1069,39 @@ test('a JSON body Node-RED did not read (text/plain) is read here; one that is n
   } finally { await s.close(); }
 });
 
-test('the pane has no route for the agent switch, nor the old scene/collision (the hit setting is collision/mode, 2026-12-15)', async () => {
+test('the pane has no old scene/collision (the hit setting is collision/mode, 2026-12-15)', async () => {
   const s = await setup();
   try {
-    for (const [path, body] of [['/physical-sandbox/pane/agent-frames', { on: true }], ['/physical-sandbox/scene/collision', { mode: 'stopAll' }]] as const) {
-      const r = await s.call('POST', path, body);
-      assert.equal(r.status, 404, path);
-    }
-    assert.equal(s.hub.status().agentFrames, false);
+    const r = await s.call('POST', '/physical-sandbox/scene/collision', { mode: 'stopAll' });
+    assert.equal(r.status, 404);
     assert.equal(s.hub.collisionMode(), 'notify');
+  } finally { await s.close(); }
+});
+
+test('POST agent-frames is the pane\'s 「エージェントに映像を渡す」: kept in agent-frames.json, in the status; anything but a boolean is refused in both languages', async () => {
+  const s = await setup();
+  try {
+    assert.equal(s.hub.status().agentFrames, false, 'off by default');
+    assert.equal(s.hub.status().can.agent, true, 'this hub offers the button');
+    let r = await s.call('POST', '/physical-sandbox/agent-frames', { on: true });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.status.agentFrames, true);
+    assert.equal(s.hub.status().agentFrames, true);
+    assert.deepEqual(JSON.parse(readFileSync(join(s.userDir, 'physical-sandbox', 'agent-frames.json'), 'utf8')), { on: true });
+    assert.equal(s.red.retained('ps-pane/status').agentFrames, true);
+    for (const body of [{}, { on: 'yes' }, { on: 1 }]) {
+      r = await s.call('POST', '/physical-sandbox/agent-frames', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json.reason, 'bad-agent-frames');
+      assert.equal(r.json.error, WORDS.badAgentFrames);
+      assert.deepEqual(r.json.message, PLAIN.badAgentFrames);
+    }
+    assert.equal(s.hub.status().agentFrames, true, 'a refused body changes nothing');
+    r = await s.call('POST', '/physical-sandbox/agent-frames', { on: false });
+    assert.equal(r.json.status.agentFrames, false);
+    assert.equal(s.red.retained('ps-pane/status').agentFrames, false);
+    // the old place under pane/ is not one
+    assert.equal((await s.call('POST', '/physical-sandbox/pane/agent-frames', { on: true })).status, 404);
   } finally { await s.close(); }
 });
 
@@ -1164,7 +1189,7 @@ test('GET trials lists the episodes of the trial folders; trials/record gives on
   } finally { await s.close(); }
 });
 
-test('GET pane/status gives the ps account settings what the pane is now: its site, the plugin\'s site, what plays, the hits', async () => {
+test('GET pane/status gives what the pane is now: its site, the plugin\'s site, what plays, the hits', async () => {
   const s = await setup();
   try {
     let r = await s.call('GET', '/physical-sandbox/pane/status');
