@@ -282,14 +282,14 @@ export function mountRecordsUi(opts: {
     void api.post('collision/mode', { mode: collisionSelect.value }).catch(fail);
   });
   // The episodes of the trials the hub lists, one opened by choosing it: a list under 再生 as 衝突時 is,
-  // titled 「試験の回を開く…」 (shown once the hub lists one)
+  // titled 「試験の回を開く…」 — **only while an episode of a trial is the record open** (2026-12-15, the owner:
+  // 「試験の記録を開いていない時に出さない」), to go from one episode to another
   const trialsBlock = el('div', 'ps-row ps-trials');
   const episodeSelect = el('select', 'ps-select');
   episodeSelect.name = 'episode';
   episodeSelect.hidden = true;
   onChosen(episodeSelect, () => episodes, openEpisode);
   trialsBlock.append(episodeSelect);
-  const trialsRow = trialsBlock;
   const exportRow = el('div', 'ps-row');
   exportRow.append(exportButton);
   const playBlock = el('div', 'ps-play-block');
@@ -314,6 +314,14 @@ export function mountRecordsUi(opts: {
   }
 
   let episodes: Episode[] = [];
+  /** Whether the record open is an episode of a trial the hub lists (opened as `<trial> #<n>`). */
+  const episodeOpen = (): boolean => {
+    const opened = status?.opened;
+    return Boolean(opened && 'file' in opened && episodes.some((e) => `${e.trial} #${e.episode}` === opened.file));
+  };
+  function showTrials(): void {
+    trialsBlock.hidden = !trialsOffered(status) || !episodeOpen();
+  }
   let episodesAsked = -Infinity;
   const EPISODES_EVERY_MS = 5000;
   const OWN_EVERY_MS = 30000; // PS.com is asked: not at every status
@@ -323,8 +331,7 @@ export function mountRecordsUi(opts: {
     episodesAsked = Date.now();
     episodes = await listEpisodes(api);
     fillList(episodeSelect, 'trialEpisodes', episodes, episodeLine);
-    // None yet: the row takes no room under 再生 (6px between parts, 2026-12-15)
-    trialsBlock.hidden = episodes.length === 0;
+    showTrials();
   }
 
   let ownRows: OwnRecord[] = [];
@@ -589,7 +596,7 @@ export function mountRecordsUi(opts: {
     if (status.collision) collisionSelect.value = status.collision.mode;
     recordingRow.hidden = !opened && !status.recorded;
     exportRow.hidden = recordingRow.hidden;
-    if (!trialsOffered(status)) trialsRow.hidden = true;
+    showTrials();
     // The list is asked for again now and then: a trial may have been run since
     if (trialsOffered(status) && Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
     unsentBox.hidden = unsent.length === 0;

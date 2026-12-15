@@ -51,18 +51,18 @@ test('on psbx with a record open, 再生 has under it the record, ステージ�
   try {
     await m.listed();
     assert.deepEqual(m.order(), [
-      'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord',
+      'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'recording', 'clearRecording', 'exportRecord',
       'myCatalog', 'openRecord',
     ]);
     assert.equal(m.menu.querySelector('[data-word="recordsMore"], .ps-more'), null, 'no その他…');
   } finally { await m.done(); }
 });
 
-test('with no record open and nothing recorded, 再生 stands with the trials only, and says to open a record first', async () => {
+test('with no record open and nothing recorded, 再生 stands alone, and says to open a record first', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 0 });
   try {
     await m.listed();
-    assert.deepEqual(m.order(), ['playAgain', 'select:episode', 'myCatalog', 'openRecord']);
+    assert.deepEqual(m.order(), ['playAgain', 'myCatalog', 'openRecord']);
     (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
     assert.deepEqual(m.said, [word('playOpenFirst')]);
     assert.equal(m.posted.length, 0);
@@ -100,7 +100,7 @@ test('on Node-RED a record opened by a ps play node is played again from 記録 
   const m = mounted({ recorded: 2, opened: { ref: 'taro/a', version: '1', own: true }, playing: null, login: { signedIn: true, handle: 'taro' }, can: { compare: true, trials: true }, collision: { mode: 'off', pairs: [], stopped: [], paused: false } });
   try {
     await m.listed();
-    assert.deepEqual(m.order(), ['playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord']);
+    assert.deepEqual(m.order(), ['playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'recording', 'clearRecording', 'exportRecord']);
     (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
     assert.deepEqual(m.posted, [['stream/play', { replay: true, position: true, motion: true }]]);
   } finally { await m.done(); }
@@ -126,4 +126,18 @@ test('the words are PS.com\'s', () => {
   assert.equal(word('playOpenFirst'), '先に記録を開いてください');
   assert.equal(word('collisionTitle'), '衝突時');
   setLang(null);
+});
+
+// 2026-12-15 (the owner): 「試験の回を開く」は試験の記録を開いていない時に出さない
+test('試験の回を開く stands under 再生 only while an episode of a trial is the record open', async () => {
+  const m = mounted({ ...PSBX, opened: { file: 'pick #0' } });
+  try {
+    await m.listed();
+    assert.deepEqual(m.order(), [
+      'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord',
+      'myCatalog', 'openRecord',
+    ]);
+    m.ui.setStatus({ ...PSBX, opened: { file: 'a.record.json' } } as any);
+    assert.ok(!m.order().includes('select:episode'), 'another record: not shown');
+  } finally { await m.done(); }
 });
