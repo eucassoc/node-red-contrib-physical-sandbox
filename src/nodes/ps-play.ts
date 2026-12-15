@@ -1,6 +1,10 @@
 /**
  * The "ps play" node: plays a record out as messages.
  *
+ * Deprecated in 0.8.0 and gone in the next version: a record is opened and played with the pane's
+ * 記録 ▾, or by a message to `ps out` (`record`, `ref`, `{trial, episode}`), and its states come out
+ * of `ps in`. Until then it loads and works as before, and says so once at each deploy.
+ *
  * The record is the node's own (`inline`: its JSON in the node's settings) or a PS.com record
  * (`record`: `handle/name[:version]`, read through the plugin's client at the first start after a
  * deploy and kept until the next one). Its state messages go out in time, by the hub's clock: each
@@ -91,6 +95,8 @@ export default function psPlayNode(RED: NodeAPI): void {
   function PsPlay(this: Node, config: PsPlayDef): void {
     RED.nodes.createNode(this, config);
     const node = this;
+    // Going in the next version (0.8.0): the pane's 記録 ▾ and ps out take its place. Said once a deploy
+    node.warn((RED as any)._('ps-play.moved'));
     const source = config.source === 'record' ? 'record' : 'inline';
     const ref = typeof config.ref === 'string' ? config.ref.trim() : '';
 
@@ -163,7 +169,7 @@ export default function psPlayNode(RED: NodeAPI): void {
       // The position: the pane stands as the record first, its site and robots the record's
       if (send.position && typeof hub.open === 'function') {
         // A record the message handed in (msg.record) is opened under its own name
-        const file = (given && typeof record.name === 'string' && record.name) || config.name || (RED as any)._('ps-play.palette');
+        const file = (given && typeof record.name === 'string' && record.name) || config.name || 'ps play';
         hub.open(record, fetchedFrom && source === 'record' && !given ? { ...fetchedFrom, record } : { file, record });
       }
       // Without the position, what stands in the pane stays: each robot of the record moves one of
@@ -309,7 +315,7 @@ export default function psPlayNode(RED: NodeAPI): void {
 
     // Listed for its button in the editor (plays/command), which starts and stops it as a start or stop message does
     const unlist = hubOf()?.registerPlay?.(node.id, {
-      label: () => config.name || (source === 'record' && ref ? ref : (RED as any)._('ps-play.palette')),
+      label: () => config.name || (source === 'record' && ref ? ref : 'ps play'),
       playing: () => playing,
       command: (command) => { node.receive({ payload: command }); },
     });

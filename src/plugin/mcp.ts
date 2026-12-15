@@ -70,7 +70,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     description: 'The status of Physical Sandbox in this Node-RED: whether it is signed in to PS.com, the scene (its site and the ids of its devices), '
       + 'whether the person lets agents have the pane\'s picture (agentFrames), how many saved records are still waiting to reach PS.com (unsent), '
       + 'and how many Node-RED editors and Physical Sandbox panes are open in a browser (editors, panes; "unknown" when that cannot be asked). '
-      + 'Each Node-RED flow tab that holds ps play or ps in nodes has a scene of its own: flows lists them ({id, label}) and shown is the one the pane shows now '
+      + 'Each Node-RED flow tab that holds ps in, ps out or ps play nodes has a scene of its own: flows lists them ({id, label}) and shown is the one the pane shows now '
       + '(null: no flow tab has one yet). Every tool works on the scene shown; the person changes it with the tabs in the pane, and a ps play that starts shows its own. '
       + 'Reading the flows and proposing a flow need an editor; the picture (ps_pane_frames) needs a pane and agentFrames on.',
   }, async () => {

@@ -1,0 +1,26 @@
+<script type="text/html" data-help-name="ps out">
+  <p>Into the Physical Sandbox pane: <code>ps/&lt;site&gt;/&lt;id&gt;/&lt;kind&gt;</code> messages, for example from <code>mqtt in</code>, and records to play. It has no output: what the pane gives out comes out of <code>ps in</code>.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>topic <span class="property-type">string</span></dt>
+    <dd><code>ps/&lt;site&gt;/&lt;id&gt;/state</code>, <code>command</code> or <code>event</code></dd>
+    <dt>payload <span class="property-type">object | string | buffer</span></dt>
+    <dd>A JSON object, with <code>at</code> (milliseconds) or without: <code>at</code> may be left out, and the node then gives it the time it took the message. An <code>at</code> given is used as spacing only: the pane shows the last state to come, past or future, and keeps each robot's spacing on the time it took the first one. An <code>at</code> that is not a number is not read. Any Output setting of <code>mqtt in</code> works: a parsed object, a string or a Buffer.</dd>
+    <dt class="optional">retain <span class="property-type">boolean</span></dt>
+    <dd>A message the broker kept moves the robots in the pane but is not kept as part of the opened record.</dd>
+    <dt class="optional">topic: release</dt>
+    <dd>A message whose <code>topic</code> is <code>release</code> lets the robots that a stop holds go on (it is not passed to the pane).</dd>
+    <dt class="optional">record <span class="property-type">object | string</span></dt>
+    <dd>A record, or the path of a record's file on this computer (as <code>ps trial</code> sends it): opened and played in the pane, as <b>Record ▾</b> does.</dd>
+    <dt class="optional">ref <span class="property-type">string</span></dt>
+    <dd>A PS.com record, <code>handle/name</code> or <code>handle/name:version</code>: opened and played in the pane.</dd>
+    <dt class="optional">trial, episode</dt>
+    <dd>An episode of a trial run on this computer (a <code>ps trial</code> node's): opened and played in the pane.</dd>
+    <dt class="optional">loop, speed, position, motion</dt>
+    <dd>With a record: play in a loop, at a speed; <code>position: false</code> or <code>motion: false</code> does not send that part to the pane. <code>record</code>, <code>ref</code>, <code>trial</code> and <code>episode</code> may also be under <code>payload</code>.</dd>
+  </dl>
+  <h3>Details</h3>
+  <p>A message that cannot be read is dropped and turns the status yellow. The status also says, in yellow, why the pane did not show a message: another site's than the pane's, nothing to move, a robot that a stop holds, no robot of that name in the pane, or a play under way that writes over it. It goes blank with the next message the pane shows. With a <b>Site</b>, only that site's messages are taken; a site that is not a site name takes nothing and turns the status red.</p>
+  <p>A record played says so in green; one that cannot be opened says why in red (a <code>catch</code> node hears it). The play shows the scene of this node's flow tab first. What it plays comes out of <code>ps in</code>.</p>
+  <p>What to do when a robot this node brings in hits another is the pane's <b>On a hit</b> (under <b>Record ▾</b>). On a stop, the robot is held in the pane where it hit; states that come while it is held are recorded but not shown. It goes on from its next state that would not hit, from a <code>release</code> message, or from a deploy.</p>
+</script>

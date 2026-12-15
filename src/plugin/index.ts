@@ -52,6 +52,8 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
       hub.close();
     },
     hub,
+    // The pane's own actions, for a node that does what the pane does (ps out plays a record as 記録 ▾ does)
+    actions,
   };
   RED.plugins.registerPlugin(PLUGIN_ID, definition);
   // After each deploy: the flow tabs' labels are read again, and a shown tab with no PS node left gives way

@@ -8,31 +8,21 @@
       return length >= 1 && length <= 80 && !/[\/+#\u0000-\u001f\u007f]/.test(s) && s.charAt(0) !== '$'
         && s !== '__proto__' && s !== 'constructor' && s !== 'prototype';
     }
+    // 0.8.0: what the pane gives out, with no input (as mqtt in); its input of 0.7 is ps out's.
+    // What to do on a hit is the pane's one setting (記録 ▾, under 再生).
     RED.nodes.registerType('ps in', {
       category: 'physical sandbox',
       color: '#c7e9c0',
       defaults: {
         name: { value: '' },
         site: { value: '', validate: isSite },
-        account: { value: '', type: 'ps account', required: false },
-        // What to do when a robot this node moves hits another; a node from 0.5.2 has none: the hub's kept one (shown when edited)
-        collision: { value: 'notify', validate: function (v) { return v === undefined || ['off', 'notify', 'stopRobot', 'stopAll'].indexOf(v) >= 0; } },
       },
-      inputs: 1,
+      inputs: 0,
       outputs: 2,
       outputLabels: function (index) { return this._(index === 0 ? 'ps-in.outputs.messages' : 'ps-in.outputs.events'); },
       icon: 'font-awesome/fa-cube',
       paletteLabel: function () { return this._('ps-in.palette'); },
       label: function () { return this.name || (this.site ? this._('ps-in.palette') + ' ' + this.site : this._('ps-in.palette')); },
-      oneditprepare: function () {
-        // A node from 0.5.2 has no setting of its own: it is the hub's kept one (collision.json) until saved
-        if (this.collision === undefined || this.collision === '') {
-          $.getJSON('physical-sandbox/pane/status').then(function (a) {
-            var mode = a && a.status && a.status.collision && a.status.collision.mode;
-            if (mode) $('#node-input-collision').val(mode);
-          });
-        }
-      },
     });
   })();
 </script>
@@ -43,21 +33,8 @@
     <input type="text" id="node-input-site" data-i18n="[placeholder]ps-in.placeholder.site">
   </div>
   <div class="form-row">
-    <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="ps-in.label.account"></span></label>
-    <input type="text" id="node-input-account">
-  </div>
-  <div class="form-row">
-    <label for="node-input-collision"><i class="fa fa-exclamation-triangle"></i> <span data-i18n="ps-in.label.collision"></span></label>
-    <select id="node-input-collision" style="width:70%">
-      <option value="off" data-i18n="ps-in.collision.off"></option>
-      <option value="notify" data-i18n="ps-in.collision.notify"></option>
-      <option value="stopRobot" data-i18n="ps-in.collision.stopRobot"></option>
-      <option value="stopAll" data-i18n="ps-in.collision.stopAll"></option>
-    </select>
-  </div>
-  <div class="form-tips" style="margin-bottom:12px" data-i18n="ps-in.tip.collision"></div>
-  <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-in.label.name"></span></label>
     <input type="text" id="node-input-name" data-i18n="[placeholder]ps-in.placeholder.name">
   </div>
+  <div class="form-tips" data-i18n="ps-in.tip.inputs"></div>
 </script>

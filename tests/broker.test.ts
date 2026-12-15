@@ -1,4 +1,4 @@
-// A round trip through a real broker: `ps play` → `mqtt out` → aedes → `mqtt in` → `ps in` → the
+// A round trip through a real broker: `ps play` → `mqtt out` → aedes → `mqtt in` → `ps out` → the
 // hub, with Node-RED's own MQTT nodes, for each Output setting of `mqtt in` (an object, text, a Buffer);
 // and with a real hub, a played record coming back through the broker is not kept as live.
 import { test, after, afterEach, before } from 'node:test';
@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { Aedes } from 'aedes';
 import psInNode from '../src/nodes/ps-in.js';
 import psPlayNode from '../src/nodes/ps-play.js';
+import psOutNode from '../src/nodes/ps-out.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,9 +42,9 @@ after(async () => {
   await new Promise<void>((done) => server.close(() => done()));
 });
 
-/** The nodes (with `hub` as the plugin's) and the flow: ps play → mqtt out → broker → mqtt in → ps in → helper. */
+/** The nodes (with `hub` as the plugin's) and the flow: ps play → mqtt out → broker → mqtt in → ps out, and a helper beside it. */
 function roundTrip(hub: unknown, datatype: string, play: Record<string, unknown> = { source: 'inline', record: JSON.stringify(record), ref: '' }) {
-  const nodes = [mqttNode, psInNode, psPlayNode].map((fn) => (red: any) => {
+  const nodes = [mqttNode, psInNode, psOutNode, psPlayNode].map((fn) => (red: any) => {
     red.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub } : undefined);
     return fn(red);
   });
@@ -51,8 +52,8 @@ function roundTrip(hub: unknown, datatype: string, play: Record<string, unknown>
     { id: 'b', type: 'mqtt-broker', broker: '127.0.0.1', port: String(port), clientid: '', autoConnect: true, usetls: false, protocolVersion: '4', keepalive: '60', cleansession: true },
     { id: 'play', type: 'ps play', loop: false, speed: 1, wires: [['out']], ...play },
     { id: 'out', type: 'mqtt out', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
-    { id: 'in', type: 'mqtt in', broker: 'b', topic: 'ps/#', qos: '0', datatype, inputs: 0, wires: [['psin']] },
-    { id: 'psin', type: 'ps in', site: '', wires: [['seen']] },
+    { id: 'in', type: 'mqtt in', broker: 'b', topic: 'ps/#', qos: '0', datatype, inputs: 0, wires: [['psout', 'seen']] },
+    { id: 'psout', type: 'ps out', site: '', wires: [] },
     { id: 'seen', type: 'helper' },
   ]] as const;
 }
@@ -78,7 +79,7 @@ const record = {
 };
 
 for (const datatype of ['auto-detect', 'utf8', 'buffer']) {
-  test(`ps play → mqtt out → broker → mqtt in (${datatype}) → ps in: the hub gets the same states`, { timeout: 10_000 }, async () => {
+  test(`ps play → mqtt out → broker → mqtt in (${datatype}) → ps out: the hub gets the same states`, { timeout: 10_000 }, async () => {
     const pushed: { message: any; from: string; retained?: boolean }[] = [];
     const hub = {
       clock: realClock,
@@ -102,13 +103,13 @@ for (const datatype of ['auto-detect', 'utf8', 'buffer']) {
     assert.equal(played.length, 4);
     assert.deepEqual(heard.map((p) => p.message), played, 'the same messages, in the same order');
     assert.deepEqual(heard.map((p) => p.retained), [false, false, false, false]);
-    assert.equal(seen.length, 4, 'and on out of ps in');
+    assert.equal(seen.length, 4, 'and out of mqtt in');
     const kind = datatype === 'buffer' ? 'buffer' : datatype === 'utf8' ? 'string' : 'object';
     assert.ok(seen.every((m) => (kind === 'buffer' ? Buffer.isBuffer(m.payload) : typeof m.payload === kind)), `${kind} payloads`);
   });
 }
 
-test('a record played out through the broker and back into ps in (twice as fast) moves the pane but is not kept: saving over changes nothing', { timeout: 20_000 }, async () => {
+test('a record played out through the broker and back into ps out (twice as fast) moves the pane but is not kept: saving over changes nothing', { timeout: 20_000 }, async () => {
   const fake = await new FakePsCom().start();
   fake.seed('ada', 'walk', '1', record);
   const userDir = mkdtempSync(join(tmpdir(), 'ps-broker-'));
@@ -156,5 +157,43 @@ test('a record played out through the broker and back into ps in (twice as fast)
     hub.close();
     await red.close();
     await fake.stop();
+  }
+});
+
+test('a record the pane plays goes out of ps in, through the broker and back into ps out: it moves the pane but is not kept twice', { timeout: 20_000 }, async () => {
+  const userDir = mkdtempSync(join(tmpdir(), 'ps-broker-'));
+  const settings = readSettings({ localMachineDirs: [] }, { userDir, env: {} });
+  const red = fakeRed({ userDir });
+  const hub = createHub(red.RED, { userDir, settings, pollMs: 0 });
+  try {
+    const nodes = [mqttNode, psInNode, psOutNode].map((fn) => (r: any) => {
+      r.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub } : undefined);
+      return fn(r);
+    });
+    const subscribed = new Promise<void>((done) => broker.once('subscribe', () => done()));
+    await helper.load(nodes, [
+      { id: 'b', type: 'mqtt-broker', broker: '127.0.0.1', port: String(port), clientid: '', autoConnect: true, usetls: false, protocolVersion: '4', keepalive: '60', cleansession: true },
+      { id: 'psin', type: 'ps in', site: '', wires: [['pub'], []] },
+      { id: 'pub', type: 'mqtt out', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
+      { id: 'sub', type: 'mqtt in', broker: 'b', topic: 'ps/#', qos: '0', datatype: 'auto-detect', inputs: 0, wires: [['psout', 'seen']] },
+      { id: 'psout', type: 'ps out', site: '', wires: [] },
+      { id: 'seen', type: 'helper' },
+    ]);
+    await subscribed;
+    const seen: any[] = [];
+    helper.getNode('seen').on('input', (msg: any) => seen.push(msg));
+    hub.open(record, { file: 'walk', record });
+    const recorded = hub.status().recorded;
+    const buffer = hub.streamBuffer();
+    hub.play(record);
+    for (let i = 0; i < 300 && seen.length < 4; i += 1) await new Promise((done) => setTimeout(done, 10));
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(seen.length, 4, 'every played state went out of ps in and came back');
+    assert.ok(seen.every((m) => m.topic.startsWith('ps/local/')));
+    assert.equal(hub.status().recorded, recorded, 'the echoes are not kept');
+    assert.deepEqual(hub.streamBuffer(), buffer, 'the opened record\'s states, on its own time');
+  } finally {
+    hub.close();
+    await red.close();
   }
 });

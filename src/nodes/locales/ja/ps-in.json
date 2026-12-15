@@ -3,9 +3,7 @@
     "palette": "ps in",
     "label": {
       "site": "現地",
-      "name": "名前",
-      "account": "PS.com アカウント",
-      "collision": "衝突時"
+      "name": "名前"
     },
     "placeholder": {
       "site": "すべて",
@@ -13,26 +11,16 @@
     },
     "status": {
       "notLoaded": "プラグインが読み込まれていません",
-      "unreadable": "読み込めないメッセージ",
       "badSite": "現地の名前が正しくありません",
-      "otherSite": "現地 __site__ は、ペインの現地（__pane__）と違うため反映せず",
-      "nothing": "動かす値がないため反映せず（__name__）",
-      "held": "__name__ は止まっているため反映せず",
-      "noDevice": "ペインに __name__ がいません",
-      "overridden": "再生中のため、__name__ は再生の動きで上書きされます"
+      "moved": "入力は ps out へ"
     },
+    "moved": "入力は ps out に移りました。この ps in を ps out に置き換えてください（ps in の出力は、ペインが出すものになりました）",
     "outputs": {
-      "messages": "受け取ったメッセージ",
+      "messages": "ペインが出すもの",
       "events": "衝突したとき・離れたとき"
     },
-    "collision": {
-      "off": "調べない",
-      "notify": "知らせるだけ",
-      "stopRobot": "当たったロボットを止める",
-      "stopAll": "全体を止める"
-    },
     "tip": {
-      "collision": "このノードが MQTT から流し込むロボットが当たったときにすること。「止める」は、ペインの中でそのロボットを当たった所で止め、2 つ目の出力の hit に stopped: true を付けます。2 台が違う設定なら、強い方を使います"
+      "inputs": "このノードに入力はありません。ペインに流すメッセージは ps out に送ります。衝突時はペインで設定します（「記録 ▾」の「再生」の下）"
     }
   }
 }

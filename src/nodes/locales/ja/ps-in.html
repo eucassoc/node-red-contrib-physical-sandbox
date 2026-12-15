@@ -1,20 +1,11 @@
 <script type="text/html" data-help-name="ps in">
-  <p><code>mqtt in</code> などから受け取った <code>ps/&lt;site&gt;/&lt;id&gt;/&lt;kind&gt;</code> のメッセージを、Physical Sandbox の画面に流します。</p>
-  <h3>入力</h3>
-  <dl class="message-properties">
-    <dt>topic <span class="property-type">string</span></dt>
-    <dd><code>ps/&lt;site&gt;/&lt;id&gt;/state</code>・<code>command</code>・<code>event</code></dd>
-    <dt>payload <span class="property-type">object | string | buffer</span></dt>
-    <dd>JSON のオブジェクト。<code>at</code>（ミリ秒）は省略できます。省くと、受け取った時刻を付けます（出力にも入ります）。付けた場合は間隔として使い、時刻はペインが受け取った時刻にそろえます（過去でも未来でも、最後に届いた物を表示します）。数でない <code>at</code> は読み込めません。<code>mqtt in</code> の出力の設定が「自動判定」「文字列」「バイナリバッファ」のどれでも受け取れます。</dd>
-    <dt class="optional">topic: release</dt>
-    <dd><code>topic</code> が <code>release</code> のメッセージは、このノードの「止める」で止まっているロボットを動けるようにします（ペインには流しません）。</dd>
-    <dt class="optional">retain <span class="property-type">boolean</span></dt>
-    <dd>ブローカーが保持していたメッセージは画面のロボットを動かしますが、開いている記録の動きとしては残しません。</dd>
-  </dl>
+  <p>Physical Sandbox のペインが出すものを、<code>ps/&lt;site&gt;/&lt;id&gt;/&lt;kind&gt;</code> のメッセージとして送ります（<code>mqtt out</code> や <code>debug</code> ノードなどへ）。入力はありません。ペインに流すメッセージは <code>ps out</code> に送ります。</p>
   <h3>出力</h3>
   <ol class="node-ports">
-    <li>受け取ったメッセージと、ペインで手で動かしたこと
-      <p>受け取ったメッセージをそのまま送ります。ペインで手で動かしたことも、同じ形で <code>from: "pane"</code> を付けて送ります。床のクリックで走らせたロボットは、走っている間 1 秒に 10 回 <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> の <code>{ at, type: "mover", position, yaw }</code> を、着いたら <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> の <code>{ at, event: "arrived" }</code> を送ります。置き直したり向きを変えたりしたときは、state を 1 つ送ります。</p>
+    <li>ペインが出すもの
+      <p>ペインで手で動かしたこと（<code>from: "pane"</code> 付き）。床のクリックで走らせたロボットは、走っている間 1 秒に 10 回 <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> の <code>{ at, type: "mover", position, yaw }</code> を、着いたら <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> の <code>{ at, event: "arrived" }</code> を送ります。置き直したり向きを変えたりしたときは、state を 1 つ送ります。</p>
+      <p>ペインが再生している記録の動き（<b>「記録 ▾」</b>で開いた記録や、<code>ps out</code> に送った記録。<code>from: "record"</code> 付き）。表示した <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> を送ります。「止める」で止まっているロボットの state は送りません。</p>
+      <p>これらをブローカーに送り、<code>mqtt in</code> と <code>ps out</code> で戻しても、画面は動きますが記録には二重に残りません。</p>
     </li>
     <li>衝突したとき・離れたとき
       <dl class="message-properties">
@@ -26,7 +17,7 @@
     </li>
   </ol>
   <h3>詳細</h3>
-  <p>読み込めないメッセージは捨て、状態を黄色で表示します。ペインに反映しなかったときも、理由を黄色で表示します（ペインと別の現地、動かす値がない、ペインにその名前のロボットがいない、再生中で再生の動きに上書きされる）。ペインに反映したメッセージが来ると、表示は消えます。<b>現地</b>を指定すると、その現地のメッセージだけを受け取ります。現地の名前が正しくないときは何も受け取らず、状態を赤で表示します。プラグインが読み込まれていないときも、メッセージは出力に送ります。</p>
-  <p>画面の中でロボット同士が当たると、2 台のそれぞれについて 2 つ目の出力に 1 通ずつ送り、離れたときにもう 1 通送ります。ふれているだけでは当たりにしません。物（item）、bundle.json に大きさが無いロボット、ほかのロボットに載っているロボットは調べません。<b>現地</b>を指定すると、その現地の知らせだけを送ります。<code>ps in</code> のノードが複数あると、それぞれが送ります（2 つあれば 2 通届きます）。この知らせは記録に残りません。</p>
-  <p><b>衝突時</b>は、このノードが流し込むロボットが当たったときにすることです（調べない・知らせるだけ・当たったロボットを止める・全体を止める）。「止める」のときは、ペインの中でそのロボットを当たった所で止め、その <code>hit</code> に <code>stopped: true</code> を付けます。フローはそれを見て実機に止めの命令を送れます。止まっている間に届いた state は記録に残しますが、ペインには反映しません（状態に表示します）。次の state が当たらない所なら、そこから動けるようになります（<code>clear</code> を送ります）。<code>topic</code> が <code>release</code> のメッセージを受け取ったときと、デプロイでも、動けるようになります。「全体を止める」のときは、ほかの再生も一時停止します。2 台が違う設定（別の <code>ps in</code>・<code>ps play</code>）なら、強い方を使います。0.5.2 から上げたノードは、0.5.2 で選んでいた衝突時の設定を使います。</p>
+  <p><b>現地</b>を指定すると、その現地のメッセージだけを送ります。現地の名前が正しくないときは何も送らず、状態を赤で表示します。このノードが送るのは、ノードがあるフローのタブの場の物だけで、ペインがそのタブを表示している間だけです。</p>
+  <p>画面の中でロボット同士が当たると、2 台のそれぞれについて 2 つ目の出力に 1 通ずつ送り、離れたときにもう 1 通送ります。ふれているだけでは当たりにしません。物（item）、bundle.json に大きさが無いロボット、ほかのロボットに載っているロボットは調べません。<code>ps in</code> のノードが複数あると、それぞれが送ります（2 つあれば 2 通届きます）。この知らせは記録に残りません。当たったときにすることは、ペインで設定します（<b>「記録 ▾」</b>の<b>衝突時</b>）。</p>
+  <p><b>0.7 から上げたとき。</b>0.7 までの <code>ps in</code> はペインにメッセージを流すノードでした。それは今の <code>ps out</code> です。入力の線がつながったままの <code>ps in</code> は、状態を赤で表示し、警告を 1 度出します。<code>ps out</code> に置き換えてください。このバージョンの間は、入ってきたメッセージを今までどおりペインに流します。</p>
 </script>

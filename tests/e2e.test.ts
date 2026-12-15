@@ -1,6 +1,6 @@
 // End to end, with nothing stubbed but PS.com and the broker: a real Node-RED loads the built package
 // from a user directory, a flow is deployed through the admin API, `inject → ps play → mqtt out` plays
-// an inline record to an aedes broker, a robot (the test) sends the same motion live, `mqtt in → ps in`
+// an inline record to an aedes broker, a robot (the test) sends the same motion live, `mqtt in → ps out`
 // takes it into the hub, and saving writes one record to a fake PS.com whose traces equal the inline one.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,7 +77,7 @@ const until = async <T>(get: () => T | undefined, what: string): Promise<T> => {
   throw new Error(`waited for ${what}`);
 };
 
-test('inject → ps play → mqtt out, and mqtt in → ps in: the states reach the hub and one record is saved with the inline record\'s traces', { timeout: 30_000 }, async () => {
+test('inject → ps play → mqtt out, and mqtt in → ps out: the states reach the hub and one record is saved with the inline record\'s traces', { timeout: 30_000 }, async () => {
   const hub = require(require.resolve('@node-red/registry', { paths: [require.resolve('node-red')] })).getPlugin('physical-sandbox').hub;
   hub.setScene({ devices: [arm], names: { arm: 'arm' } });
   await hub.client.loginStart();
@@ -97,7 +97,7 @@ test('inject → ps play → mqtt out, and mqtt in → ps in: the states reach t
     { id: 'play', type: 'ps play', z: 'tab', source: 'inline', record: JSON.stringify(inline), ref: '', loop: false, speed: 1, wires: [['pub']] },
     { id: 'pub', type: 'mqtt out', z: 'tab', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
     { id: 'sub', type: 'mqtt in', z: 'tab', broker: 'b', topic: 'ps/#', qos: '0', datatype: 'auto-detect', inputs: 0, wires: [['psin']] },
-    { id: 'psin', type: 'ps in', z: 'tab', site: '', wires: [[]] },
+    { id: 'psin', type: 'ps out', z: 'tab', site: '', wires: [] },
   ];
   const deployed = await fetch(`${base}/flows`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Node-RED-Deployment-Type': 'full' }, body: JSON.stringify(flows) });
   assert.equal(deployed.status, 204, await deployed.text());
@@ -113,7 +113,7 @@ test('inject → ps play → mqtt out, and mqtt in → ps in: the states reach t
   assert.equal(hub.status().recorded, 0, 'what was played, and its echoes, are not kept');
   hub.stop();
 
-  // a robot sends the same motion live (other times): mqtt in → ps in → the stream
+  // a robot sends the same motion live (other times): mqtt in → ps out → the stream
   const at0 = Date.now() + 60_000;
   for (const [i, sample] of inline.traces[0]!.samples.entries()) {
     const { t, ...fields } = sample;

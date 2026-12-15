@@ -1,6 +1,7 @@
 /**
  * The "ps account" config node: the PS.com account of this Node-RED, chosen in the settings of
- * `ps play` and `ps in`. Its settings sign in (a code entered in the PS.com app) and sign out.
+ * `ps play`. Signing in is the pane's 「PS.com ログイン」 at the end of its bar (0.8.0); its settings
+ * say so.
  *
  * There is one sign-in per Node-RED: the token is kept in `<userDir>/physical-sandbox/ps-com-token.json`
  * (pscom-client.ts tokenFileIn) and the hub's client uses it for every PS.com call (the pane's saves,

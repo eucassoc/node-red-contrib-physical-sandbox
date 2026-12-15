@@ -1,8 +1,9 @@
 # node-red-contrib-physical-sandbox
 
 Physical Sandbox for Node-RED. A pane in the editor's sidebar shows robots standing on a real site, at real
-scale, over a photo or a video of that site. The robots are moved by MQTT messages (`ps in`) or by a record
-(`ps play`), and what moved can be saved as a record on [PS.com](https://physicalsandbox.com).
+scale, over a photo or a video of that site. The robots are moved by MQTT messages (into `ps out`) or by a record
+opened in the pane, what the pane does comes out of `ps in`, and what moved can be saved as a record on
+[PS.com](https://physicalsandbox.com).
 
 [日本語](README.ja.md)
 
@@ -20,7 +21,8 @@ npm i node-red-contrib-physical-sandbox
 ```
 
 Restart Node-RED. The sidebar gets a tab "PS", and the palette gets a category "physical sandbox" with the
-nodes `ps in`, `ps play` and `ps frames` (and the config node `ps account`). The plugin never deploys flows and never does anything without a click.
+nodes `ps in`, `ps out`, `ps trial` and `ps frames` (and the config node `ps account`; `ps play (old)` is kept for one
+version, see [Moving from 0.7](#moving-from-07)). The plugin never deploys flows and never does anything without a click.
 
 After removing it in "Manage palette" and installing it again (even the same version), restart Node-RED. Up to 0.7.0,
 the button of `ps play` otherwise says "Could not start or stop it".
@@ -35,22 +37,22 @@ The labels below are the English ones (the Japanese ones are in [README.ja.md](R
 
 The pane is laid out as PS.com's video screen: the picture fills it under one bar ("Background ▾", "Decide the
 floor", "Place…", "Placed…", "Record ▾"). The bar holds only what the hand does on the picture (the background, the floor,
-placing and moving robots) and saving the record; every setting is in the nodes' settings (on a hit in `ps play` and
-`ps in`, signing in to PS.com and the agent switch in `ps account`, playing in `ps play`; below). What plays, the hits and the copies PS.com does not have
+placing and moving robots), opening, playing and saving records ("Record ▾", with "On a hit" under its "Play"), and
+signing in to PS.com (at the end of the bar); the agent switch is in `ps account` (below). What plays, the hits and the copies PS.com does not have
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
 **A scene for each flow tab.** The pane's scene (site, background, floor, placed robots, recording) is kept once
-for each Node-RED flow tab. A `ps play` or `ps in` node works on the scene of the flow tab it sits on. Several
+for each Node-RED flow tab. A `ps in`, `ps out` or `ps play` node works on the scene of the flow tab it sits on. Several
 flows on one tab share that tab's scene (a node inside a subflow works on the scene of the flow tab its subflow
 was put on).
 
-- **When the tabs appear.** Once two or more flow tabs hold a `ps play` or `ps in` node, a row of tabs comes up
+- **When the tabs appear.** Once two or more flow tabs hold such a node, a row of tabs comes up
   under the bar, named as the flow tabs are. With one or none there is no row and the pane is as it was.
 - **When the pane switches.** The pane shows one of the scenes at a time. It switches:
   - when you click a tab in the pane;
-  - when a `ps play` starts (its button or a `start` message): the flow tab of that node is shown;
-  - when a state message arrives at a `ps in`, but only if nothing had arrived on that flow tab for 5 seconds. A
+  - when a `ps out` is sent a record to play (or a `ps play` starts): the flow tab of that node is shown;
+  - when a state message arrives at a `ps out`, but only if nothing had arrived on that flow tab for 5 seconds. A
     flow that keeps streaming does not take the view from the tab you chose.
 
   The flow tab open in the editor is not followed.
@@ -60,7 +62,7 @@ was put on).
   tools work on the scene shown. Switching stops what the pane was playing in the scene left.
 - **What is kept.** Each tab's scene (site, background, floor, placed robots) and which tab was shown come back
   after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `flow-scenes.json`). A scene made with an
-  earlier version is taken over by the first flow tab that holds a `ps play` or `ps in`; the other tabs start
+  earlier version is taken over by the first flow tab that holds one of these nodes; the other tabs start
   empty. A flow tab left with neither loses its tab in the pane after a deploy; its scene is kept and comes back
   when a node is put there again.
 
@@ -123,7 +125,7 @@ was put on).
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
   Without a connection to PS.com, only the robots on this computer are listed.
-- **Lists.** Signed in to PS.com (`ps account`), "Place…" is your PS.com lists, each a heading over the robots and
+- **Lists.** Signed in to PS.com ("Sign in to PS.com" in the bar), "Place…" is your PS.com lists, each a heading over the robots and
   things in it (the lists are made on PS.com: "Add to a list" on each catalog page, and `/catalog/me`), then
   "Folders on this computer". Signed out or offline, it lists everything by where it comes from, as before lists.
 - **A sign while a background loads.** An address or latitude/longitude background takes 10 to 30 seconds. Until the
@@ -148,14 +150,12 @@ was put on).
 - **What the hand does goes into the flow.** A robot driven to a floor click says where it is ten times a second
   as `ps/<site>/<id>/state` (`{ "at", "type": "mover", "position", "yaw" }`), then `ps/<site>/<id>/event`
   `{ "at", "event": "arrived" }`; one put somewhere or turned by hand says one such state. These come out of every
-  `ps in` node's first output, as MQTT's messages do, with `msg.from = "pane"`, and are recorded. A state with a
+  `ps in` node's first output, as MQTT's messages, with `msg.from = "pane"`, and are recorded. A state with a
   position from MQTT (or a play) takes the robot over: the drive by hand stops and the robot goes where MQTT says.
-- **Playback.** Records are played by `ps play` nodes (below), chosen in each node's settings. A `ps play` node
-  is started and stopped with its button in the editor (once deployed) or a `start` or `stop` message. A
-  Playing shows the flow tab of that node in the pane. A `ps play` node's "Send to the pane" says what of the
-  record goes to the pane: with "Position" the robots of that tab's scene are replaced with the record's at each
-  play, with "Motion" alone the robots already there keep their places and move as the record's did (below).
-- **Recording the stream.** States that arrive through `ps in` are kept as a record in the pane, as they come.
+- **Playback.** A record is opened and played with "Record ▾" (your PS.com records, a file, a dataset, an episode
+  of a trial), or by a message to `ps out` (below). The states it plays come out of `ps in`'s first output with
+  `msg.from = "record"`.
+- **Recording the stream.** States that arrive through `ps out` are kept as a record in the pane, as they come.
 - **Saving** ("Record ▾"). "Record ▾" first says which record is open (the one "Save" writes over). "Save" makes the next version of the record you opened. "Save as a new record" makes a new
   record. Its name is free (spaces and any letters; left empty, the time and the robot's name). The name in its address
   (`handle/rec-r-…`) is made as PS.com makes it and shown once saved. Versions are never written over. "Export" writes a record file to `<userDir>/physical-sandbox/exports/`.
@@ -179,51 +179,57 @@ was put on).
   (psbx's stage), "Record ▾" opens them the same way ("Open a LeRobot folder…", "Open an Isaac Lab HDF5…"):
   only the record opened goes to the stage.
 
-## On a hit: each node's setting
+## On a hit
 
-What happens when two robots hit is a setting of each `ps play` node (for the robots it plays) and each `ps in`
-node (for the robots it brings in from MQTT), with the same four choices: "Do not check", "Only tell" (the
-default: the robots that hit turn red and `ps in` sends the events below), "Stop the robot that hit" and "Stop
-everything".
+What happens when two robots hit is the pane's "On a hit" (under "Record ▾"), with four choices: "Do not check",
+"Only tell" (the default: the robots that hit turn red and `ps in` sends the events below), "Stop the robot that
+hit" and "Stop everything". It is kept in `<userDir>/physical-sandbox/collision.json`; the agent's
+`ps_scene_collision` changes the same one.
 
-- **`ps play`.** On a stop, a played robot stops just before the robot it would hit (its states are not sent on
-  either) and stays there until the play ends, is stopped or starts again. "Stop everything" also pauses every
-  play; the node's button (or a `resume` message) goes on.
-- **`ps in`.** On a stop, the robot is held in the pane where it hit, and its `hit` on the second output has
-  `"stopped": true`, so the flow can send the real robot a stop. States that come while it is held are recorded
-  but not shown. It goes on from its next state that would not hit (with a `clear`), from a message whose
-  `topic` is `release`, or from a deploy. A play starting or ending does not free it.
-- **Two settings.** A robot follows the node that last moved it. Two robots under different settings take the
-  stronger (Do not check < Only tell < Stop the robot that hit < Stop everything); a robot nothing has moved yet
-  only stands there. Hits are checked while any node (or the agent's own setting) is not "Do not check".
-- **From 0.5.2.** A `ps play` or `ps in` node made before 0.5.3 has no setting of its own: it keeps the one 0.5.2
-  kept in `<userDir>/physical-sandbox/collision.json` (shown when its settings are opened; saved with the next
-  deploy). A new node starts at "Only tell". The robots the agent plays follow that kept setting, which the
-  agent's `ps_scene_collision` changes. A `ps pane` node left in a flow from 0.5.2 still loads; it does nothing
-  and warns that its settings moved, and it can be deleted.
+- **A robot `ps out` brings in from MQTT.** On a stop it is held in the pane where it hit, and its `hit` on
+  `ps in`'s second output has `"stopped": true`, so the flow can send the real robot a stop. States that come
+  while it is held are recorded but not shown. It goes on from its next state that would not hit (with a
+  `clear`), from a message to `ps out` whose `topic` is `release`, or from a deploy.
+- **A played robot.** On a stop it stops just before the robot it would hit and stays there until the play ends,
+  is stopped or starts again. "Stop everything" also pauses every play; "Go on" goes on.
+- **`ps play` (old)** keeps its own setting for the robots it plays; two robots under different settings take the
+  stronger (Do not check < Only tell < Stop the robot that hit < Stop everything). A `ps pane` node left in a
+  flow from 0.5.2 still loads; it does nothing and warns that its settings moved, and it can be deleted.
 
-## `ps in`: from MQTT into the pane
+## `ps out`: into the pane
 
-Put `ps in` after `mqtt in` (topic `ps/#`, or narrower). Messages on `ps/<site>/<id>/<kind>`, with `<kind>`
-one of `state`, `command` or `event`, and a JSON payload with `at` in milliseconds (`at` may be left out: `ps in`
-then gives the payload the time it took it, also on its output), move the robots in the pane
+Put `ps out` after `mqtt in` (topic `ps/#`, or narrower). It has no output. Messages on `ps/<site>/<id>/<kind>`, with `<kind>`
+one of `state`, `command` or `event`, and a JSON payload with `at` in milliseconds (`at` may be left out: `ps out`
+then gives the payload the time it took it), move the robots in the pane
 and are recorded. The payload may be an object, JSON text or a Buffer, so any Output setting of `mqtt in`
 works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
-a message, the status says why: another site's than the pane's (a `ps play` node opening its record in the pane sets the pane's site; `ps play` plays on the pane's site),
-nothing to move, no robot of that name in the pane, or a play under way that writes over it. The status goes
+a message, the status says why: another site's than the pane's (a record opened in the pane sets the pane's site),
+nothing to move, a robot a stop holds, no robot of that name in the pane, or a play under way that writes over it. The status goes
 blank with the next message the pane shows. The optional Site filter passes only one site. A retained
-message moves the robots but is not recorded. The message goes on to the node's output unchanged.
+message moves the robots but is not recorded.
+
+**Playing a record.** A message with `msg.record` (a record, or the path of its file, as `ps trial` sends it),
+`msg.ref` (a PS.com record, `handle/name` or `handle/name:version`) or `msg.trial` and `msg.episode` (an episode
+of a trial run here), or the same in `msg.payload`, opens that record in the pane and plays it, as "Record ▾"
+does: its flow tab is shown first, the scene stands as the record and the robots move. `msg.loop` and
+`msg.speed` go with it; `msg.position: false` or `msg.motion: false` leaves that part out. The status says what
+plays, or in red why it could not (a `catch` node hears it). An inject or `ps trial` can start a play this way.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
 least one of `joints` and `position` (metres, ROS axes); `{ "joints": { "shoulder": 0.5 } }` alone is enough, as
-`ps in` gives it the time it came. An `at` you give is used as spacing only: the pane shows the last state to come,
+`ps out` gives it the time it came. An `at` you give is used as spacing only: the pane shows the last state to come,
 whatever its `at` (past or future), and a record keeps the spacing of each robot's `at` on the time the pane took the
 first one (taken again when `at` goes back or drifts from the time it comes by more than 3 s), or for an item
 `{ "at": …, "type": "item", "parent": "site", "xyz": [x, y, z] }`. Only states are kept in a record.
 
-The first output also sends what the hand does in the pane (a robot driven to a floor click, put somewhere or
-turned), in the same form, with `msg.from = "pane"` (see "Moving robots by hand" above). Sent on to a broker and
-back through `mqtt in` and `ps in`, such a message moves the robot but is not recorded twice.
+## `ps in`: what the pane gives out
+
+`ps in` has no input, as `mqtt in`; wire it to `mqtt out` or a `debug` node. Its first output sends, as
+`ps/<site>/<id>/<kind>` messages, what the hand does in the pane (a robot driven to a floor click, put somewhere
+or turned; `msg.from = "pane"`, see above) and the states of a record the pane plays (`msg.from = "record"`;
+the state of a robot a stop holds is not sent). Sent on to a broker and back through `mqtt in` and `ps out`,
+they move the robots but are not recorded twice. With a Site, only that site's are sent. It sends only what
+belongs to the scene of its flow tab, while that tab is shown.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
@@ -246,7 +252,7 @@ building is not hitting it until it goes through a wall. Only the pane has the b
 only checked while a pane is open, shows the background and looks at that flow's tab** (robots hitting each other
 are checked without a pane, as before). Several panes tell a hit once. On "Stop the robot that hit" and "Stop
 everything" the pane draws the robot stopped before the building and the hub holds its later states, **but one or two
-messages (0.1–0.2 s at ten a second) may leave `ps play`'s output before the hub hears of the hit from the pane**:
+messages (0.1–0.2 s at ten a second) may leave `ps in`'s output before the hub hears of the hit from the pane**:
 allow for that when the messages stop a real machine. The pane sends the hub the robot's name, the kind and the
 time only: nothing of the map or the picture.
 
@@ -254,10 +260,13 @@ time only: nothing of the map or the picture.
 box, a pillar: any of its meshes as drawn) is told the same way, with `"with": "object", "kind": "object"`, and the
 "On a hit" settings stop it as they stop one at a building. As for buildings, the box is checked from 0.15 m above
 the floor (the USD's floor is no hit), only while a pane shows it, and the same one or two messages may leave
-`ps play` first. It is checked before the floor is decided too; a USD whose floor is not at the site's floor then
+`ps in` first. It is checked before the floor is decided too; a USD whose floor is not at the site's floor then
 makes every robot hit it: decide the floor. A 3DGS background is not checked (it has no faces).
 
-## `ps play`: from a record out to MQTT
+## `ps play` (old): from a record out to MQTT
+
+**Deprecated in 0.8.0; it goes in the next version.** Use "Record ▾" or `ps out` to play a record, and `ps in`
+for its states. Until then a flow with `ps play` loads and works as below, and each deploy warns once.
 
 `ps play` plays a record's motion in time as `ps/<site>/<id>/state` messages, on its output and in the pane.
 The record is either this node's own (JSON pasted in, or "From a file" to read a record file of this computer)
@@ -300,7 +309,7 @@ To start music or a video together with it, wire the same inject to the music no
 same message.
 
 What `ps play` plays is not recorded in the pane, and neither are its messages when they come back through a
-broker and `ps in`; they still move the robots.
+broker and `ps out`; they still move the robots.
 
 On the pane's "Stop the robot that hit", the states of a robot that stopped are not sent on the output either,
 so a robot listening through `mqtt out` stops where the pane's does. On "Stop everything", the node pauses with
@@ -320,9 +329,9 @@ that differ, and each episode goes into the flow as it ends. The physics is psbx
 - Output 1, once per episode: `msg.payload` is the episode's line (`episode`, `seed`, `start`, `result`
   `success` / `fail` / `unknown`, `reason`, `durationS`, `events`), `msg.record` the path of its record.
 - Output 2, at the end: the counts and the folder.
-- **An episode you choose goes to the pane through `ps play`**: wire output 1 into a `ps play` (through a `switch`
-  on `payload.result` for the failed ones only). `ps play` plays `msg.record` in place of its own record, and
-  "Send to the pane" (Position, Motion) works as for any record.
+- **An episode you choose goes to the pane through `ps out`**: wire output 1 into a `ps out` (through a `switch`
+  on `payload.result` for the failed ones only). `ps out` opens `msg.record` in the pane and plays it. The
+  episodes are also listed under "Record ▾" in the pane.
 
 Its settings: the field (`cell`, the OpenArm cell), what moves the machine (`pose`: fixed poses, no policy; or a
 LeRobot policy, with psbx's `[lerobot]` extra), how many episodes, the seed, how the starts vary
@@ -373,21 +382,32 @@ robot cannot be saved to PS.com (PS.com does not have the robot); it stays on th
 
 ## PS.com: sign-in and saving
 
-Signing in is in the nodes' settings, as Node-RED keeps an account: choose or add a "PS.com account" (`ps account`
-config node) in the settings of a `ps play` or `ps in` node and press "Sign in to PS.com". It shows a code and the
-address to open (`<catalogBase>/app/?new`, which is `https://physicalsandbox.com/app/?new` by default). Sign in
-there, choose "Connect a VR headset" from the icon at the top right, enter the code and press "Allow". "Sign out"
-forgets it. There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-token.json`: every
-`ps account` node shows the same account, and the pane's saves, `ps play`'s PS.com records and the agent all use
-it. Signed out, the pane's "Record ▾" only says that saves are kept on this computer.
+Press "Sign in to PS.com" at the end of the pane's bar: it shows a code, to enter on PS.com as the pane says.
+There is one sign-in per Node-RED, kept in `<userDir>/physical-sandbox/ps-com-token.json`; the pane's saves, your
+PS.com records and the agent all use it. Signed out, the pane's "Record ▾" only says that saves are kept on this
+computer.
 
-The `ps account` settings also hold the agent switch "Share the pane's frames with the agent" (below), and show
-what the agent plays now with "Stop", and "Go on" after a hit paused the plays (both act at once).
+The `ps account` config node no longer signs in (its settings say where to). It holds the agent switch "Share the
+pane's frames with the agent" (below), and shows what the agent plays now with "Stop", and "Go on" after a hit
+paused the plays (both act at once).
 
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your
 copy is saved as a new record and the pane says so. A copy that can never go (it uses a robot only this
 computer has, or belongs to another account) can be taken away with "Remove" on its line.
+
+## Moving from 0.7
+
+0.8.0 names the nodes as Node-RED's MQTT nodes: `ps in` is where the pane's messages come into a flow, `ps out`
+is where a flow sends into the pane.
+
+- **`ps in` of 0.7 with wires into it**: replace it with `ps out` (same Site). Until you do, it shows a red
+  status, warns once at deploy, and still passes what comes in to the pane. Its output is now what the pane
+  gives out, not the messages it was given.
+- **"On a hit" of `ps in`** is gone: the pane's "On a hit" is the one setting.
+- **`ps play`** still works for this version and warns once at deploy: play records with "Record ▾", or send
+  `msg.record`, `msg.ref` or `msg.trial` and `msg.episode` to `ps out` (an inject or `ps trial` before it).
+- **Signing in** moved from `ps account` to the pane's "Sign in to PS.com".
 
 ## Claude Desktop
 

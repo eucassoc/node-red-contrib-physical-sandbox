@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import psInNode from '../src/nodes/ps-in.js';
+import psOutNode from '../src/nodes/ps-out.js';
 import psPlayNode from '../src/nodes/ps-play.js';
 import { catalogUnderscore, readCatalog } from './helpers/node-catalog.js';
 import { repoRoot } from './helpers/built-package.js';
@@ -15,7 +15,7 @@ const helper = require('node-red-node-test-helper');
 before(() => helper.init(require.resolve('node-red')));
 afterEach(async () => { await helper.unload(); });
 
-const NODES = ['ps-in', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames', 'ps-trial'] as const;
+const NODES = ['ps-in', 'ps-out', 'ps-play', 'ps-account', 'ps-pane', 'ps-frames', 'ps-trial'] as const;
 const japanese = /[぀-ヿ一-鿿]/;
 
 function flatten(o: Record<string, any>, prefix = ''): Record<string, string> {
@@ -58,7 +58,9 @@ test('each node has help in both languages, with the node\'s own help block, and
 test('every catalog key a template or a node asks for exists in the catalog', () => {
   for (const node of NODES) {
     const keys = flatten(readCatalog(node, 'en-US'));
-    const sources = ['html', 'ts'].map((ext) => readFileSync(join(repoRoot, 'src', 'nodes', `${node}.${ext}`), 'utf8')).join('\n');
+    // ps in and ps out say why the pane did not show a message through to-pane.ts's keys
+    const files = [`${node}.html`, `${node}.ts`, ...(node === 'ps-in' || node === 'ps-out' ? ['to-pane.ts'] : [])];
+    const sources = files.map((file) => readFileSync(join(repoRoot, 'src', 'nodes', file), 'utf8')).join('\n');
     const asked = [...sources.matchAll(new RegExp(`${node}\\.(?:palette|[a-zA-Z]+\\.[a-zA-Z]+)`, 'g'))].map((m) => m[0]);
     for (const key of new Set(asked)) assert.ok(key in keys, `${key} is in the ${node} catalog`);
     // the status keys the runtime asks for through T('...') in ps-play
@@ -73,18 +75,14 @@ test('every catalog key a template or a node asks for exists in the catalog', ()
   }
 });
 
-function inFlow(type: string, config: Record<string, unknown> = {}) {
-  return [{ id: 'n', type, wires: [[]], ...config }];
-}
-
 for (const [lang, expected] of [['ja', 'プラグインが読み込まれていません'], ['en-US', 'The plugin is not loaded']] as const) {
   test(`a node's status text is the ${lang} catalog's, resolved, never a key`, async () => {
-    const withLang = [psInNode, psPlayNode].map((fn) => (red: any) => {
+    const withLang = [psOutNode, psPlayNode].map((fn) => (red: any) => {
       red._ = catalogUnderscore(lang);
       red.plugins.get = () => undefined;
       return fn(red);
     });
-    await helper.load(withLang, [...inFlow('ps in'), { id: 'p', type: 'ps play', source: 'inline', record: '{}', wires: [[]] }]);
+    await helper.load(withLang, [{ id: 'n', type: 'ps out', wires: [] }, { id: 'p', type: 'ps play', source: 'inline', record: '{}', wires: [[]] }]);
     const seen: any[] = [];
     for (const id of ['n', 'p']) {
       const node = helper.getNode(id);
@@ -96,7 +94,7 @@ for (const [lang, expected] of [['ja', 'プラグインが読み込まれてい�
     assert.equal(seen.length, 2);
     for (const s of seen) {
       assert.equal(s.text, expected);
-      assert.doesNotMatch(s.text, /^ps-(in|play)\./);
+      assert.doesNotMatch(s.text, /^ps-(out|play)\./);
     }
   });
 }

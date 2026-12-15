@@ -1,6 +1,6 @@
 {
   "ps-play": {
-    "palette": "ps play",
+    "palette": "ps play（旧）",
     "label": {
       "source": "記録",
       "ref": "PS.com の記録",
@@ -72,6 +72,7 @@
       "noneMine": "自分の記録はありません",
       "offline": "PS.com に接続できません",
       "signedOut": "自分の記録を出すには、PS.com アカウントの設定でログインしてください"
-    }
+    },
+    "moved": "ps play は次のバージョンでなくなります。記録はペインの「記録 ▾」で開いて再生するか、ps out に送ってください（msg.record・msg.ref・msg.trial と msg.episode）"
   }
 }

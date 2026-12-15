@@ -1,20 +1,11 @@
 <script type="text/html" data-help-name="ps in">
-  <p>Takes <code>ps/&lt;site&gt;/&lt;id&gt;/&lt;kind&gt;</code> messages, for example from <code>mqtt in</code>, into the Physical Sandbox pane.</p>
-  <h3>Inputs</h3>
-  <dl class="message-properties">
-    <dt>topic <span class="property-type">string</span></dt>
-    <dd><code>ps/&lt;site&gt;/&lt;id&gt;/state</code>, <code>command</code> or <code>event</code></dd>
-    <dt>payload <span class="property-type">object | string | buffer</span></dt>
-    <dd>A JSON object, with <code>at</code> (milliseconds) or without: <code>at</code> may be left out, and the node then gives it the time it took the message (also on its output). An <code>at</code> given is used as spacing only: the pane shows the last state to come, past or future, and keeps each robot's spacing on the time it took the first one. An <code>at</code> that is not a number is not read. Any Output setting of <code>mqtt in</code> works: a parsed object, a string or a Buffer.</dd>
-    <dt class="optional">topic: release</dt>
-    <dd>A message whose <code>topic</code> is <code>release</code> lets the robots this node's stop holds go on (it is not passed to the pane).</dd>
-    <dt class="optional">retain <span class="property-type">boolean</span></dt>
-    <dd>A message the broker kept moves the robots in the pane but is not kept as part of the opened record.</dd>
-  </dl>
+  <p>What the Physical Sandbox pane gives out, as <code>ps/&lt;site&gt;/&lt;id&gt;/&lt;kind&gt;</code> messages, for example into <code>mqtt out</code> or a <code>debug</code> node. It has no input: messages for the pane go into <code>ps out</code>.</p>
   <h3>Outputs</h3>
   <ol class="node-ports">
-    <li>Messages as they came, and what the hand does in the pane
-      <p>The message as it came. Also what the hand does in the pane, in the same form with <code>from: "pane"</code>: a robot driven to a floor click sends <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> <code>{ at, type: "mover", position, yaw }</code> ten times a second, then <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> <code>{ at, event: "arrived" }</code>; one put somewhere or turned sends one state.</p>
+    <li>What the pane gives out
+      <p>What the hand does in the pane, with <code>from: "pane"</code>: a robot driven to a floor click sends <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> <code>{ at, type: "mover", position, yaw }</code> ten times a second, then <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> <code>{ at, event: "arrived" }</code>; one put somewhere or turned sends one state.</p>
+      <p>The states of a record the pane plays (opened from <b>Record ▾</b>, or sent to <code>ps out</code>), with <code>from: "record"</code>: <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> as they are shown. The state of a robot a stop holds is not sent.</p>
+      <p>Sent on to a broker and back through <code>mqtt in</code> and <code>ps out</code>, these move the pane but are not recorded twice.</p>
     </li>
     <li>Hits and clears
       <dl class="message-properties">
@@ -26,7 +17,7 @@
     </li>
   </ol>
   <h3>Details</h3>
-  <p>A message that cannot be read is dropped and turns the status yellow. The status also says, in yellow, why the pane did not show a message: another site's than the pane's, nothing to move, no robot of that name in the pane, or a play under way that writes over it. It goes blank with the next message the pane shows. With a <b>Site</b>, only that site's messages are taken; a site that is not a site name takes nothing and turns the status red. Without the plugin, messages still go on to the output.</p>
-  <p>When two robots in the pane hit each other, each of them gets one message on the second output, and another when they part. Robots touching are not hitting; items, robots whose bundle.json gives no size, and a robot riding another are not checked. With a <b>Site</b>, only that site's are sent. Every <code>ps in</code> node sends them, so two nodes send each one twice. They are not recorded.</p>
-  <p><b>On a hit</b> is what to do when a robot this node brings in hits another (Do not check, Only tell, Stop the robot that hit, Stop everything). On a stop, the robot is held in the pane where it hit and its <code>hit</code> has <code>stopped: true</code>, so the flow can send the real robot a stop. States that come while it is held are recorded but not shown (the status says so). It goes on from its next state that would not hit (with a <code>clear</code>), from a message whose <code>topic</code> is <code>release</code>, or from a deploy. "Stop everything" also pauses every play. Two robots under different settings (another <code>ps in</code> or <code>ps play</code>) take the stronger. A node from 0.5.2 keeps the setting chosen in 0.5.2.</p>
+  <p>With a <b>Site</b>, only that site's messages are sent; a site that is not a site name sends nothing and turns the status red. The node sends what belongs to the scene of its flow tab, only while that tab is the one the pane shows.</p>
+  <p>When two robots in the pane hit each other, each of them gets one message on the second output, and another when they part. Robots touching are not hitting; items, robots whose bundle.json gives no size, and a robot riding another are not checked. Every <code>ps in</code> node sends them, so two nodes send each one twice. They are not recorded. What to do on a hit is set in the pane (<b>On a hit</b>, under <b>Record ▾</b>).</p>
+  <p><b>From 0.7.</b> Up to 0.7, <code>ps in</code> took messages into the pane; that is <code>ps out</code> now. A <code>ps in</code> that still has wires into it says so with a red status and one warning: replace it with <code>ps out</code>. For this version what still comes into it goes to the pane as before.</p>
 </script>

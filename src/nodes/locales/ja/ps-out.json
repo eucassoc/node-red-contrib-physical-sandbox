@@ -1,0 +1,33 @@
+{
+  "ps-out": {
+    "palette": "ps out",
+    "label": {
+      "site": "現地",
+      "name": "名前"
+    },
+    "placeholder": {
+      "site": "すべて",
+      "name": "名前"
+    },
+    "status": {
+      "notLoaded": "プラグインが読み込まれていません",
+      "unreadable": "読み込めないメッセージ",
+      "badSite": "現地の名前が正しくありません",
+      "otherSite": "現地 __site__ は、ペインの現地（__pane__）と違うため反映せず",
+      "nothing": "動かす値がないため反映せず（__name__）",
+      "held": "__name__ は止まっているため反映せず",
+      "noDevice": "ペインに __name__ がいません",
+      "overridden": "再生中のため、__name__ は再生の動きで上書きされます",
+      "playing": "__source__ を再生しています",
+      "badRecord": "記録を読み込めませんでした",
+      "noRecord": "記録か、PS.com の記録の名前（handle/name）か、試験と回を指定してください",
+      "noEpisode": "その試験の回は見つかりませんでした",
+      "offline": "PS.com に接続できませんでした",
+      "signIn": "PS.com にログインしてください（ペインの帯の最後尾の「PS.com ログイン」）",
+      "notFound": "PS.com の記録が見つかりませんでした（__ref__）",
+      "notARecord": "__ref__ は記録ではありません",
+      "badRef": "記録の名前は handle/name か handle/name:バージョン で指定してください",
+      "refused": "記録を開けませんでした"
+    }
+  }
+}

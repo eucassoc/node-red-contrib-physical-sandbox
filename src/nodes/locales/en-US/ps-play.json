@@ -1,6 +1,6 @@
 {
   "ps-play": {
-    "palette": "ps play",
+    "palette": "ps play (old)",
     "label": {
       "source": "Record",
       "ref": "PS.com record",
@@ -72,6 +72,7 @@
       "noneMine": "You have no records",
       "offline": "PS.com cannot be reached",
       "signedOut": "Sign in with the PS.com account settings to list your own records"
-    }
+    },
+    "moved": "ps play goes in the next version: open and play records from Record ▾ in the pane, or send a record to ps out (msg.record, msg.ref, or msg.trial and msg.episode)"
   }
 }

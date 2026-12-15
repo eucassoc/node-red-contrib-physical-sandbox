@@ -31,15 +31,22 @@ function stubHub(opts: { clock?: ReturnType<typeof fakeClock>; client?: unknown;
   const pushed: Pushed[] = [];
   const listeners = new Set<(event: any) => void>();
   const handListeners = new Set<(message: any) => void>();
+  const playedListeners = new Set<(message: any) => void>();
   return {
     pushed,
     listeners,
     handListeners,
+    playedListeners,
     onHand(listener: (message: any) => void) {
       handListeners.add(listener);
       return () => { handListeners.delete(listener); };
     },
     hand(message: any) { for (const listener of handListeners) listener(message); },
+    onPlayed(listener: (message: any) => void) {
+      playedListeners.add(listener);
+      return () => { playedListeners.delete(listener); };
+    },
+    played(message: any) { for (const listener of playedListeners) listener(message); },
     onEvent(listener: (event: any) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -82,140 +89,81 @@ function statuses(node: any): any[] {
   return seen;
 }
 
-const inFlow = (extra: Record<string, unknown> = {}) => [
-  { id: 'in', type: 'ps in', name: '', site: '', wires: [['out']], ...extra },
-  { id: 'out', type: 'helper' },
-];
+/** What the test helper saw node `id` given through `method` (status, warn), in order: deploy-time calls too. */
+function calls(method: 'status' | 'warn', id: string): any[] {
+  return (helper as any)._NodePrototype[method].getCalls().filter((c: any) => c.thisValue?.id === id).map((c: any) => c.args[0]);
+}
 
-// ---- ps in ----
+// ---- ps in (0.8.0: what the pane gives out; no input) ----
 
-test('ps in takes a payload object, JSON text or a Buffer as mqtt in gives it, into the hub and on to its output', async () => {
+test('ps in sends the states of a record the pane plays on its first output, as MQTT\'s, marked from: record; only its own site\'s', async () => {
   const hub = stubHub();
-  await helper.load(withHub(hub), inFlow());
-  const out = collect('out');
-  const node = helper.getNode('in');
-  const payload = { at: 5, joints: { j: 0.5 } };
-  node.receive({ topic: 'ps/local/arm/state', payload, qos: 0, retain: false });
-  node.receive({ topic: 'ps/local/arm/state', payload: JSON.stringify({ ...payload, at: 6 }), qos: 0, retain: false });
-  node.receive({ topic: 'ps/local/arm/event', payload: Buffer.from(JSON.stringify({ at: 7, name: 'grip' })), qos: 0, retain: false });
-  await settle();
-  assert.deepEqual(hub.pushed.map((p) => [p.message.topic, p.from, p.opts]), [
-    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'in' }],
-    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'in' }],
-    ['ps/local/arm/event', 'mqtt', { retained: false, source: 'in' }],
+  await helper.load(withHub(hub), [
+    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], []] },
+    { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' }, { id: 'yardOut', type: 'helper' },
   ]);
-  assert.deepEqual(hub.pushed[0].message.payload, payload);
-  assert.equal(hub.pushed[1].message.payload, JSON.stringify({ ...payload, at: 6 }), 'the hub reads the text itself');
-  assert.ok(Buffer.isBuffer(hub.pushed[2].message.payload), 'the hub reads the bytes itself');
-  assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state', 'ps/local/arm/state', 'ps/local/arm/event']);
-});
-
-test('ps in gives a payload without at the time it came (the hub\'s clock), on a copy, also on its output', async () => {
-  const clock = fakeClock();
-  const hub = stubHub({ clock });
-  await helper.load(withHub(hub), inFlow());
   const out = collect('out');
-  const node = helper.getNode('in');
-  const seen = statuses(node);
-  const now = clock.now();
-  const joints = { shoulder_pan: 0.5 };
-  const given = { joints };
-  node.receive({ topic: 'ps/local/arm/state', payload: given });
-  node.receive({ topic: 'ps/local/arm/state', payload: JSON.stringify({ joints }) });
-  node.receive({ topic: 'ps/local/arm/state', payload: Buffer.from(JSON.stringify({ joints })) });
-  node.receive({ topic: 'ps/local/arm/state', payload: { at: 5, joints } });
+  const events = collect('events');
+  const yardOut = collect('yardOut');
+  const state = { topic: 'ps/local/arm/state', payload: { at: 1000, joints: { j: 0.5 } } };
+  hub.played(state);
   await settle();
-  assert.deepEqual(hub.pushed.map((p) => (p.message as any).payload), [
-    { joints, at: now }, { joints, at: now }, { joints, at: now }, { at: 5, joints },
+  assert.deepEqual(out.map((m) => ({ topic: m.topic, payload: m.payload, from: m.from })), [
+    { topic: 'ps/local/arm/state', payload: { at: 1000, joints: { j: 0.5 } }, from: 'record' },
   ]);
-  assert.deepEqual(out.map((m) => m.payload), [{ joints, at: now }, { joints, at: now }, { joints, at: now }, { at: 5, joints }]);
-  assert.equal(Object.hasOwn(given, 'at'), false, 'the message given is not written on');
-  assert.deepEqual(seen.filter((s) => s?.fill), [], 'nothing unreadable');
-  // an at that is not a number is still unreadable
-  node.receive({ topic: 'ps/local/arm/state', payload: { at: 'soon', joints } });
-  await settle();
-  assert.equal(hub.pushed.length, 4);
-  assert.equal(seen.at(-1)?.text, '読み込めないメッセージ');
+  assert.notEqual(out[0].payload, state.payload, 'each node sends a copy of the payload');
+  assert.equal(events.length, 0);
+  assert.equal(yardOut.length, 0, 'another site\'s ps in does not send it');
+  await helper.unload();
+  assert.equal(hub.playedListeners.size, 0, 'a node that is closed stops hearing');
 });
 
-test('ps in passes a retained message to the hub as retained', async () => {
-  const hub = stubHub();
-  await helper.load(withHub(hub), inFlow());
-  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } }, retain: true });
-  await settle();
-  assert.deepEqual(hub.pushed.map((p) => p.opts), [{ retained: true, source: 'in' }]);
+test('ps in has no setting of its own for a hit: the pane\'s 衝突時 is the one', async () => {
+  const hub: any = stubHub();
+  const asked: unknown[] = [];
+  hub.useCollisionMode = (...args: unknown[]) => { asked.push(args); return { mode: 'notify', release() {} }; };
+  await helper.load(withHub(hub), [{ id: 'in', type: 'ps in', name: '', site: '', collision: 'stopAll', wires: [[], []] }]);
+  assert.deepEqual(asked, []);
 });
 
-test('ps in drops what is not a message without throwing, and says so once with a yellow status', async () => {
+test('ps in without the plugin says so with a red status', async () => {
+  await helper.load(withHub(null), [{ id: 'in', type: 'ps in', name: '', site: '', wires: [[], []] }]);
+  assert.deepEqual(calls('status', 'in').at(-1), { fill: 'red', shape: 'ring', text: 'プラグインが読み込まれていません' });
+});
+
+test('a ps in of 0.7 that still has wires into it says in red, and once, that inputs now go to ps out; it does not throw', async () => {
   const hub = stubHub();
-  await helper.load(withHub(hub), inFlow());
+  await helper.load(withHub(hub), [
+    { id: 'src', type: 'helper', wires: [['in']] },
+    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], []] },
+    { id: 'clean', type: 'ps in', name: '', site: '', wires: [[], []] },
+    { id: 'out', type: 'helper' },
+  ]);
+  await settle();
+  const moved = '入力は ps out に移りました。この ps in を ps out に置き換えてください（ps in の出力は、ペインが出すものになりました）';
+  assert.deepEqual(calls('warn', 'in'), [moved]);
+  assert.deepEqual(calls('status', 'in').at(-1), { fill: 'red', shape: 'ring', text: '入力は ps out へ' });
+  assert.deepEqual(calls('warn', 'clean'), [], 'a ps in with no wire into it says nothing');
+  assert.deepEqual(calls('status', 'clean'), []);
+  // what still comes in goes to the pane as before, for this version; nothing is thrown or passed on
   const out = collect('out');
-  const node = helper.getNode('in');
-  const seen = statuses(node);
   const errors: unknown[] = [];
-  node.on('call:error', (call: unknown) => errors.push(call));
-  for (const msg of [
-    { topic: 'ps/local/arm/state', payload: 42 },
-    { topic: 'ps/local/arm/state', payload: 'not json' },
-    { topic: 'ps/local/arm/state', payload: Buffer.from([0xff, 0x00]) },
-    { topic: 'ps/local/arm/state', payload: { at: 'soon', joints: { j: 1 } } }, // an at that is not a number (none at all is given the time it came)
-    { topic: 'sensors/temp', payload: { at: 1 } },
-    { topic: 'ps/local/arm/wave', payload: { at: 1 } },
-    { payload: { at: 1 } },
-    { topic: 'ps/local/arm/state', payload: null },
-    { topic: 'ps/local/arm/state', payload: [1, 2] },
-  ]) node.receive(msg);
+  helper.getNode('in').on('call:error', (e: unknown) => errors.push(e));
+  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
+  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: 'not json' });
   await settle();
-  assert.deepEqual(hub.pushed, []);
-  assert.deepEqual(out, []);
-  assert.deepEqual(errors, []);
-  const yellow = seen.filter((s) => s?.text === '読み込めないメッセージ');
-  assert.equal(yellow.length, 1, JSON.stringify(seen));
-  assert.equal(yellow[0].fill, 'yellow');
-  node.receive({ topic: 'ps/local/arm/state', payload: { at: 2, joints: { j: 1 } } });
-  await settle();
-  assert.equal(hub.pushed.length, 1, 'a good message still goes after a bad one');
+  assert.deepEqual(hub.pushed.map((p) => [p.message.topic, p.from]), [['ps/local/arm/state', 'mqtt']]);
+  assert.deepEqual([out, errors], [[], []]);
+  assert.equal(calls('warn', 'in').length, 1, 'said once');
 });
 
-test('ps in clears its yellow once a message is read, and says why the pane did not show one', async () => {
-  const hub = stubHub();
-  const answers: any[] = [
-    { ok: true },
-    { ok: false, reason: 'other-site', site: 'site', paneSite: 'local' },
-    { ok: false, reason: 'nothing', name: 'so101-1' },
-    { ok: true, warning: { reason: 'no-device', name: 'so101-1' } },
-    { ok: true, warning: { reason: 'overridden', name: 'so101-1' } },
-    { ok: true },
-  ];
-  (hub as any).take = (message: unknown, from: string, opts: unknown) => { hub.pushed.push({ message, from, opts }); return answers.shift(); };
-  await helper.load(withHub(hub), inFlow());
-  const node = helper.getNode('in');
-  const seen = statuses(node);
-  const send = async (payload: unknown) => { node.receive({ topic: 'ps/site/so101-1/state', payload }); await settle(); return seen.at(-1); };
-  assert.equal((await send(42)).text, '読み込めないメッセージ');
-  assert.deepEqual(await send({ at: 1, joints: { j: 1 } }), {}, 'a message read and shown clears the yellow');
-  const said = [];
-  for (let i = 2; i <= 5; i += 1) said.push(await send({ at: i, joints: { j: 1 } }));
-  assert.deepEqual(said.map((s) => [s.fill, s.text]), [
-    ['yellow', '現地 site は、ペインの現地（local）と違うため反映せず'],
-    ['yellow', '動かす値がないため反映せず（so101-1）'],
-    ['yellow', 'ペインに so101-1 がいません'],
-    ['yellow', '再生中のため、so101-1 は再生の動きで上書きされます'],
-  ]);
-  assert.deepEqual(await send({ at: 6, joints: { j: 1 } }), {});
-});
-
-test('ps in with a site takes that site\'s messages only', async () => {
-  const hub = stubHub();
-  await helper.load(withHub(hub), inFlow({ site: 'farm' }));
-  const out = collect('out');
-  const node = helper.getNode('in');
-  node.receive({ topic: 'ps/yard/arm/state', payload: { at: 1, joints: { j: 1 } } });
-  node.receive({ topic: 'ps/farm/arm/state', payload: { at: 2, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(hub.pushed.map((p) => p.message.topic), ['ps/farm/arm/state']);
-  assert.deepEqual(out.map((m) => m.topic), ['ps/farm/arm/state']);
-});
+for (const [lang, text] of [['ja', '入力は ps out へ'], ['en-US', 'Inputs now go to ps out']] as const) {
+  test(`the red status of a ps in with wires into it is the ${lang} catalog's`, async () => {
+    await helper.load(withHub(stubHub(), lang), [{ id: 'src', type: 'helper', wires: [['in']] }, { id: 'in', type: 'ps in', name: '', site: '', wires: [[], []] }]);
+    assert.equal(calls('status', 'in').at(-1)?.text, text);
+  });
+}
 
 test('a ps in sends the hub\'s hit on its second output, and only its own site\'s', async () => {
   const hub = stubHub();
@@ -241,11 +189,6 @@ test('a ps in sends the hub\'s hit on its second output, and only its own site\'
   assert.equal(out.length, 0, 'not on the first output');
   assert.equal(yardEvents.length, 0, 'another site\'s ps in does not send it');
   assert.equal(yardOut.length, 0);
-  // the first output still passes messages on as before
-  helper.getNode('in').receive({ topic: 'ps/local/a/state', payload: { at: 1, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(out.map((m) => m.topic), ['ps/local/a/state']);
-  assert.equal(events.length, 1);
   // a node that is closed stops hearing the hub
   await helper.unload();
   assert.equal(hub.listeners.size, 0);
@@ -280,30 +223,6 @@ test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s
   assert.equal(hub.handListeners.size, 0);
 });
 
-test('ps in without the plugin says so with a red status, and still passes the message on', async () => {
-  await helper.load(withHub(null), inFlow());
-  const out = collect('out');
-  const node = helper.getNode('in');
-  const seen = statuses(node);
-  node.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state']);
-  assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: 'プラグインが読み込まれていません' });
-});
-
-test('ps in with a site that is not a site name says so in red and takes nothing', async () => {
-  const hub = stubHub();
-  await helper.load(withHub(hub), inFlow({ site: 'a/b' }));
-  const out = collect('out');
-  const node = helper.getNode('in');
-  const seen = statuses(node);
-  node.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(hub.pushed, []);
-  assert.deepEqual(out, []);
-  assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: '現地の名前が正しくありません' });
-});
-
 // ---- ps play ----
 
 /** An arm moving over a second (samples at 0, 0.5 and 1 s) and a box set down at 0.5 s. */
@@ -332,6 +251,14 @@ const playFlow = (extra: Record<string, unknown> = {}) => [
 ];
 
 const START = 1_000_000;
+
+test('a deployed ps play says once that the pane\'s 記録 ▾ and ps out take its place, and still plays', async () => {
+  const hub = stubHub();
+  await helper.load(withHub(hub, 'en-US'), playFlow());
+  await settle();
+  assert.deepEqual(calls('warn', 'play'), ['ps play goes in the next version: open and play records from Record ▾ in the pane, or send a record to ps out (msg.record, msg.ref, or msg.trial and msg.episode)']);
+});
+
 
 test('ps play plays the record\'s states in time: out on its output and into the hub from the record', async () => {
   const clock = fakeClock(START);
@@ -437,7 +364,7 @@ test('ps play plays its loop setting, and leaves alone what is not a command', a
   node.receive({ payload: 'play' });
   await settle();
   assert.deepEqual(out, []);
-  assert.equal(warnings.length, 2);
+  assert.equal(warnings.filter((w) => !String(w).startsWith('ps play は次のバージョン')).length, 2, 'beside the deploy\'s one about 0.8.0');
   node.receive({ payload: 'start' });
   clock.advance(1000);
   await settle();
@@ -915,16 +842,6 @@ test('a ps play node whose start fails frees the robots its last play stopped', 
   hub.close();
 });
 
-test('ps in takes messages from a hub that has no onEvent (an older plugin)', async () => {
-  const { onEvent: _none, ...hub } = stubHub();
-  await helper.load(withHub(hub), inFlow());
-  const out = collect('out');
-  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(out.map((m) => m.topic), ['ps/local/arm/state']);
-  assert.equal(hub.pushed.length, 1);
-});
-
 test('two plays at once: a ps play node\'s start does not un-check the robots the hub\'s own play moves, and the reverse', async () => {
   // b stands at the origin; its trace (one state where it stands) starts at 7 s
   const lateB = (hub: any) => {
@@ -1102,15 +1019,10 @@ function flowHub() {
 
 const tabs = [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'tabB', type: 'tab', label: 'B' }];
 
-test('a ps in joins the scene of its flow tab, gives its states to the hub with that tab, and leaves when it is closed', async () => {
+test('a ps in joins the scene of its flow tab and leaves when it is closed', async () => {
   const hub = flowHub();
   await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabB', name: '', site: '', wires: [['out'], []] }, { id: 'out', type: 'helper', z: 'tabB' }]);
   assert.deepEqual(hub.calls, [['join', 'tabB', 'in']]);
-  const out = collect('out');
-  helper.getNode('in').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
-  await settle();
-  assert.deepEqual(hub.calls[1], ['take', 'ps/local/arm/state', 'mqtt', { retained: false, source: 'in', flow: 'tabB' }]);
-  assert.equal(out.length, 1, 'the state goes on to the output whichever tab is shown');
   await helper.unload();
   assert.deepEqual(hub.calls.at(-1), ['leave', 'tabB', 'in']);
 });

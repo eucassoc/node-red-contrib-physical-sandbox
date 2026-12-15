@@ -95,23 +95,13 @@
   },
   {
     "id": "play",
-    "type": "ps play",
+    "type": "ps out",
     "z": "t1",
     "name": "",
-    "source": "inline",
-    "record": "",
-    "ref": "",
-    "loop": false,
-    "speed": 1,
-    "sendPosition": true,
-    "sendMotion": true,
-    "account": "",
-    "collision": "notify",
+    "site": "",
     "x": 670,
     "y": 80,
-    "wires": [
-      []
-    ]
+    "wires": []
   },
   {
     "id": "each",

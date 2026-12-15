@@ -1,0 +1,33 @@
+{
+  "ps-out": {
+    "palette": "ps out",
+    "label": {
+      "site": "Site",
+      "name": "Name"
+    },
+    "placeholder": {
+      "site": "Every site",
+      "name": "Name"
+    },
+    "status": {
+      "notLoaded": "The plugin is not loaded",
+      "unreadable": "Message that cannot be read",
+      "badSite": "Not a valid site name",
+      "otherSite": "Not shown: site __site__ is not the pane's (__pane__)",
+      "nothing": "Not shown: nothing to move (__name__)",
+      "held": "Not shown: __name__ is stopped",
+      "noDevice": "__name__ is not in the pane",
+      "overridden": "A play moves __name__ and writes over this state",
+      "playing": "Playing __source__",
+      "badRecord": "The record could not be read",
+      "noRecord": "Give a record, the name of a PS.com record (handle/name) or a trial and its episode",
+      "noEpisode": "That episode of a trial was not found",
+      "offline": "PS.com could not be reached",
+      "signIn": "Sign in to PS.com (PS.com sign-in at the end of the pane's bar)",
+      "notFound": "The PS.com record was not found (__ref__)",
+      "notARecord": "__ref__ is not a record",
+      "badRef": "Give the record as handle/name or handle/name:version",
+      "refused": "The record could not be opened"
+    }
+  }
+}

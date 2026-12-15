@@ -22,6 +22,7 @@ await build({
   entryPoints: {
     'plugin/index': 'src/plugin/index.ts',
     'nodes/ps-in': 'src/nodes/ps-in.ts',
+    'nodes/ps-out': 'src/nodes/ps-out.ts',
     'nodes/ps-play': 'src/nodes/ps-play.ts',
     'nodes/ps-account': 'src/nodes/ps-account.ts',
     'nodes/ps-pane': 'src/nodes/ps-pane.ts',

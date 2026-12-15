@@ -2,6 +2,8 @@
   (function () {
     // A PS.com record: handle/name or handle/name:version (pscom-client.ts NAME for the name)
     var REF = /^[^\/:\s]+\/[a-z0-9][a-z0-9-]{0,37}[a-z0-9](:[^\/:\s]+)?$/;
+    // Deprecated in 0.8.0, gone in the next version: kept so that a flow that has one loads and plays
+    // as before (ps pane of 0.5.2 was kept the same way). Its palette label says so: ps play (old)
     RED.nodes.registerType('ps play', {
       category: 'physical sandbox',
       color: '#c7e9c0',
@@ -242,6 +244,7 @@
 </script>
 
 <script type="text/html" data-template-name="ps play">
+  <div class="form-tips" style="margin-bottom:12px" data-i18n="ps-play.moved"></div>
   <div class="form-row">
     <label for="node-input-source"><i class="fa fa-film"></i> <span data-i18n="ps-play.label.source"></span></label>
     <select id="node-input-source">

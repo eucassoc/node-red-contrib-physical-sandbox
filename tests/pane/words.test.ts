@@ -34,8 +34,9 @@ test('the words of a hit are the fixed ones', () => {
   assert.deepEqual(both('collisionNow'), ['当たり: {a} と {b}', 'Hit: {a} and {b}']);
   assert.deepEqual(both('collisionStopped'), ['{a} は {b} に当たるので止まりました', '{a} stopped before hitting {b}']);
   assert.deepEqual(both('collisionPaused'), ['当たったので一時停止しました', 'Paused: a hit']);
-  // the setting is each ps play's and ps in's (0.5.3), and 「続ける」 the ps account's, in the same words
-  for (const node of ['ps-play', 'ps-in'] as const) {
+  // the old ps play's setting (kept one version), and 「続ける」 the ps account's, in the same words; ps in and
+  // ps out have none: the pane's 衝突時 is the one setting (2026-12-15)
+  for (const node of ['ps-play'] as const) {
     const [jaNode, enNode] = (['ja', 'en-US'] as const).map((lang) => readCatalog(node, lang)[node]);
     const both2 = (pick: (c: any) => string) => [pick(jaNode), pick(enNode)];
     assert.deepEqual(both2((c) => c.label.collision), ['衝突時', 'On a hit'], node);

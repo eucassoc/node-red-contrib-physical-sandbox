@@ -16,8 +16,9 @@
  *   Emptying the stream (「記録を空にする」, another site) lets the opened record's traces go too: a
  *   save then writes only what came in after. What a play sends (`record`) is never kept: the
  *   record is in the buffer already, so half a play, a faster one or a loop leave it as it was.
- *   Nor is its echo: a live state with the topic and `at` of a state `ps play` played in the last
- *   30 s (`ps play` → `mqtt out` → broker → `mqtt in` → `ps in`) moves the panes but is not kept.
+ *   Nor is its echo: a live state with the topic and `at` of a state `ps play` played, or the hub's
+ *   own play gave out (`onPlayed`), in the last 30 s (`ps play` or `ps in` → `mqtt out` → broker →
+ *   `mqtt in` → `ps out`) moves the panes but is not kept.
  * - The latest state of every device, so that a pane opened late shows what the others show.
  *
  * Panes hear the hub through `RED.comms`: `ps-pane/scene` (retained, the whole scene),
@@ -112,9 +113,10 @@ export interface Status {
    * What this hub can do that a pane offers only when told (the same page is served by other hubs:
    * psbx's stage says more, a hub before 2026-12-13 says nothing). `compare`: `GET record/opened`
    * gives the opened record, for 「比べる」. `trials`: `GET trials` lists the episodes of the trials
-   * run on this computer, and `stream/play` opens one (`{trial, episode}`).
+   * run on this computer, and `stream/play` opens one (`{trial, episode}`). `open`: the pane shows its
+   * ways to open a record (a file, the datasets; 0.8.0), which `stream/play` plays.
    */
-  can: { compare: boolean; trials: boolean };
+  can: { open: boolean; compare: boolean; trials: boolean };
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -196,7 +198,7 @@ export interface Hub {
   /**
    * As push, and why: shown (`ok`, with a warning when no robot of the pane answers to the name or
    * a play moves that robot now and writes over it), or not and the reason (another site's, nothing
-   * a robot takes, held by a stop). An outside at is never too old: it is put on the hub's clock. `ps in` says it on its status.
+   * a robot takes, held by a stop). An outside at is never too old: it is put on the hub's clock. `ps out` says it on its status.
    */
   take(message: unknown, from: From, opts?: { retained?: boolean; source?: string; flow?: string | null }): Taken;
   /**
@@ -208,13 +210,19 @@ export interface Hub {
   /** The latest state of every robot and item, as the panes show them now. */
   latestStates(): Message[];
   /**
-   * A `ps play` (`kind: 'play'`) or `ps in` (`kind: 'live'`) node's setting for what to do on a hit,
+   * A `ps play` (`kind: 'play'`) or, up to 0.7, `ps in` (`kind: 'live'`) node's setting for what to do on a hit,
    * for the robots it moves (the last node to move a robot owns it). Without one (a node from 0.5.2)
    * it is the hub's own (collision.json). A pair under two settings takes the stronger. `release`
    * (the node closing) frees the robots its stops hold.
    */
   useCollisionMode(source: string, mode: unknown, kind: 'play' | 'live'): { mode: CollisionMode; release(): void };
-  /** Free the robots a `ps in` node's stops hold (its `release` message); whether there were any. */
+  /**
+   * A `ps out` node (0.8.0): the robots it brings in from MQTT follow the hub's own setting (the pane's
+   * 衝突時), whatever it is now, and a stop of one is freed by its own rules (as a `ps in` of 0.7's).
+   * `release` (the node closing) frees the robots it holds and forgets it.
+   */
+  useLiveSource(source: string): { release(): void };
+  /** Free the robots a `ps out` node's stops hold (its `release` message); whether there were any. */
   releaseStopsOf(source: string): boolean;
   /** A `ps account` node's switch: the agent may have the frames while any one deployed has it on. */
   useAgentFrames(id: string, on: boolean): () => void;
@@ -349,6 +357,12 @@ export interface Hub {
   handMoved(deviceId: string): void;
   /** Hear every message from the hand (states and `arrived`), as `ps in` sends them on; returns the function that stops hearing. */
   onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
+  /**
+   * Hear each state the hub's own play shows (a record opened in the pane, `stream/play`, a `ps out`),
+   * as `ps in` sends them on; a held one is not heard. Each is noted so that it coming back through a
+   * broker is known as its echo. Returns the function that stops hearing.
+   */
+  onPlayed(listener: (message: { topic: string; payload: Json }) => void): () => void;
   /**
    * The folders the trials are read from (trials.ts): `<userDir>/physical-sandbox/trials` first,
    * then each deployed `ps trial` node's folder, each once, in the order the nodes told it.
@@ -587,6 +601,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   /** The `ps play` nodes deployed (hub.registerPlay). */
   const playsById = new Map<string, PlayEntry>();
   const handListeners = new Set<(message: { topic: string; payload: Json }) => void>();
+  /** The listeners of the hub's own play (onPlayed). */
+  const playedListeners = new Set<(message: { topic: string; payload: Json }) => void>();
   /** The flow tabs a `ps play` node is playing on (between playStarted and playEnded; '' for a node with no tab). */
   const playingFlows = new Set<string>();
   /** A `ps play` node plays into the scene shown: nothing is driven by hand. */
@@ -907,7 +923,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       clock,
       speed: o.speed,
       loop: o.loop === true,
-      onMessage: (m) => { accept(m, 'record', {}, false); },
+      onMessage: (m) => { if (accept(m, 'record', {}, false) === true) sayPlayed(m); },
       onRound: () => { releaseStops(firstPlaces(messages)); publishStatus(); },
       onEnd: () => {
         if (run?.player !== player) return;
@@ -921,6 +937,16 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     publishStatus();
     player.start();
     return { count: player.count, duration: player.duration };
+  }
+
+  /** A state the hub's own play showed, to `onPlayed` (noted for its echo when anyone hears it). */
+  function sayPlayed(raw: { topic: string; payload: Json }): void {
+    if (!playedListeners.size) return;
+    const message = validMessage(raw);
+    if (message) notePlayed(message);
+    for (const listener of playedListeners) {
+      try { listener({ topic: raw.topic, payload: { ...raw.payload } }); } catch { /* a listener's fault stays its own */ }
+    }
   }
 
   function stopRun(): boolean {
@@ -1064,7 +1090,9 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   function robotMode(name: string): CollisionMode {
     const owner = owners.get(name);
     if (owner === undefined) return 'off';
-    return owner === HUB ? collisionMode : nodeModes.get(owner) ?? 'off';
+    if (owner === HUB) return collisionMode;
+    // A ps out's robots follow the hub's own setting (it has none of its own)
+    return nodeModes.get(owner) ?? (liveSources.has(owner) ? collisionMode : 'off');
   }
   /** A pair under two settings takes the stronger (neither moved yet: the hub's own, as before 0.5.3). */
   function pairMode(a: string, b: string): CollisionMode {
@@ -1366,6 +1394,22 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     };
   }
 
+  function useLiveSource(source: string): { release(): void } {
+    nodeModes.delete(source);
+    liveSources.add(source);
+    settingsChanged(false);
+    let released = false;
+    return {
+      release() {
+        if (released || nodeModes.has(source)) return;
+        released = true;
+        releaseStopsOf(source);
+        liveSources.delete(source);
+        settingsChanged(false);
+      },
+    };
+  }
+
   function releaseStopsOf(source: string): boolean {
     const names = collisions.stopped().map((s) => s.name).filter((name) => owners.get(name) === source);
     if (!names.length) return false;
@@ -1516,7 +1560,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       flows: flowList(),
       shown,
       feed: feedNow(),
-      can: { compare: true, trials: true },
+      can: { open: true, compare: true, trials: true },
     };
   }
 
@@ -1913,6 +1957,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     takeFrame,
     latestStates: () => snapshot(),
     useCollisionMode,
+    useLiveSource,
     releaseStopsOf,
     sendUnsent,
     noteSent,
@@ -1949,6 +1994,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     onHand(listener) {
       handListeners.add(listener);
       return () => { handListeners.delete(listener); };
+    },
+    onPlayed(listener) {
+      playedListeners.add(listener);
+      return () => { playedListeners.delete(listener); };
     },
     close,
   };
