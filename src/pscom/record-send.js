@@ -1,5 +1,5 @@
-// Copied from app/src/record-send.js of ps-com (commit 575e06b).
-// Copied 2026-12-12, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/record-send.js of ps-com (commit 6ee3700).
+// Copied 2026-12-15, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * What is sent to the stage when a record is chosen: its **position** (where its robots and things
@@ -153,6 +153,33 @@ export function sendPlan(record, placed, { position = true, motion = true, keepU
     matched: movers.filter((device) => partnerOf.has(device.id)).map((device) => ({ from: nameOf.get(device.id), to: partnerOf.get(device.id).name })),
     unmatched: movers.filter((device) => !partnerOf.has(device.id)).map((device) => nameOf.get(device.id)),
   };
+}
+
+/**
+ * A record read from a dataset (Hugging Face, a LeRobot folder, an Isaac Lab file: lerobot-read.js's
+ * `recordOf`, `device: 'lerobot'`) says no place: its robot stands at the middle of the floor only
+ * because it has to stand somewhere.
+ */
+export function saysNoPlace(record) {
+  return record?.device === 'lerobot';
+}
+
+/**
+ * The two boxes as they apply to `record` on what stands (2026-12-15, the owner, case A): a record
+ * that says no place, chosen with both boxes while a robot of its product stands, goes with its
+ * motion alone, so the robot put by hand moves where it stands (as psbx's earlier stage did); with
+ * none of its product standing, and for any other record, the boxes are as they were asked.
+ *
+ * @param {object} record
+ * @param {{ product?: string }[]} placed what stands
+ * @param {{ position: boolean, motion: boolean }} what
+ * @returns {{ position: boolean, motion: boolean }}
+ */
+export function boxesFor(record, placed, { position = true, motion = true } = {}) {
+  if (!position || !motion || !saysNoPlace(record)) return { position, motion };
+  const devices = Array.isArray(record?.equipment?.devices) ? record.equipment.devices : [];
+  const standing = (Array.isArray(placed) ? placed : []).map((device) => bare(device?.product));
+  return devices.some((device) => standing.includes(bare(device?.product))) ? { position: false, motion: true } : { position, motion };
 }
 
 /**

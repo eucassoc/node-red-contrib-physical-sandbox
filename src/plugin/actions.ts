@@ -12,7 +12,7 @@
 import { autoCatalogName, autoTitle, cleanTitle } from '../core/record-name.js';
 import { deviceStem, parseRef } from '../pscom/catalog-client.js';
 import { isTopicName } from '../pscom/state.js';
-import { sendPlan, sendSteps } from '../pscom/record-send.js';
+import { boxesFor, sendPlan, sendSteps } from '../pscom/record-send.js';
 import { asVersion3, type Device } from '../core/stream.js';
 import { defaultCacheRoot, readBundleJson, type MachineRow } from '../core/machines.js';
 import { filled, Offline, Refused, SignIn, Taken, type Both } from '../core/pscom-client.js';
@@ -454,7 +454,9 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     }
     if (!position && !motion) throw new Answer(400, WORDS.nothingSent, 'nothing');
 
-    const steps = sendSteps({ position, motion, same });
+    // A dataset's episode says no place: with a robot of its product standing, its motion alone (case A, 2026-12-15)
+    const boxes = boxesFor(played.record, placedRobots() as { product?: string }[], { position, motion });
+    const steps = sendSteps({ ...boxes, same });
     const how = { loop: loop === true, speed: finite(speed) ? speed : undefined, source: played.source };
     let unmatched: string[] = [];
     let result = { count: 0, duration: 0 };

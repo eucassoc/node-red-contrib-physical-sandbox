@@ -2112,3 +2112,29 @@ test('GET lists with PS.com out of reach says offline', async () => {
     assert.equal(r.json.offline, true);
   } finally { await s.close(); }
 });
+
+// 2026-12-15 (the owner, case A): a record read from a dataset (device: 'lerobot') says no place; with a robot of its
+// product standing it goes with its motion alone, onto that robot where it was put
+const datasetRecord = {
+  schemaVersion: 3, name: 'lerobot/demo #3', device: 'lerobot', siteFrameId: 'local', frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [],
+  equipment: { site: { id: 'local' }, devices: [{ id: 'so101-1', product: 'physical-sandbox/so101:1', owner: 'external', parent: 'site', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }] },
+  names: { 'so101-1': 'so101-1' },
+  traces: [{ deviceId: 'so101-1', samples: [{ t: 0, joints: { j: 0 } }, { t: 1, joints: { j: 1 } }] }],
+  source: { huggingFace: 'lerobot/demo', episode: 3 },
+};
+
+test('stream/play: a dataset\'s episode with both boxes goes onto a robot of its product standing, which stays where it was put; with none, it is stood', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
+    s.hub.setScene({ devices: s.hub.scene().devices.map((d) => (d.id === 'arm' ? { ...d, pose: { xyz: [0.3, 0.4, 0], rpy: [0, 0, 0.5] } } : d)) as any });
+    let r = await s.call('POST', '/physical-sandbox/stream/play', { record: datasetRecord, file: 'lerobot/demo#3', position: true, motion: true });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.opened], [2, [], { file: 'two.record.json' }]);
+    assert.deepEqual(s.hub.scene().devices.map((d) => [d.id, d.pose?.xyz]), [['arm', [0.3, 0.4, 0]], ['box', [1, 0, 0]]], 'the arm stays where it was put');
+    // with nothing of its product standing it is stood, as before
+    s.hub.setScene({ devices: [] });
+    r = await s.call('POST', '/physical-sandbox/stream/play', { record: datasetRecord, file: 'lerobot/demo#3', position: true, motion: true });
+    assert.deepEqual([r.json.status.opened, s.hub.scene().devices.map((d) => d.id)], [{ file: 'lerobot/demo#3' }, ['so101-1']]);
+  } finally { await s.close(); }
+});
