@@ -695,6 +695,28 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ signedIn: true, rows });
   }));
 
+  // PS.com の公開記録 of the pane (2026-12-15, the owner): PS.com's public records found by words (a name, a
+  // title, a tag), newest first, 20 at most: `{rows: [{ref, version, title?, updated}]}`. Asked as no one
+  // in particular, so one's own private records are not among them; no words, PS.com is not asked
+  app.get(`${P}/records/search`, read, handle(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const q = typeof req.query?.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    if (!q) { res.json({ rows: [] }); return; }
+    let found;
+    try {
+      found = await hub.client.searchRecords({ q, limit: 20, anyone: true });
+    } catch (e) {
+      if (e instanceof Offline) { res.json({ rows: [], offline: true }); return; }
+      if (e instanceof Refused || e instanceof SignIn) { res.json({ rows: [] }); return; }
+      throw e;
+    }
+    const rows = found.filter((r) => isRecordRef(`${r.ref}:${r.version}`)).map((r) => {
+      const title = r.display.ja || r.display.en;
+      return { ref: r.ref, version: r.version, ...(title ? { title } : {}), updated: r.updated };
+    });
+    res.json({ rows });
+  }));
+
   // A record of PS.com by its name, read for the pane to compare (`?ref=handle/name[:version]`):
   // `{record, ref, version, latest, own}`; nothing is opened or played
   app.get(`${P}/records/get`, read, handle(async (req, res) => {

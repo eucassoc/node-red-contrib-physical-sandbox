@@ -89,6 +89,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
     const routes: [string, string, string][] = [
       ['GET', '/physical-sandbox/records/mine', 'flows.read'],
       ['GET', '/physical-sandbox/records/get', 'flows.read'],
+      ['GET', '/physical-sandbox/records/search', 'flows.read'],
       ['GET', '/physical-sandbox/scene', 'flows.read'],
       ['GET', '/physical-sandbox/scene/background', 'flows.read'],
       ['GET', '/physical-sandbox/scene/background-collision', 'flows.read'],
@@ -920,6 +921,35 @@ test('stream/play with its motion alone moves what stands from where it was put,
     s.hub.open(walkRecord, { file: 'walk.record.json', record: walkRecord });
     r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true });
     assert.deepEqual([r.json.source, r.json.count], ['walk.record.json', 2]);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+// 2026-12-15 (the owner): PS.com の公開記録 finds a record by its name as well as by handle/name
+test('GET records/search: PS.com\'s public records found by words, newest first, 20 at most; one\'s own private ones are not among them', async () => {
+  const fake = await new FakePsCom().start();
+  fake.seed('physical-sandbox', 'rec-a', '1', walkRecord, { visibility: 'public', title: 'G1_Node-RED_Test', updatedAt: '2026-12-10T00:00:00.000Z' });
+  fake.seed('physical-sandbox', 'rec-b', '2', walkRecord, { visibility: 'public', title: 'G1 walk', updatedAt: '2026-12-11T00:00:00.000Z' });
+  fake.seed('ada', 'g1-private', '1', walkRecord, { title: 'G1 mine' });
+  fake.seed('physical-sandbox', 'g1', '1', {}, { kind: 'machine', visibility: 'public', title: 'G1' });
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    await s.hub.client.loginStart();
+    await s.hub.client.loginPoll();
+    let r = await s.call('GET', '/physical-sandbox/records/search?q=g1');
+    assert.deepEqual([r.status, r.json], [200, { rows: [
+      { ref: 'physical-sandbox/rec-b', version: '2', title: 'G1 walk', updated: '2026-12-11' },
+      { ref: 'physical-sandbox/rec-a', version: '1', title: 'G1_Node-RED_Test', updated: '2026-12-10' },
+    ] }]);
+    const asked = new URL(fake.calls.at(-1)!.path, 'http://x').searchParams;
+    assert.deepEqual([asked.get('kind'), asked.get('q'), asked.get('limit')], ['record', 'g1', '20']);
+    assert.equal(fake.calls.at(-1)!.auth, undefined, 'asked as anyone: public records alone');
+    const before = fake.calls.length;
+    r = await s.call('GET', '/physical-sandbox/records/search?q=%20');
+    assert.deepEqual(r.json, { rows: [] });
+    assert.equal(fake.calls.length, before, 'no words: PS.com is not asked');
+    await fake.stop();
+    r = await s.call('GET', '/physical-sandbox/records/search?q=g1');
+    assert.deepEqual(r.json, { rows: [], offline: true });
   } finally { await s.close(); await fake.stop(); }
 });
 

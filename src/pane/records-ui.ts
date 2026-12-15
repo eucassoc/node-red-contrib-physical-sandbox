@@ -14,7 +14,7 @@ import { PaneError } from './comms-client.js';
 import { buttonOf, labelOf, lang, relabel, say as word, onLang, type WordKey } from './words.js';
 import { datasetField, datasetRefOf, refusalText, type DatasetReader, type DatasetRecord } from './lerobot.js';
 import { episodeOf, folderField, folderNameOf, hdf5Field, localNote, type LocalReaders } from './local-data.js';
-import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
+import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, publicRecordField, type Episode, type OwnRecord } from './record-lists.js';
 
 type Json = Record<string, any>;
 
@@ -251,7 +251,7 @@ export function mountRecordsUi(opts: {
   // Made the first time the hub says it can
   type OpenUi = {
     /** The ways to open, after 再生 and what stands under it. */
-    block: HTMLElement; pscom: HTMLButtonElement; ownRow: HTMLButtonElement; own: HTMLSelectElement;
+    block: HTMLElement; pscom: HTMLButtonElement; ownRow: HTMLButtonElement; own: HTMLSelectElement; ownNone: HTMLElement;
   };
   let openUi: OpenUi | null = null;
 
@@ -358,6 +358,7 @@ export function mountRecordsUi(opts: {
     ownAsked = Date.now();
     ownRows = await listOwn(api);
     fillList(openUi.own, 'ownRecords', ownRows, ownRecordLine);
+    openUi.ownNone.hidden = ownRows.length > 0;
   }
 
   async function openRef(ref: string): Promise<void> {
@@ -463,41 +464,27 @@ export function mountRecordsUi(opts: {
   function makeOpenUi(): OpenUi {
     const openBlock = el('div', 'ps-open-ways');
     const openButton = buttonOf('openRecord', 'ps-menu-item');
-    // A record of PS.com by its name, and the signed-in person's own from a list
-    const pscomForm = el('form', 'ps-row');
-    pscomForm.dataset.form = 'pscom';
-    const refInput = el('input');
-    refInput.name = 'ref';
-    refInput.type = 'text';
-    refInput.autocomplete = 'off';
-    refInput.placeholder = 'handle/name';
-    const pscomButton = buttonOf('openPscom');
-    pscomButton.type = 'submit';
+    // The signed-in person's own PS.com records from a list (マイカタログ), and PS.com's public records
+    // by a name or handle/name (PS.com の公開記録), each a row of its own (2026-12-15, the owner)
     const ownSelect = el('select', 'ps-select');
     ownSelect.name = 'own';
     ownSelect.hidden = true;
-    pscomForm.append(refInput, pscomButton);
-    pscomForm.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const ref = refInput.value.trim();
-      if (!ref) return;
-      refInput.value = '';
-      await openRef(ref);
-    });
+    const ownNone = el('p', 'ps-hint');
+    ownNone.append(labelOf('ownNone'));
+    const publicForm = publicRecordField(api, say, 'openPscom', openRef);
     onChosen(ownSelect, () => ownRows, (chosen) => openRef(chosen.ref));
     const fileInput = el('input');
     fileInput.type = 'file';
     fileInput.accept = '.json,application/json';
     fileInput.hidden = true;
-    // The ways to open, in PS.com's order, each a row: マイカタログ (one's own PS.com records), a file, a
-    // PS.com record by its name, Hugging Face, a LeRobot folder, an Isaac Lab HDF5
+    // The ways to open, in PS.com's order, each a row: マイカタログ (one's own PS.com records), PS.com's
+    // public records, a file, Hugging Face, a LeRobot folder, an Isaac Lab HDF5
     const way = foldRows(openBlock);
-    // マイカタログ: one's own PS.com records from a list, and one of PS.com's by its name
     const mine = el('div', 'ps-mine');
-    mine.append(ownSelect, pscomForm);
+    mine.append(ownSelect, ownNone);
     const ownRow = way('myCatalog', mine);
+    const pscomRow = way('publicRecords', publicForm);
     openBlock.append(openButton);
-    const pscomRow = ownRow;
     const reader = opts.dataset;
     if (reader) way('datasetRow', datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
     if (opts.local) localBlock(opts.local, way);
@@ -509,7 +496,7 @@ export function mountRecordsUi(opts: {
       fileInput.value = ''; // the same file can be chosen again
       if (file) await openText(await file.text(), file.name);
     });
-    return { block: openBlock, pscom: pscomRow, ownRow, own: ownSelect };
+    return { block: openBlock, pscom: pscomRow, ownRow, own: ownSelect, ownNone };
   }
 
   // **The same on PS.com, psbx and Node-RED** (2026-12-15, the owner): the saves on the bar; in 記録 ▾
@@ -634,6 +621,8 @@ export function mountRecordsUi(opts: {
     if (openUi) {
       openUi.block.hidden = !openOffered(status);
       openUi.pscom.hidden = !pscomOffered(status);
+      openUi.ownRow.hidden = !pscomOffered(status);
+      if (!pscomOffered(status)) for (const row of [openUi.pscom, openUi.ownRow]) { (row.nextElementSibling as HTMLElement).hidden = true; row.setAttribute('aria-expanded', 'false'); }
       if (pscomOffered(status) && Date.now() - ownAsked > OWN_EVERY_MS) void refreshOwn();
     }
   }

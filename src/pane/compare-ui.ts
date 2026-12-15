@@ -20,7 +20,7 @@ import { compareMotions } from '../pscom/compare.js';
 import { datasetField, datasetRefOf, refusalText, type DatasetReader, type DatasetRecord } from './lerobot.js';
 import { episodeOf, folderField, folderNameOf, hdf5Field, localNote, type LocalReaders } from './local-data.js';
 import { PaneError } from './comms-client.js';
-import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, type Episode, type OwnRecord } from './record-lists.js';
+import { episodeLine, fillList, listEpisodes, listOwn, onChosen, ownRecordLine, publicRecordField, type Episode, type OwnRecord } from './record-lists.js';
 import { buttonOf, labelOf, onLang, say as word, type WordKey } from './words.js';
 
 type Json = Record<string, any>;
@@ -214,32 +214,25 @@ export function mountCompareUi(opts: {
       folds.push(made);
     };
 
-    // マイカタログ, as PS.com's: one's own PS.com records from a list, or one by its name; read by the hub, never by the page
+    // マイカタログ, as PS.com's: one's own PS.com records from a list; PS.com の公開記録, a row of its own
+    // (2026-12-15, the owner): one found by a name, or by handle/name. Read by the hub, never by the page
     let ownRows: OwnRecord[] = [];
-    const pscomForm = el('form', 'ps-row');
-    pscomForm.dataset.form = 'pscom';
-    const refInput = el('input');
-    Object.assign(refInput, { name: 'ref', type: 'text', autocomplete: 'off', placeholder: 'handle/name' });
-    const pscomButton = buttonOf('comparePscom');
-    pscomButton.type = 'submit';
     const ownSelect = el('select', 'ps-select');
     ownSelect.name = 'own';
     ownSelect.hidden = true;
-    pscomForm.append(refInput, pscomButton, ownSelect);
+    const ownNone = el('p', 'ps-hint');
+    ownNone.append(labelOf('ownNone'));
+    const mine = el('div', 'ps-mine');
+    mine.append(ownSelect, ownNone);
     const readRef = (ref: string) => fromHub(`records/get?ref=${encodeURIComponent(ref)}`, ref,
       (answer) => (typeof answer.ref === 'string' && answer.version !== undefined && answer.version !== null ? `${answer.ref}:${answer.version}` : ref));
-    pscomForm.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const ref = refInput.value.trim();
-      if (!ref) return;
-      refInput.value = '';
-      await readRef(ref);
-    });
     onChosen(ownSelect, () => ownRows, (r) => readRef(r.ref));
-    way('compareFromPscom', pscomForm, () => status?.can?.pscom === true, async () => {
+    way('compareFromPscom', mine, () => status?.can?.pscom === true, async () => {
       ownRows = await listOwn(api);
       fillList(ownSelect, 'compareOwnRecords', ownRows, ownRecordLine);
+      ownNone.hidden = ownRows.length > 0;
     });
+    way('compareFromPublic', publicRecordField(api, say, 'comparePscom', readRef), () => status?.can?.pscom === true);
 
     // A LeRobot episode on Hugging Face in place of a file: pasted, and compared with one press
     const reader = opts.dataset;

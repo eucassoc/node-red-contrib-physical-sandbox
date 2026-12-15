@@ -322,8 +322,9 @@ export class PsComClient {
    * one's own private records are found too; `mine` asks for one's own only (SignIn when signed out).
    * What is typed is sent to PS.com as the search's `q`, nowhere else.
    */
-  async searchRecords({ q = '', mine = false, limit = 20 }: { q?: string; mine?: boolean; limit?: number } = {}): Promise<RecordRow[]> {
-    const token = this.kept()?.token;
+  async searchRecords({ q = '', mine = false, limit = 20, anyone = false }: { q?: string; mine?: boolean; limit?: number; anyone?: boolean } = {}): Promise<RecordRow[]> {
+    // `anyone`: asked as no one in particular, so only the public records come back
+    const token = anyone ? undefined : this.kept()?.token;
     if (mine && typeof token !== 'string') throw new SignIn();
     const params = new URLSearchParams({ kind: 'record' });
     const words = String(q ?? '').trim();

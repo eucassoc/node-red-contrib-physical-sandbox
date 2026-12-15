@@ -622,12 +622,14 @@ test('the ways to give a record stand in one row, each unfolding its own input, 
     m.ui.setStatus(OFFERED);
     assert.equal(m.button('compareFromTrial')!.hidden, true);
     assert.equal(m.button('compareFromPscom')!.hidden, true);
+    assert.equal(m.button('compareFromPublic')!.hidden, true);
     assert.equal(m.button('compareFromDataset')!.hidden, false);
     const folds = () => [...m.menu.querySelectorAll('.ps-compare-fold')].map((e) => (e as HTMLElement).hidden);
-    assert.deepEqual(folds(), [true, true, true], 'all folded to begin with');
+    assert.deepEqual(folds(), [true, true, true, true], 'all folded to begin with');
     m.ui.setStatus({ ...OFFERED, can: { open: true, compare: true, trials: true, pscom: true } });
     assert.equal(m.button('compareFromTrial')!.hidden, false);
     assert.equal(m.button('compareFromPscom')!.hidden, false);
+    assert.equal(m.button('compareFromPublic')!.hidden, false);
     // As PS.com's: the ways stand under 比べる…, folded until it is pressed, the PS record file first
     const ways = m.menu.querySelector('.ps-compare-ways') as HTMLElement;
     assert.equal(ways.hidden, true);
@@ -635,18 +637,18 @@ test('the ways to give a record stand in one row, each unfolding its own input, 
     assert.equal(ways.hidden, false);
     assert.equal(m.button('compareFromFile')!.parentElement, m.button('compareFromTrial')!.parentElement, 'in one row with the file way');
     assert.equal(m.button('compareFromFile')!.parentElement!.firstElementChild, m.button('compareFromFile'));
-    // PS.com's ways first (マイカタログ, Hugging Face), psbx's trials after them
+    // PS.com's ways first (マイカタログ, PS.com の公開記録, Hugging Face), psbx's trials after them
     m.button('compareFromDataset')!.click();
-    assert.deepEqual(folds(), [true, false, true]);
+    assert.deepEqual(folds(), [true, true, false, true]);
     assert.equal(m.button('compareFromDataset')!.getAttribute('aria-expanded'), 'true');
     m.button('compareFromTrial')!.click();
-    assert.deepEqual(folds(), [true, true, false]);
+    assert.deepEqual(folds(), [true, true, true, false]);
     m.button('compareFromTrial')!.click();
-    assert.deepEqual(folds(), [true, true, true], 'pressed again: folded');
+    assert.deepEqual(folds(), [true, true, true, true], 'pressed again: folded');
     // the hub stops offering one that is unfolded
-    m.button('compareFromPscom')!.click();
+    m.button('compareFromPublic')!.click();
     m.ui.setStatus(OFFERED);
-    assert.deepEqual(folds(), [true, true, true]);
+    assert.deepEqual(folds(), [true, true, true, true]);
     await settle(); // the lists asked for when unfolded
   } finally { m.done(); }
   const n = mounted();
@@ -692,7 +694,7 @@ test('where the hub lists the episodes of trials, one chosen is compared as B: r
   } finally { m.done(); }
 });
 
-test('where the hub reads records of PS.com, one is compared by its name or from one\'s own list; what the hub refuses is said in its words', async () => {
+test('where the hub reads records of PS.com, one is compared from one\'s own list (マイカタログ) or by handle/name (PS.com の公開記録); what the hub refuses is said in its words', async () => {
   const m = mounted();
   try {
     m.ui.setStatus({ ...PSCOM, opened: { file: 'a.record.json' } });
@@ -706,17 +708,17 @@ test('where the hub reads records of PS.com, one is compared by its name or from
     };
     const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
-    assert.equal(input.placeholder, 'handle/name');
+    assert.equal(input.placeholder, '名前 または handle/name');
     m.button('compareFromPscom')!.click();
     await settle();
-    // by its name
+    // by handle/name
     input.value = '  bob/dance ';
     form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await settle();
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'bob/dance:3']);
     assert.equal(input.value, '');
-    // one's own, from the list
-    const own = form.querySelector('select[name="own"]') as HTMLSelectElement;
+    // one's own, from マイカタログ's list
+    const own = m.menu.querySelector('.ps-compare-start select[name="own"]') as HTMLSelectElement;
     assert.deepEqual([...own.options].map((o) => o.textContent), [word('compareOwnRecords'), '歩く（ada/walk）']);
     own.selectedIndex = 1;
     own.dispatchEvent(new m.window.Event('change'));
@@ -761,7 +763,7 @@ test('with a record opened, each way gives B, whichever it is; what the hub give
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 't5 #0']);
     const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
-    assert.equal((form.querySelector('select[name="own"]') as HTMLSelectElement).hidden, true, 'signed out: no list');
+    assert.equal((m.menu.querySelector('.ps-compare-start select[name="own"]') as HTMLSelectElement).hidden, true, 'signed out: no list');
     input.value = 'bob/old';
     form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
     await settle();

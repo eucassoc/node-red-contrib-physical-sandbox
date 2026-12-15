@@ -166,7 +166,7 @@ test('on a host that is not Node-RED the camera hint does not speak of a flow', 
   setLang(null);
 });
 
-test('where the hub opens records of PS.com, one is opened by its name and one\'s own are listed', async () => {
+test('where the hub opens records of PS.com, one is opened by handle/name under PS.com の公開記録 and one\'s own are listed under マイカタログ', async () => {
   assert.equal(pscomOffered({ host: 'psbx', can: { open: true } } as any), false);
   assert.equal(pscomOffered({ host: 'psbx', can: { open: true, pscom: true } } as any), true);
   setLang('ja');
@@ -179,18 +179,20 @@ test('where the hub opens records of PS.com, one is opened by its name and one\'
     m.api.get = async (path: string) => (path === 'records/mine' ? { signedIn: true, rows: [{ ref: 'ada/walk', version: '2', title: '歩く' }, { ref: 'ada/run', version: '1' }] } : { episodes: [] });
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
     assert.equal((m.root.querySelector('[data-word="myCatalog"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
+    assert.equal((m.root.querySelector('[data-word="publicRecords"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true, pscom: true } } as any);
     const form = m.root.querySelector('form[data-form="pscom"]') as HTMLFormElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
-    // a row of 記録 ▾ (PS.com's shape): its field unfolds when it is pressed
-    // under マイカタログ, as PS.com's: one's own listed, and one by its name
-    const row = m.root.querySelector('[data-word="myCatalog"]') as HTMLButtonElement;
+    // a row of 記録 ▾ (PS.com's shape): its field unfolds when it is pressed; PS.com の公開記録 a row of
+    // its own (2026-12-15, the owner), マイカタログ one's own list
+    const row = m.root.querySelector('[data-word="publicRecords"]') as HTMLButtonElement;
     assert.equal(row.hidden, false);
+    assert.equal((m.root.querySelector('[data-word="myCatalog"]') as HTMLElement).hidden, false);
     assert.equal((form.closest('.ps-fold') as HTMLElement).hidden, true);
     row.click();
     assert.equal((form.closest('.ps-fold') as HTMLElement).hidden, false);
-    assert.equal(input.placeholder, 'handle/name');
-    // by its name
+    assert.equal(input.placeholder, '名前 または handle/name');
+    // by handle/name
     m.answers(() => ({ source: 'bob/dance:3', count: 9, duration: 4, unmatched: [] }));
     input.value = '  bob/dance ';
     form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));

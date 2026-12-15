@@ -207,6 +207,14 @@ export const WORDS = {
   openPscom: { ja: 'PS.com の記録を開く', en: 'Open a PS.com record' },
   // 記録 ▾'s rows, as PS.com's (2026-12-14): each unfolds its field under it
   myCatalog: { ja: 'マイカタログ', en: 'My catalog' },
+  ownNone: { ja: 'PS.com に保存した自分の記録が、ここに並びます（PS.com へのログインが要ります）', en: 'Your records saved on PS.com are listed here (signed in to PS.com)' },
+  // PS.com's public records, a row of its own (2026-12-15, the owner): found by a name, or opened by handle/name
+  publicRecords: { ja: 'PS.com の公開記録', en: 'PS.com public records' },
+  publicPlaceholder: { ja: '名前 または handle/name', en: 'Name or handle/name' },
+  publicFound: { ja: '見つかった記録（{n} 件）から選ぶ…', en: 'Choose one of the {n} found…' },
+  publicLine: { ja: '{title}（{ref}・バージョン {version}・{date}）', en: '{title} ({ref}, version {version}, {date})' },
+  publicNone: { ja: '「{q}」に当たる公開記録は見つかりません', en: 'No public record matches "{q}"' },
+  publicOffline: { ja: 'PS.com につながらないため、探せませんでした', en: 'PS.com could not be reached, so nothing was looked for' },
   // What only psbx and Node-RED have, folded in 記録 ▾'s last row
   // 「PS.com ログイン」 at the end of the bar (login-ui.ts; psbx login's words for where the code goes)
   login: { ja: 'PS.com ログイン', en: 'Sign in to PS.com' },
@@ -294,6 +302,7 @@ export const WORDS = {
   compareFromFile: { ja: 'PS の記録（.json）', en: 'PS record (.json)' },
   compareFromTrial: { ja: '試験の回', en: 'Trial episode' },
   compareFromPscom: { ja: 'マイカタログ', en: 'My catalog' },
+  compareFromPublic: { ja: 'PS.com の公開記録', en: 'PS.com public records' },
   compareFromDataset: { ja: 'Hugging Face', en: 'Hugging Face' },
   // a LeRobot dataset in a folder and an Isaac Lab recording (HDF5) of this computer (PS.com's compare.wayFolder, compare.wayHdf5)
   compareFromFolder: { ja: 'LeRobot（フォルダ）', en: 'LeRobot (folder)' },

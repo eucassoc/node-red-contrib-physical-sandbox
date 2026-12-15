@@ -4,7 +4,7 @@
  * each a <select> under a title, one taken by choosing it.
  */
 import type { Api } from './comms-client.js';
-import { say as word, type WordKey } from './words.js';
+import { buttonOf, onLang, say as word, type WordKey } from './words.js';
 
 /** One of the signed-in person's records as the hub lists it, and its line in the list. */
 export interface OwnRecord { ref: string; version: string; title?: string }
@@ -58,4 +58,54 @@ export function onChosen<T>(select: HTMLSelectElement, rows: () => T[], pick: (r
     select.selectedIndex = 0;
     if (picked) await pick(chosen);
   });
+}
+
+/** A public record of PS.com as the hub finds it (`GET records/search`), and its line in the list. */
+export interface FoundRecord { ref: string; version: string; title?: string; updated?: string }
+export const foundLine = (r: FoundRecord): string => word('publicLine', { title: r.title || r.ref, ref: r.ref, version: r.version, date: r.updated || '' });
+
+/** handle/name, with a version or without: opened as it is, never looked for. */
+export const isRecordName = (text: string): boolean => /^[^\s/:]+\/[^\s/:]+(:[^\s/:]+)?$/.test(text);
+
+/**
+ * **PS.com の公開記録** (2026-12-15, the owner): a field that takes a name as well as handle/name, with
+ * its button (`button`). handle/name is given to `open` as it is; other words are looked for in PS.com's
+ * public records by the hub, and what is found is listed under the field, to be chosen (even one alone):
+ * `open` is given its `handle/name:version`. The words go to PS.com's search only.
+ */
+export function publicRecordField(api: Api, say: (text: string) => void, button: WordKey, open: (ref: string) => void | Promise<void>): HTMLFormElement {
+  const form = document.createElement('form');
+  form.className = 'ps-row ps-public';
+  form.dataset.form = 'pscom';
+  const input = document.createElement('input');
+  Object.assign(input, { name: 'ref', type: 'text', autocomplete: 'off', placeholder: word('publicPlaceholder') });
+  onLang(() => { input.placeholder = word('publicPlaceholder'); });
+  const go = buttonOf(button);
+  go.type = 'submit';
+  const found = document.createElement('select');
+  found.className = 'ps-select';
+  found.name = 'found';
+  found.hidden = true;
+  let rows: FoundRecord[] = [];
+  form.append(input, go, found);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    rows = [];
+    found.hidden = true;
+    if (isRecordName(text)) { input.value = ''; await open(text); return; }
+    let answer: any;
+    try { answer = await api.get(`records/search?q=${encodeURIComponent(text)}`); } catch { answer = { offline: true }; }
+    rows = (Array.isArray(answer?.rows) ? answer.rows : []).filter((r: any): r is FoundRecord => typeof r?.ref === 'string' && typeof r?.version === 'string');
+    if (rows.length === 0) { say(word(answer?.offline ? 'publicOffline' : 'publicNone', { q: text })); return; }
+    const head = document.createElement('option');
+    head.value = '';
+    head.textContent = word('publicFound', { n: rows.length });
+    found.replaceChildren(head, ...rows.map((r, i) => Object.assign(document.createElement('option'), { value: String(i), textContent: foundLine(r) })));
+    found.selectedIndex = 0;
+    found.hidden = false;
+  });
+  onChosen(found, () => rows, (r) => open(`${r.ref}:${r.version}`));
+  return form;
 }

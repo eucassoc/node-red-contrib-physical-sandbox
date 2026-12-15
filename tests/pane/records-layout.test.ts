@@ -6,14 +6,15 @@ import { JSDOM } from 'jsdom';
 import { mountRecordsUi } from '../../src/pane/records-ui.js';
 import { forgetLangListeners, setLang, say as word } from '../../src/pane/words.js';
 
-function mounted(status: Record<string, unknown>) {
+function mounted(status: Record<string, unknown>, get?: (path: string) => Promise<unknown>) {
   const dom = new JSDOM('<!doctype html><body><div id="bar"><span id="save-bar"></span></div><section id="menu"></section></body>');
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
   setLang('ja');
   const posted: [string, unknown][] = [];
   const said: string[] = [];
-  const api = { get: async () => ({ episodes: [{ trial: 'pick', episode: 0, result: 'success' }] }), post: async (path: string, body: unknown) => { posted.push([path, body]); return {}; }, upload: async () => ({}), url: (p: string) => p } as any;
+  const asked: string[] = [];
+  const api = { get: async (path: string) => { asked.push(path); return get ? get(path) : { episodes: [{ trial: 'pick', episode: 0, result: 'success' }] }; }, post: async (path: string, body: unknown) => { posted.push([path, body]); return {}; }, upload: async () => ({}), url: (p: string) => p } as any;
   const menu = dom.window.document.getElementById('menu')!;
   const bar = dom.window.document.getElementById('save-bar')!;
   const ui = mountRecordsUi({ saveRoot: menu, barRoot: bar, api, say(text: string) { said.push(text); } });
@@ -32,7 +33,7 @@ function mounted(status: Record<string, unknown>) {
     dom.window.close();
     for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
   };
-  return { ui, menu, bar, order, done, posted, said, listed };
+  return { ui, menu, bar, order, done, posted, said, listed, asked };
 }
 
 const PSBX = { recorded: 3, opened: { file: 'a.record.json' }, playing: null, host: 'psbx', can: { open: true, compare: true, trials: true, pscom: true }, login: { signedIn: true, handle: 'taro' }, collision: { mode: 'notify', pairs: [], stopped: [], paused: false } };
@@ -52,7 +53,7 @@ test('on psbx with a record open, 再生 has under it the record, ステージ�
     await m.listed();
     assert.deepEqual(m.order(), [
       'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'recording', 'clearRecording', 'exportRecord',
-      'myCatalog', 'openRecord',
+      'myCatalog', 'publicRecords', 'openRecord',
     ]);
     assert.equal(m.menu.querySelector('[data-word="recordsMore"], .ps-more'), null, 'no その他…');
   } finally { await m.done(); }
@@ -62,7 +63,7 @@ test('with no record open and nothing recorded, 再生 stands alone, and says to
   const m = mounted({ ...PSBX, opened: null, recorded: 0 });
   try {
     await m.listed();
-    assert.deepEqual(m.order(), ['playAgain', 'myCatalog', 'openRecord']);
+    assert.deepEqual(m.order(), ['playAgain', 'myCatalog', 'publicRecords', 'openRecord']);
     (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
     assert.deepEqual(m.said, [word('playOpenFirst')]);
     assert.equal(m.posted.length, 0);
@@ -123,6 +124,7 @@ test('the words are PS.com\'s', () => {
   assert.equal(word('playAgain'), '再生');
   assert.equal(word('openRecord'), 'ファイルから開く');
   assert.equal(word('myCatalog'), 'マイカタログ');
+  assert.equal(word('publicRecords'), 'PS.com の公開記録');
   assert.equal(word('playOpenFirst'), '先に記録を開いてください');
   assert.equal(word('collisionTitle'), '衝突時');
   setLang(null);
@@ -135,7 +137,7 @@ test('試験の回を開く stands under 再生 only while an episode of a trial
     await m.listed();
     assert.deepEqual(m.order(), [
       'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord',
-      'myCatalog', 'openRecord',
+      'myCatalog', 'publicRecords', 'openRecord',
     ]);
     m.ui.setStatus({ ...PSBX, opened: { file: 'a.record.json' } } as any);
     assert.ok(!m.order().includes('select:episode'), 'another record: not shown');
@@ -181,5 +183,70 @@ test('motion of another 現地 not shown is said once each time the hub says a n
     // another site is said at once
     m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'dock', at: 41000 } } as any);
     assert.equal(m.said.length, 3);
+  } finally { await m.done(); }
+});
+
+// 2026-12-15 (the owner): PS.com's public records are not マイカタログ's: a row of their own, its field
+// unfolded under it, which takes a name as well as handle/name
+const FOUND = [
+  { ref: 'physical-sandbox/rec-a', version: '1', title: 'G1_Node-RED_Test', updated: '2026-12-10' },
+];
+const findRows = (rows: unknown[]) => async (path: string) => (path.startsWith('records/search') ? { rows } : path === 'records/mine' ? { rows: [{ ref: 'taro/mine', version: '2', title: '自分の' }] } : { episodes: [] });
+
+test('PS.com の公開記録 is a row of its own; マイカタログ holds one\'s own list alone', async () => {
+  const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows([]));
+  try {
+    await m.listed();
+    const mine = m.menu.querySelector('[data-word="myCatalog"]') as HTMLButtonElement;
+    const pub = m.menu.querySelector('[data-word="publicRecords"]') as HTMLButtonElement;
+    assert.ok(pub, 'a row of its own');
+    assert.equal(mine.nextElementSibling!.querySelector('input'), null, 'no field under マイカタログ');
+    const fold = pub.nextElementSibling as HTMLElement;
+    assert.equal(fold.hidden, true, 'folded until pressed');
+    pub.click();
+    assert.equal(fold.hidden, false);
+    const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
+    assert.equal(input.placeholder, '名前 または handle/name');
+    assert.ok(fold.querySelector('[data-word="openPscom"]'));
+  } finally { await m.done(); }
+});
+
+test('a name is looked for in PS.com\'s catalog; what is found is chosen from a list, even one alone', async () => {
+  const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows(FOUND));
+  try {
+    const fold = (m.menu.querySelector('[data-word="publicRecords"]') as HTMLElement).nextElementSibling as HTMLElement;
+    const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
+    input.value = 'G1_Node-RED_Test';
+    (fold.querySelector('form') as HTMLFormElement).requestSubmit();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    assert.ok(m.asked.includes('records/search?q=G1_Node-RED_Test'));
+    assert.equal(m.posted.length, 0, 'one found is not opened before it is chosen');
+    const found = fold.querySelector('select[name="found"]') as HTMLSelectElement;
+    assert.equal(found.hidden, false);
+    assert.deepEqual([...found.options].map((o) => o.textContent), [word('publicFound', { n: 1 }), word('publicLine', { title: 'G1_Node-RED_Test', ref: 'physical-sandbox/rec-a', version: '1', date: '2026-12-10' })]);
+    found.value = '0';
+    found.dispatchEvent(new (found.ownerDocument.defaultView as any).Event('change'));
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(m.posted.at(-1)?.[0], 'stream/play');
+    assert.equal((m.posted.at(-1)?.[1] as any).ref, 'physical-sandbox/rec-a:1');
+  } finally { await m.done(); }
+});
+
+test('handle/name opens that record as before; a name with nothing found says so', async () => {
+  const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows([]));
+  try {
+    const fold = (m.menu.querySelector('[data-word="publicRecords"]') as HTMLElement).nextElementSibling as HTMLElement;
+    const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
+    const form = fold.querySelector('form') as HTMLFormElement;
+    input.value = 'nobody-has-this';
+    form.requestSubmit();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    assert.equal(m.said.at(-1), word('publicNone', { q: 'nobody-has-this' }));
+    assert.equal(m.posted.length, 0);
+    input.value = 'physical-sandbox/rec-a';
+    form.requestSubmit();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    assert.equal((m.posted.at(-1)?.[1] as any).ref, 'physical-sandbox/rec-a');
+    assert.ok(!m.asked.some((p) => p.includes('physical-sandbox%2Frec-a')), 'handle/name is not searched');
   } finally { await m.done(); }
 });
