@@ -1416,3 +1416,21 @@ test('normalizeScene keeps the fixed points\' site only as a site file without p
   assert.equal(extra.secret, undefined);
   assert.equal(extra.fixedPoints[0].colour, undefined);
 });
+
+// 2026-12-15 (the owner): a record keeps the camera its floor was decided with; opened, it is the scene's
+test('opening a record with a camera takes it as the scene\'s (without the fixed points); one with a town does not', () => {
+  const camera = { intr: { fx: 800, fy: 800, cx: 640, cy: 360, width: 1280, height: 720, dist: [] }, extr: { R: [1, 0, 0, 0, -1, 0, 0, 0, -1], t: [0, 2, 4] } };
+  const floor = { source: 'corners', corners: [{ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, { x: 4, y: 0, z: 3 }, { x: 0, y: 0, z: 3 }] };
+  const { hub } = setup();
+  hub.setScene({ background: { kind: 'still', name: 'x.png' }, camera: { intr: { fx: 1 }, extr: { R: [] } } });
+  const scene = hub.open({ ...twoDeviceRecord, floor, camera }, { file: 'a.json', record: {} });
+  assert.deepEqual(scene.camera, camera);
+  assert.deepEqual(scene.background, { kind: 'still', name: 'x.png' }, 'the picture stays');
+  assert.equal('fixedSite' in scene, false);
+  // a record that says where it is brings its town, looked round freely
+  const town = hub.open({ ...twoDeviceRecord, floor, camera, anchor: { lat: 35.68, lon: 139.76, bearingDeg: 90 } }, { file: 'b.json', record: {} });
+  assert.equal(town.camera, null);
+  // one with no camera opens as before
+  hub.setScene({ background: { kind: 'still', name: 'x.png' }, camera });
+  assert.equal(hub.open({ ...twoDeviceRecord, floor }, { file: 'c.json', record: {} }).camera, null, 'a camera fitted to another floor no longer fits');
+});

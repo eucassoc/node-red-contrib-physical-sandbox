@@ -1433,6 +1433,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     const keptBackground = brought.has('background') ? null : scene.background;
     const keptFloor = brought.has('floor') ? null : scene.floor;
     const fromRecord = [...(from.background ? ['background' as const] : []), ...(from.floor ? ['floor' as const] : [])];
+    const recordCamera = from.camera && !from.background ? from.camera : null;
     const next: Scene = {
       site: from.site,
       // A record with no floor stands on the floor the person decided; one with its own brings it,
@@ -1441,10 +1442,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       // A record that says where it is brings its public background (and the orbit camera); any
       // other keeps the background the person chose
       background: from.background ?? keptBackground,
-      camera: from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor ? null : scene.camera,
+      // **A record's own camera** (2026-12-15, the camera its floor was decided with) is the scene's, unless
+      // it brings a town (looked round freely); the fixed points decided here do not go with it
+      camera: recordCamera ?? (from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor ? null : scene.camera),
       floor: from.floor ?? keptFloor,
       // The fixed points go with the camera they were decided on
-      ...(scene.fixedSite && !(from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor)
+      ...(scene.fixedSite && !recordCamera && !(from.background || (from.floor && !sameFloor) || keptBackground !== scene.background || keptFloor !== scene.floor)
         ? { fixedSite: scene.fixedSite } : {}),
       devices: from.devices,
       names: from.names,

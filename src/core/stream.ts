@@ -11,12 +11,16 @@
  * Only `state` messages make a record: commands and events go to the pane live and are not kept.
  * Pure: no Node-RED, no files, no clock.
  */
+import { cameraOf, cameraToSite, type RecordCamera } from './record-camera.js';
 import type { FixedSite } from './scene-camera.js';
 import { applyState, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import { SCHEMA_VERSION, upgradeProject } from '../pscom/record-upgrade.js';
 import { floorFromWorld, markersOfFrame, parseFloor } from '../pscom/floor-frame.js';
 import { toSite } from '../pscom/roundtrip.js';
 import { parseAnchor } from '../pscom/geo-frame.js';
+
+/** The backgrounds a camera is lined up on (a picture, a video, a camera's picture): only their camera goes into a record. */
+const PICTURE_KINDS = new Set(['still', 'video', 'camera']);
 
 type Json = Record<string, any>;
 type Xyz = [number, number, number];
@@ -185,12 +189,17 @@ export function messagesToRecord(
 
   let markers: Json[] = [];
   let floor: Json | null = null;
+  // **The camera a picture was lined up with** (2026-12-15): kept with the record, in its site; never on a
+  // 3D background, a town or nothing (those are looked round freely)
+  const lined = PICTURE_KINDS.has((scene.background as Json | null)?.kind) ? cameraOf(scene.camera) : null;
+  let camera: RecordCamera | null = lined;
   if (scene.floor) {
     // A floor the pane decided from clicked corners (floor-frame.js FLOOR_SOURCES). Typed loosely:
     // TypeScript reads the copied JS's options as `{ notes? }` only.
     const options: Json = { source: 'corners' };
     const made = floorFromWorld(scene.floor.corners, options);
     floor = made.floor;
+    if (lined) camera = cameraToSite(lined, made.frame);
     markers = markersOfFrame(made.frame).map((point: Point3, i: number) => {
       const s = toSite(point, made.frame);
       return { id: String(i + 1), x: mm(s.x), y: mm(s.y), z: mm(s.z) };
@@ -206,6 +215,7 @@ export function messagesToRecord(
     ...(floor ? { floor } : {}),
     ...(scene.siteFrameId ? { siteFrameId: scene.siteFrameId } : {}),
     ...(anchorOfScene(scene) ? { anchor: anchorOfScene(scene) } : {}),
+    ...(camera ? { camera } : {}),
     equipment: { site: { id: scene.site }, devices: structuredClone(scene.devices) },
     names: { ...scene.names },
     traces,
@@ -235,7 +245,7 @@ function moverFields(payload: Json): Fields {
  * The site is `opts.site`, else the record's `equipment.site.id`, else `local`. The names are the
  * record's (every device to itself when it has none, PS.com equipment-rules.js `defaultNames`); a
  * device with a trace but no outside name answers to its own id in `scene.streamNames`, so every
- * trace can be streamed without the record that is saved later gaining a name it did not have. A record carries no picture or camera; a record with an `anchor` brings its public background (2026-11-26).
+ * trace can be streamed without the record that is saved later gaining a name it did not have. A record carries no picture; a record with an `anchor` brings its public background (2026-11-26), one with a `camera` the camera its floor was decided with (2026-12-15).
  */
 export function recordToMessages(
   record: Json,
@@ -281,7 +291,8 @@ export function recordToMessages(
     site,
     siteFrameId: typeof rec.siteFrameId === 'string' && rec.siteFrameId ? rec.siteFrameId : null,
     background: backgroundOfAnchor(rec.anchor),
-    camera: null,
+    // The camera its floor was decided with, in the record's site (2026-12-15): the hub's open decides where it is used
+    camera: cameraOf(rec.camera),
     floor: sceneFloor(rec.floor),
     devices,
     names,
@@ -372,6 +383,8 @@ export function mergeStreamInto(baseRecord: Json, scene: Scene, messages: Messag
   if (anchor) out.anchor = anchor;
 
   const { record: streamed } = messagesToRecord(scene, messages);
+  // The camera lined up now is written; with none (an empty stage), the record's own is kept (2026-12-15)
+  if (streamed.camera) out.camera = streamed.camera;
   if (!Array.isArray(out.traces)) out.traces = [];
   for (const trace of streamed.traces) {
     const at = out.traces.findIndex((t: Json) => isObject(t) && t.deviceId === trace.deviceId);

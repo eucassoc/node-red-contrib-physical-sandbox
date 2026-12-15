@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as robotBuild from '../../src/pscom/robot-build.js';
 import { frustumOf, projectPoint } from '../../src/pscom/camera-model.js';
-import { defaultOrbit, orbitEye } from '../../src/pscom/orbit.js';
+import { defaultOrbit, orbitEye, orbitFromCamera } from '../../src/pscom/orbit.js';
 import { createPaneStage, type PaneScene, type SolvedCamera } from '../../src/pane/stage.js';
 import { armBundle, catalogFetch } from '../pscom/helpers/robot-bundle.js';
 
@@ -195,6 +195,8 @@ function knownCamera(): SolvedCamera {
 test('a solved camera is applied as PS.com applies it: position −Rᵀt, basis (r0,r1,r2) (−r3,−r4,−r5) (−r6,−r7,−r8), the lens through frustumOf', () => {
   const { stage } = makeStage();
   const cam = knownCamera();
+  // over a picture of its shape (2026-12-15: with none, the orbit starts from it instead)
+  stage.setBackground({ style: {} }, { width: 1280, height: 720 });
   stage.setCamera(cam);
   const r = cam.extr.R;
   const t = cam.extr.t;
@@ -225,8 +227,34 @@ test('a solved camera is applied as PS.com applies it: position −Rᵀt, basis 
   }
 });
 
+// 2026-12-15: a record keeps the camera its floor was decided with
+test('with no background the scene\'s camera starts the orbit, where it stood looking where it looked; a drag stays the person\'s', () => {
+  const { stage } = makeStage();
+  const cam = knownCamera();
+  stage.setCamera(cam);
+  const start = orbitFromCamera(cam)!;
+  const eye = orbitEye(start);
+  close(stage.camera.position.x, eye.x, 'x');
+  close(stage.camera.position.y, eye.y, 'y');
+  close(stage.camera.position.z, eye.z, 'z');
+  close(stage.camera.fov, 50, 'the orbit\'s lens');
+  // the same camera again (the next scene) does not undo a turn of the orbit
+  const before = stage.camera.position.clone();
+  stage.setCamera({ ...cam });
+  close(stage.camera.position.x, before.x, 'kept');
+});
+
+test('over a picture of another shape the scene\'s camera is not looked through', () => {
+  const { stage } = makeStage();
+  stage.setBackground({ style: {} }, { width: 1280, height: 960 });
+  stage.setCamera(knownCamera());
+  assert.equal(stage.camera.view === null || stage.camera.view.enabled === false, true, 'no view offset');
+  close(stage.camera.fov, 50, 'the orbit\'s lens');
+});
+
 test('with no camera the orbit camera of orbit.js is used', () => {
   const { stage } = makeStage();
+  stage.setBackground({ style: {} }, { width: 1280, height: 720 });
   stage.setCamera(knownCamera());
   stage.setCamera(null);
   const eye = orbitEye(defaultOrbit());

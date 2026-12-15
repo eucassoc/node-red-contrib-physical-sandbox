@@ -24,7 +24,7 @@ import { floorHit, frustumOf, projectPoint, rayThroughPixel } from '../pscom/cam
 import { AIM_PATH, AIM_PATH_MIN_M, AIM_RING, CANNOT_RING, DRIVE_PATH, TARGET_RING, bandOnFloor, dashedRingOnFloor, type Faces, type Ray } from './hand-marks.js';
 import { createLegMotion, motionOf, type LegMotion } from './leg-motion.js';
 import { fitRect } from '../pscom/fit-rect.js';
-import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit } from '../pscom/orbit.js';
+import { DISTANCE_LIMITS, DRAG_LIFT, ELEVATION_LIMITS, WIDE_DISTANCE_LIMITS, defaultOrbit, dragKind, dragOrbit, focusOrbit, orbitEye, panOrbit, wheelFactor, zoomOrbit, orbitFromCamera, cameraFits } from '../pscom/orbit.js';
 import { createGeoBackground } from '../pscom/geo-background.js';
 import { applyState as storeState, newStore, parseTopic } from '../pscom/state.js';
 import { sizeOf as sizeOfBundle } from '../pscom/collision.js';
@@ -1228,15 +1228,38 @@ export function createPaneStage(canvas: any, opts: StageOptions): PaneStage {
     camera.updateMatrixWorld(true);
   }
 
+  /** The scene's camera, whether it is looked through or not (fitCamera). */
+  let given: SolvedCamera | null = null;
+  /** The camera the orbit last started from, so a drag is not undone by the next scene. */
+  let orbitFrom = '';
   function setCamera(next: SolvedCamera | null): void {
     const usable = next && next.intr && next.extr && Array.isArray(next.extr.R) && next.extr.R.length === 9 && Array.isArray(next.extr.t) ? next : null;
-    solved = usable;
+    given = usable;
+    fitCamera();
     layout();
+  }
+
+  /**
+   * **Where the scene's camera is used** (2026-12-15, a record keeps the camera its floor was decided with):
+   * over a picture whose sides keep its ratio, looked through; with no background, the orbit starts where it
+   * stood, looking where it looked (once per camera: a drag is the person's); over a picture of another shape,
+   * a town or a 3D file, not at all.
+   */
+  function fitCamera(): void {
+    if (!given) { solved = null; return; }
+    if (mediaSize) { solved = cameraFits(given, mediaSize) ? given : null; return; }
+    solved = null;
+    if (media || geo || bg3d) return;
+    const key = JSON.stringify(given);
+    if (key === orbitFrom) return;
+    const start = orbitFromCamera(given);
+    if (start) { orbit = start; orbitFrom = key; }
   }
 
   function setBackground(next: any, size: { width: number; height: number } | null): void {
     media = next;
     mediaSize = next && size && size.width > 0 && size.height > 0 ? size : null;
+    fitCamera();
     // Over a picture: nothing but the 3D is drawn (no sky, no grid). A public background has its own sky
     if (media) dropBackground3D();
     if (!geo) scene.background = media ? null : new THREE.Color(COLOURS.sky);

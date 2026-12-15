@@ -1,5 +1,5 @@
-// Copied from app/src/orbit.js of ps-com (commit 7397fe7).
-// Copied 2026-12-10, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/orbit.js of ps-com (commit 1d3806c).
+// Copied 2026-12-15, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * An orbit camera's numbers: where it looks (`target`), which way round and how high (`azimuth`,
@@ -111,4 +111,42 @@ export function focusOrbit(orbit, at, radiusM, limits = DISTANCE_LIMITS) {
     target: { x: at.x, y: at.y + defaultOrbit().target.y, z: at.z },
     distance: Math.min(orbit.distance, wanted),
   };
+}
+
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * **The orbit a camera starts** (2026-12-15: a record keeps the camera its floor was decided with):
+ * where it stood and where it looked. `camera` is `{ intr, extr }` (extr world→camera, +z ahead,
+ * y down, in the stage's world, y up). The target is where its look meets the floor (`floorY`),
+ * else 3 m ahead; the distance and the elevation are held to their limits. Null for no usable camera.
+ */
+export function orbitFromCamera(camera, floorY = 0, limits = DISTANCE_LIMITS) {
+  const R = camera?.extr?.R;
+  const t = camera?.extr?.t;
+  if (!Array.isArray(R) || R.length !== 9 || !Array.isArray(t) || t.length !== 3 || ![...R, ...t].every(finite)) return null;
+  // Where it stood (−Rᵀt) and which way it looked (its third row)
+  const eye = [0, 1, 2].map((i) => -(R[i] * t[0] + R[3 + i] * t[1] + R[6 + i] * t[2]));
+  const ahead = [R[6], R[7], R[8]];
+  const along = ahead[1] < -1e-6 ? (floorY - eye[1]) / ahead[1] : -1;
+  const reach = along > 0 ? along : 3;
+  const target = { x: eye[0] + ahead[0] * reach, y: eye[1] + ahead[1] * reach, z: eye[2] + ahead[2] * reach };
+  const dx = eye[0] - target.x;
+  const dy = eye[1] - target.y;
+  const dz = eye[2] - target.z;
+  const span = Math.hypot(dx, dy, dz);
+  return {
+    target,
+    azimuth: Math.atan2(dx, dz),
+    elevation: clamp(Math.asin(span > 0 ? dy / span : 0), ELEVATION_LIMITS),
+    distance: clamp(span, limits),
+  };
+}
+
+/** Whether a camera lines up a picture of `size`: their sides keep the same ratio, within 1%. */
+export function cameraFits(camera, size) {
+  const w = camera?.intr?.width;
+  const h = camera?.intr?.height;
+  if (!finite(w) || !finite(h) || !(w > 0 && h > 0) || !size || !(size.width > 0 && size.height > 0)) return false;
+  return Math.abs((w / h) / (size.width / size.height) - 1) <= 0.01;
 }
