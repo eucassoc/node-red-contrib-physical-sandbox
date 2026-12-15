@@ -116,6 +116,9 @@ function mounted(language = 'ja', given: { scene?: unknown; fails?: boolean; dat
 
 const text = (record: unknown) => JSON.stringify(record);
 
+const typeIn = async (input: HTMLInputElement, text: string) => { input.value = text; input.dispatchEvent(new (input.ownerDocument.defaultView as any).Event('input')); await new Promise((r) => setTimeout(r, 320)); await settle(); };
+const enter = (input: HTMLInputElement) => input.dispatchEvent(new (input.ownerDocument.defaultView as any).KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
 test('比べる is offered only where the hub says it can: an older hub shows nothing new', () => {
   assert.equal(compareOffered(null), false);
   assert.equal(compareOffered({ recorded: 0 }), false);
@@ -706,33 +709,38 @@ test('where the hub reads records of PS.com, one is compared from one\'s own lis
       if (path.startsWith('records/get?')) throw new PaneError('ada/secret は PS.com にありません', 'not-found', 404);
       return undefined;
     };
-    const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
-    const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
+    const input = m.menu.querySelector('.ps-compare-start [data-form="pscom"] input[name="ref"]') as HTMLInputElement;
     assert.equal(input.placeholder, '名前 または handle/name');
+    assert.equal(m.menu.querySelector('.ps-compare-start [data-form="pscom"] button[type="submit"]'), null, 'no search button: candidates come as one types');
     m.button('compareFromPscom')!.click();
     await settle();
-    // by handle/name
-    input.value = '  bob/dance ';
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    // by handle/name, Enter
+    await typeIn(input, '  bob/dance ');
+    enter(input);
     await settle();
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'bob/dance:3']);
     assert.equal(input.value, '');
-    // one's own, from マイカタログ's list
-    const own = m.menu.querySelector('.ps-compare-start select[name="own"]') as HTMLSelectElement;
-    assert.deepEqual([...own.options].map((o) => o.textContent), [word('compareOwnRecords'), '歩く（ada/walk）']);
-    own.selectedIndex = 1;
-    own.dispatchEvent(new m.window.Event('change'));
+    // one's own, from マイカタログ's candidates
+    const own = m.menu.querySelector('.ps-compare-start input[name="own"]') as HTMLInputElement;
+    assert.equal(own.closest<HTMLElement>('.ps-own')!.hidden, false);
+    own.dispatchEvent(new m.window.Event('focus'));
+    await settle();
+    const items = [...m.menu.querySelectorAll<HTMLButtonElement>('.ps-compare-start .ps-own .ps-suggest-item')];
+    assert.deepEqual(items.map((b) => b.textContent), ['歩く（ada/walk）']);
+    items[0].dispatchEvent(new m.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    items[0].click();
     await settle();
     assert.equal(m.panel.querySelectorAll('.ps-compare-label')[1].textContent, 'ada/walk:2');
     // refused: the hub's own words, and the comparison shown stays
-    input.value = 'ada/secret';
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await typeIn(input, 'ada/secret');
+    enter(input);
     await settle();
     assert.equal(m.said.at(-1), 'ada/secret は PS.com にありません');
     assert.equal(m.panel.querySelectorAll('.ps-compare-label')[1].textContent, 'ada/walk:2');
     // nothing typed: nothing asked
+    await typeIn(input, '');
     const asked = m.gets.length;
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    enter(input);
     await settle();
     assert.equal(m.gets.length, asked);
     assert.deepEqual(m.posts, []);
@@ -761,15 +769,14 @@ test('with a record opened, each way gives B, whichever it is; what the hub give
     await settle();
     assert.equal(m.ui.comparing(), true);
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 't5 #0']);
-    const form = m.menu.querySelector('.ps-compare-start form[data-form="pscom"]') as HTMLFormElement;
-    const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
-    assert.equal((m.menu.querySelector('.ps-compare-start select[name="own"]') as HTMLSelectElement).hidden, true, 'signed out: no list');
-    input.value = 'bob/old';
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    const input = m.menu.querySelector('.ps-compare-start [data-form="pscom"] input[name="ref"]') as HTMLInputElement;
+    assert.equal(m.menu.querySelector<HTMLElement>('.ps-compare-start .ps-own')!.hidden, true, 'signed out: no own field');
+    await typeIn(input, 'bob/old');
+    enter(input);
     await settle();
     assert.equal(m.said.at(-1), word('compareNotRecord', { file: 'bob/old:1' }));
-    input.value = 'bob/dance';
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    await typeIn(input, 'bob/dance');
+    enter(input);
     await settle();
     assert.equal(m.ui.comparing(), true);
     assert.deepEqual([...m.panel.querySelectorAll('.ps-compare-label')].map((e) => e.textContent), ['a.record.json', 'bob/dance:3']);

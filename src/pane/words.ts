@@ -204,16 +204,15 @@ export const WORDS = {
   openNotRecord: { ja: '{file} は記録として開けませんでした', en: '{file} could not be opened as a record' },
   stopPlaying: { ja: '停止', en: 'Stop' },
   // a record of PS.com by its name, and the signed-in person's own (a host that opens them itself: `status.can.pscom`)
-  openPscom: { ja: 'PS.com の記録を開く', en: 'Open a PS.com record' },
   // 記録 ▾'s rows, as PS.com's (2026-12-14): each unfolds its field under it
   myCatalog: { ja: 'マイカタログ', en: 'My catalog' },
   ownNone: { ja: 'PS.com に保存した自分の記録が、ここに並びます（PS.com へのログインが要ります）', en: 'Your records saved on PS.com are listed here (signed in to PS.com)' },
   // PS.com's public records, a row of its own (2026-12-15, the owner): found by a name, or opened by handle/name
   publicRecords: { ja: 'PS.com の公開記録', en: 'PS.com public records' },
   publicPlaceholder: { ja: '名前 または handle/name', en: 'Name or handle/name' },
-  publicFound: { ja: '見つかった記録（{n} 件）から選ぶ…', en: 'Choose one of the {n} found…' },
+  ownPlaceholder: { ja: '自分の記録を名前で探す', en: 'Find one of my records by name' },
+  suggestNone: { ja: '見つかりません', en: 'Nothing found' },
   publicLine: { ja: '{title}（{ref}・バージョン {version}・{date}）', en: '{title} ({ref}, version {version}, {date})' },
-  publicNone: { ja: '「{q}」に当たる公開記録は見つかりません', en: 'No public record matches "{q}"' },
   publicOffline: { ja: 'PS.com につながらないため、探せませんでした', en: 'PS.com could not be reached, so nothing was looked for' },
   // What only psbx and Node-RED have, folded in 記録 ▾'s last row
   // 「PS.com ログイン」 at the end of the bar (login-ui.ts; psbx login's words for where the code goes)
@@ -229,7 +228,6 @@ export const WORDS = {
   // 再生 with no record open (PS.com compare.openFirst's words)
   playOpenFirst: { ja: '先に記録を開いてください', en: 'Open a record first' },
   datasetRow: { ja: 'Hugging Face のデータセットを開く', en: 'Open a Hugging Face dataset' },
-  ownRecords: { ja: 'マイカタログ…', en: 'My catalog…' },
   ownRecordLine: { ja: '{title}（{ref}）', en: '{title} ({ref})' },
   // the episodes of the trials run into the work folder (psbx sim trial run): the words are the ps trial node's
   trialEpisodes: { ja: '試験の回を開く…', en: 'Open an episode of a trial…' },
@@ -308,8 +306,6 @@ export const WORDS = {
   compareFromFolder: { ja: 'LeRobot（フォルダ）', en: 'LeRobot (folder)' },
   compareFromHdf5: { ja: 'Isaac Lab（HDF5）', en: 'Isaac Lab (HDF5)' },
   compareTrialEpisodes: { ja: '試験の回を選ぶ…', en: 'Choose an episode of a trial…' },
-  compareOwnRecords: { ja: '自分の PS.com の記録を選ぶ…', en: 'Choose one of my PS.com records…' },
-  comparePscom: { ja: 'この記録と比べる', en: 'Compare with this record' },
   compareReading: { ja: '{name} を取得しています…', en: 'Fetching {name}…' },
   compareStop: { ja: '比べるのをやめる', en: 'Stop comparing' },
   compareExport: { ja: '比較を書き出す', en: 'Export the comparison' },

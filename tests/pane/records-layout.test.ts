@@ -193,60 +193,78 @@ const FOUND = [
 ];
 const findRows = (rows: unknown[]) => async (path: string) => (path.startsWith('records/search') ? { rows } : path === 'records/mine' ? { rows: [{ ref: 'taro/mine', version: '2', title: '自分の' }] } : { episodes: [] });
 
-test('PS.com の公開記録 is a row of its own; マイカタログ holds one\'s own list alone', async () => {
+const settle = async (ms = 320) => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+const typeIn = async (input: HTMLInputElement, text: string) => { input.value = text; input.dispatchEvent(new (input.ownerDocument.defaultView as any).Event('input')); await settle(); };
+
+test('PS.com の公開記録 is a row of its own, a search field with no button; マイカタログ is a search field of one\'s own records', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows([]));
   try {
     await m.listed();
+    await m.ui.refreshOwn();
     const mine = m.menu.querySelector('[data-word="myCatalog"]') as HTMLButtonElement;
     const pub = m.menu.querySelector('[data-word="publicRecords"]') as HTMLButtonElement;
     assert.ok(pub, 'a row of its own');
-    assert.equal(mine.nextElementSibling!.querySelector('input'), null, 'no field under マイカタログ');
     const fold = pub.nextElementSibling as HTMLElement;
     assert.equal(fold.hidden, true, 'folded until pressed');
     pub.click();
     assert.equal(fold.hidden, false);
     const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
     assert.equal(input.placeholder, '名前 または handle/name');
-    assert.ok(fold.querySelector('[data-word="openPscom"]'));
+    assert.equal(fold.querySelector('button[type="submit"], select'), null, 'no button, no list to open');
+    const own = mine.nextElementSibling!.querySelector('input[name="own"]') as HTMLInputElement;
+    assert.equal(own.placeholder, '自分の記録を名前で探す');
+    assert.equal(mine.nextElementSibling!.querySelector('select'), null);
   } finally { await m.done(); }
 });
 
-test('a name is looked for in PS.com\'s catalog; what is found is chosen from a list, even one alone', async () => {
+test('as a name is typed, PS.com\'s public records found stand under the field; a click opens one', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows(FOUND));
   try {
     const fold = (m.menu.querySelector('[data-word="publicRecords"]') as HTMLElement).nextElementSibling as HTMLElement;
     const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
-    input.value = 'G1_Node-RED_Test';
-    (fold.querySelector('form') as HTMLFormElement).requestSubmit();
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
-    assert.ok(m.asked.includes('records/search?q=G1_Node-RED_Test'));
-    assert.equal(m.posted.length, 0, 'one found is not opened before it is chosen');
-    const found = fold.querySelector('select[name="found"]') as HTMLSelectElement;
-    assert.equal(found.hidden, false);
-    assert.deepEqual([...found.options].map((o) => o.textContent), [word('publicFound', { n: 1 }), word('publicLine', { title: 'G1_Node-RED_Test', ref: 'physical-sandbox/rec-a', version: '1', date: '2026-12-10' })]);
-    found.value = '0';
-    found.dispatchEvent(new (found.ownerDocument.defaultView as any).Event('change'));
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    await typeIn(input, 'G1_Node');
+    assert.ok(m.asked.includes('records/search?q=G1_Node'));
+    assert.equal(m.posted.length, 0, 'nothing is opened before one is chosen');
+    const items = [...fold.querySelectorAll<HTMLButtonElement>('.ps-suggest-item')];
+    assert.deepEqual(items.map((b) => b.textContent), [word('publicLine', { title: 'G1_Node-RED_Test', ref: 'physical-sandbox/rec-a', version: '1', date: '2026-12-10' })]);
+    items[0].click();
+    await settle(0);
     assert.deepEqual(m.posted.at(-1)?.[0], 'stream/play');
     assert.equal((m.posted.at(-1)?.[1] as any).ref, 'physical-sandbox/rec-a:1');
   } finally { await m.done(); }
 });
 
-test('handle/name opens that record as before; a name with nothing found says so', async () => {
+test('handle/name typed whole and Enter opens it as it is; a name with nothing found says so under the field', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 0 }, findRows([]));
   try {
     const fold = (m.menu.querySelector('[data-word="publicRecords"]') as HTMLElement).nextElementSibling as HTMLElement;
     const input = fold.querySelector('input[name="ref"]') as HTMLInputElement;
-    const form = fold.querySelector('form') as HTMLFormElement;
-    input.value = 'nobody-has-this';
-    form.requestSubmit();
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
-    assert.equal(m.said.at(-1), word('publicNone', { q: 'nobody-has-this' }));
+    await typeIn(input, 'nobody-has-this');
+    assert.equal(fold.querySelector('.ps-suggest-none')!.textContent, word('suggestNone'));
     assert.equal(m.posted.length, 0);
-    input.value = 'physical-sandbox/rec-a';
-    form.requestSubmit();
-    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+    await typeIn(input, 'physical-sandbox/rec-a');
+    input.dispatchEvent(new (input.ownerDocument.defaultView as any).KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle(0);
     assert.equal((m.posted.at(-1)?.[1] as any).ref, 'physical-sandbox/rec-a');
     assert.ok(!m.asked.some((p) => p.includes('physical-sandbox%2Frec-a')), 'handle/name is not searched');
+  } finally { await m.done(); }
+});
+
+test('マイカタログ: one\'s own records stand under the field, the newest with no words, those whose name has the words as they are typed', async () => {
+  const mine = [{ ref: 'taro/walk', version: '2', title: '散歩' }, { ref: 'taro/run', version: '1', title: '走る' }, { ref: 'taro/plain', version: '1' }];
+  const m = mounted({ ...PSBX, opened: null, recorded: 0 }, async (path: string) => (path === 'records/mine' ? { signedIn: true, rows: mine } : { episodes: [] }));
+  try {
+    await m.ui.refreshOwn();
+    const fold = (m.menu.querySelector('[data-word="myCatalog"]') as HTMLElement).nextElementSibling as HTMLElement;
+    const input = fold.querySelector('input[name="own"]') as HTMLInputElement;
+    input.dispatchEvent(new (input.ownerDocument.defaultView as any).Event('focus'));
+    await settle(0);
+    assert.deepEqual([...fold.querySelectorAll('.ps-suggest-item')].map((b) => b.textContent), ['散歩（taro/walk）', '走る（taro/run）', 'taro/plain']);
+    await typeIn(input, '走');
+    const items = [...fold.querySelectorAll<HTMLButtonElement>('.ps-suggest-item')];
+    assert.deepEqual(items.map((b) => b.textContent), ['走る（taro/run）']);
+    items[0].click();
+    await settle(0);
+    assert.equal((m.posted.at(-1)?.[1] as any).ref, 'taro/run');
   } finally { await m.done(); }
 });

@@ -181,10 +181,10 @@ test('where the hub opens records of PS.com, one is opened by handle/name under 
     assert.equal((m.root.querySelector('[data-word="myCatalog"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
     assert.equal((m.root.querySelector('[data-word="publicRecords"]') as HTMLElement).hidden, true, 'not offered where the hub cannot');
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, login: { signedIn: true, handle: 'ada' }, host: 'psbx', can: { open: true, pscom: true } } as any);
-    const form = m.root.querySelector('form[data-form="pscom"]') as HTMLFormElement;
+    const form = m.root.querySelector('[data-form="pscom"]') as HTMLElement;
     const input = form.querySelector('input[name="ref"]') as HTMLInputElement;
     // a row of 記録 ▾ (PS.com's shape): its field unfolds when it is pressed; PS.com の公開記録 a row of
-    // its own (2026-12-15, the owner), マイカタログ one's own list
+    // its own, マイカタログ one's own records, both search fields with no button (2026-12-15, the owner)
     const row = m.root.querySelector('[data-word="publicRecords"]') as HTMLButtonElement;
     assert.equal(row.hidden, false);
     assert.equal((m.root.querySelector('[data-word="myCatalog"]') as HTMLElement).hidden, false);
@@ -192,30 +192,32 @@ test('where the hub opens records of PS.com, one is opened by handle/name under 
     row.click();
     assert.equal((form.closest('.ps-fold') as HTMLElement).hidden, false);
     assert.equal(input.placeholder, '名前 または handle/name');
-    // by handle/name
+    // by handle/name, typed whole, and Enter
     m.answers(() => ({ source: 'bob/dance:3', count: 9, duration: 4, unmatched: [] }));
     input.value = '  bob/dance ';
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    input.dispatchEvent(new m.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(m.posts, [['stream/play', { ref: 'bob/dance', position: true, motion: true }]]);
     assert.equal(m.said.at(-1), word('openedPlaying', { file: 'bob/dance:3' }));
     assert.equal(input.value, '');
     // nothing typed: nothing is sent
-    form.dispatchEvent(new m.window.Event('submit', { cancelable: true }));
+    input.dispatchEvent(new m.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(m.posts.length, 1);
-    // one's own, from the list
+    // one's own, picked from the candidates under マイカタログ's field
     await m.ui.refreshOwn();
-    const select = m.root.querySelector('select[name="own"]') as HTMLSelectElement;
-    assert.deepEqual([...select.options].map((o) => o.textContent), [word('ownRecords'), '歩く（ada/walk）', 'ada/run']);
-    select.selectedIndex = 1;
-    select.dispatchEvent(new m.window.Event('change'));
+    const own = m.root.querySelector('input[name="own"]') as HTMLInputElement;
+    own.dispatchEvent(new m.window.Event('focus'));
+    await new Promise((r) => setTimeout(r, 5));
+    const items = [...own.parentElement!.querySelectorAll<HTMLButtonElement>('.ps-suggest-item')];
+    assert.deepEqual(items.map((b) => b.textContent), ['歩く（ada/walk）', 'ada/run']);
+    items[0].click();
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(m.posts.at(-1), ['stream/play', { ref: 'ada/walk', position: true, motion: true }]);
-    // signed out: no list
+    // signed out: no field, the line that says where they come from
     m.api.get = async () => ({ signedIn: false, rows: [] });
     await m.ui.refreshOwn();
-    assert.equal(select.hidden, true);
+    assert.equal((own.closest('.ps-suggest') as HTMLElement).hidden, true);
   } finally { m.done(); }
 });
 
