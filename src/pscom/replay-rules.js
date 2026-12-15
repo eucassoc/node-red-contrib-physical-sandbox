@@ -1,5 +1,5 @@
-// Copied from app/src/replay-rules.js of ps-com (commit 10c48ae).
-// Copied 2026-12-14, Apache-2.0 by permission of the owner (2026-11-11).
+// Copied from app/src/replay-rules.js of ps-com (commit 1d3806c).
+// Copied 2026-12-15, Apache-2.0 by permission of the owner (2026-11-11).
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 /**
  * What a replay needs, worked out from a recording alone.
@@ -313,18 +313,20 @@ export function replayBar({ replaying, paused }) {
 }
 
 /**
- * What a press on the video screen's 「再現」 does: a paused replay runs on (`'resume'`); with a
- * record standing that was opened from outside this device's recordings (a file, a dataset, the
- * catalog: it is not in the list) that record is replayed (`'opened'`), once one that is running
- * has ended (`'wait'`); otherwise the list of this device's recordings opens (`'list'`), as before.
+ * What a press on the stage's 「再生」 does: a paused replay runs on (`'resume'`); with a record standing
+ * that was opened from outside this device's recordings (a file, a dataset, the catalog) that record is
+ * replayed (`'opened'`); with one of this device's recordings chosen, it is (`'chosen'`); either once one
+ * that is running has ended (`'wait'`). **With none, it says to open a record first** (`'openFirst'`):
+ * psbx's and Node-RED's 再生 the same (2026-12-15, the owner) — the list is マイカタログ's, in 記録 ▾.
  *
- * @param {{ replaying: boolean, paused: boolean, foreign: boolean }} now replayStatus, and whether such a record stands
- * @returns {'resume'|'opened'|'wait'|'list'}
+ * @param {{ replaying: boolean, paused: boolean, foreign: boolean, chosen?: boolean }} now replayStatus, and what stands
+ * @returns {'resume'|'opened'|'chosen'|'wait'|'openFirst'}
  */
-export function replayPress({ replaying, paused, foreign }) {
+export function replayPress({ replaying, paused, foreign, chosen = false }) {
   if (replayBar({ replaying, paused }).replay === 'resume') return 'resume';
-  if (!foreign) return 'list';
-  return replaying ? 'wait' : 'opened';
+  if (!foreign && !chosen) return 'openFirst';
+  if (replaying) return 'wait';
+  return foreign ? 'opened' : 'chosen';
 }
 
 /** Longer than this between two frames is a seek or a stall, not travel: the wheels do not roll it. */
