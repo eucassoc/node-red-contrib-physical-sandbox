@@ -331,3 +331,10 @@ test('6px between any two parts: the bar, a row\'s field, what stands under 再�
   assert.match(html, /\.ps-menu-items \.ps-fold, \.ps-menu-items \.ps-compare-ways, \.ps-menu-items \.ps-play-block \{[^}]*gap: 6px; margin: 6px 0 6px 10px;/);
   assert.match(html, /\.ps-menu-items \.ps-row \{ gap: 6px; margin: 0; \}/);
 });
+
+// 2026-12-15 (the owner): 床を表示 before 映像配信, and 「PS.com ログイン」 last on the bar
+test('the bar ends 床を表示, 映像配信, then 「PS.com ログイン」', () => {
+  const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
+  assert.match(main, /feedButton\.before\(floorTools\.barItem\);\nconst login = mountLoginUi\(\{ bar, api, say \}\);/);
+  assert.ok(main.indexOf('bar.append(backgroundMenu.menu') < main.indexOf('mountLoginUi({ bar'), 'the button is put on after every other');
+});

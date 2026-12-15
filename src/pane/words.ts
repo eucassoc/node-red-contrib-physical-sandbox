@@ -203,6 +203,14 @@ export const WORDS = {
   // 記録 ▾'s rows, as PS.com's (2026-12-14): each unfolds its field under it
   myCatalog: { ja: 'マイカタログ', en: 'My catalog' },
   // What only psbx and Node-RED have, folded in 記録 ▾'s last row
+  // 「PS.com ログイン」 at the end of the bar (login-ui.ts; psbx login's words for where the code goes)
+  login: { ja: 'PS.com ログイン', en: 'Sign in to PS.com' },
+  logout: { ja: 'PS.com ログアウト', en: 'Sign out of PS.com' },
+  loginAs: { ja: '@{handle} でログインしています', en: 'Signed in as @{handle}' },
+  loginCode: { ja: '{url} を開いて PS.com にログインし、右上のアイコンから「VR ゴーグルをつなぐ」を選んで、コード {code} を入れ「許可」を押してください', en: 'Open {url} and sign in to PS.com, choose "Connect a VR headset" from the icon at the top right, enter the code {code} and press "Allow"' },
+  loginDone: { ja: 'PS.com に @{handle} でログインしました', en: 'Signed in to PS.com as @{handle}' },
+  loginExpired: { ja: 'コードの期限が切れました。もう一度「PS.com ログイン」を押してください', en: 'The code expired. Press "Sign in to PS.com" again' },
+  loggedOut: { ja: 'PS.com からログアウトしました', en: 'Signed out of PS.com' },
   // 再生 with no record open (PS.com compare.openFirst's words)
   playOpenFirst: { ja: '先に記録を開いてください', en: 'Open a record first' },
   datasetRow: { ja: 'Hugging Face のデータセットを開く', en: 'Open a Hugging Face dataset' },

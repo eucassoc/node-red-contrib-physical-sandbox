@@ -18,6 +18,7 @@ import { collisionWord, OPEN_3D, OPEN_COLLISION } from './background-menu.js';
 import { CameraError, listCameras, openCamera, type OpenCamera } from './video-source.js';
 import { createFeed } from './feed.js';
 import { mountCompareUi } from './compare-ui.js';
+import { mountLoginUi } from './login-ui.js';
 import { createDatasetReader } from './lerobot.js';
 import { createFolderReader, createIsaacReader } from './local-data.js';
 
@@ -755,7 +756,9 @@ floorTools = mountFloorTools({
     ? { element: background, ...backgroundSize, kind: backgroundKey === 'camera' ? 'camera' : background instanceof HTMLVideoElement ? 'video' : 'image' }
     : null),
 });
-bar.append(floorTools.barItem);
+// 床を表示 before 映像配信, as PS.com's bar; then 「PS.com ログイン」 last (login-ui.ts, 2026-12-15)
+feedButton.before(floorTools.barItem);
+const login = mountLoginUi({ bar, api, say });
 byId<HTMLDivElement>('ps-bands').prepend(...floorTools.bands);
 
 // ---- the bands (PS.com #video-bands): what plays, the hits, the copies PS.com does not have ----
@@ -838,6 +841,7 @@ const handlers: PaneHandlers = {
     // A ps frames node deployed (or none): the button shows, and while pressed the picture goes
     feed.setFeed((status as PaneStatus).feed);
     records.setStatus(status as PaneStatus);
+    login.setStatus(status as PaneStatus);
     compare.setStatus(status as PaneStatus);
     setCameraHint(status as PaneStatus);
     flowTabs.setStatus(status);
