@@ -323,6 +323,8 @@ export function mountRecordsUi(opts: {
     episodesAsked = Date.now();
     episodes = await listEpisodes(api);
     fillList(episodeSelect, 'trialEpisodes', episodes, episodeLine);
+    // None yet: the row takes no room under 再生 (6px between parts, 2026-12-15)
+    trialsBlock.hidden = episodes.length === 0;
   }
 
   let ownRows: OwnRecord[] = [];
@@ -587,7 +589,7 @@ export function mountRecordsUi(opts: {
     if (status.collision) collisionSelect.value = status.collision.mode;
     recordingRow.hidden = !opened && !status.recorded;
     exportRow.hidden = recordingRow.hidden;
-    trialsRow.hidden = !trialsOffered(status);
+    if (!trialsOffered(status)) trialsRow.hidden = true;
     // The list is asked for again now and then: a trial may have been run since
     if (trialsOffered(status) && Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
     unsentBox.hidden = unsent.length === 0;

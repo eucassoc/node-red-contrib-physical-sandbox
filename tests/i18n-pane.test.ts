@@ -323,3 +323,11 @@ test('a menu drops under its own button, kept in the pane, and holds one field o
   assert.match(main, /keepInPane\(items\);/);
   assert.match(main, /for \(const other of items\.querySelectorAll<HTMLButtonElement>\('button\.ps-menu-item\[aria-expanded="true"\]'\)\) if \(other !== row\) other\.click\(\);/);
 });
+
+// 2026-12-15 (the owner): 「マージンがまちまち」 — 6px between any two parts, the bar's gap (PS.com's the same)
+test('6px between any two parts: the bar, a row\'s field, what stands under 再生', () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'index.html'), 'utf8');
+  assert.match(html, /#ps-bar \{[^}]*gap: 6px; row-gap: 6px;/);
+  assert.match(html, /\.ps-menu-items \.ps-fold, \.ps-menu-items \.ps-compare-ways, \.ps-menu-items \.ps-play-block \{[^}]*gap: 6px; margin: 6px 0 6px 10px;/);
+  assert.match(html, /\.ps-menu-items \.ps-row \{ gap: 6px; margin: 0; \}/);
+});
