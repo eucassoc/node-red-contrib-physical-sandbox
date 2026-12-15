@@ -362,3 +362,19 @@ test('without the readers of this computer\'s files, and on Node-RED, 記録 has
     assert.equal(n.root.querySelector('[data-word="folderOpen"]'), null);
   } finally { n.done(); }
 });
+
+// 2026-12-15: an episode of a trial opened as a file (its record names it `<trial> #<n>`) is opened as that episode,
+// so 試験の回を開く stands under 再生 to go on to the others
+test('a record file that is an episode of a listed trial is opened under the episode\'s name, not the file\'s', async () => {
+  const m = mounted();
+  try {
+    m.api.get = async () => ({ episodes: [{ trial: 'pick', episode: 4, result: 'fail', reason: 'dropped' }] });
+    m.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null, host: 'psbx', can: { open: true, trials: true } } as any);
+    await m.ui.refreshEpisodes();
+    m.answers(() => ({ source: 'pick #4', count: 3, duration: 2, unmatched: [] }));
+    await m.ui.openText(JSON.stringify({ ...RECORD, name: 'pick #4' }), '0004.record.json');
+    assert.equal((m.posts.at(-1)![1] as any).file, 'pick #4');
+    await m.ui.openText(JSON.stringify({ ...RECORD, name: 'pick #9' }), '0009.record.json');
+    assert.equal((m.posts.at(-1)![1] as any).file, '0009.record.json', 'an episode not listed keeps its file name');
+  } finally { m.done(); }
+});

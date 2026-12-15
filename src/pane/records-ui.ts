@@ -388,8 +388,11 @@ export function mountRecordsUi(opts: {
     let record: unknown;
     try { record = JSON.parse(text); } catch { record = null; }
     if (typeof record !== 'object' || record === null || Array.isArray(record)) { say(word('openNotRecord', { file })); return; }
+    // An episode of a listed trial (its record names it `<trial> #<n>`) is opened as that episode (2026-12-15)
+    const named = (record as { name?: unknown }).name;
+    const label = typeof named === 'string' && episodes.some((e) => `${e.trial} #${e.episode}` === named) ? named : file;
     try {
-      sayOpened(file, await api.post('stream/play', openBody(record, file, sent)));
+      sayOpened(label, await api.post('stream/play', openBody(record, label, sent)));
     } catch (e) {
       fail(e);
     }
