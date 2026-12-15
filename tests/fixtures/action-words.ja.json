@@ -26,6 +26,8 @@
   "badRenderKind": "見た目は kind に \"plain\"（色なし）か \"product\"（色あり）、または colorHex に色を指定してください",
   "noProduct": "そのロボットは見つかりませんでした",
   "noRecord": "記録か、PS.com の記録の名前（handle/name）を指定してください",
+  "noEpisode": "その試験の回は見つかりませんでした",
+  "badCollisionMode": "衝突時は off・notify・stopRobot・stopAll のどれかを指定してください",
   "offline": "PS.com に接続できませんでした",
   "signIn": "PS.com にログインしてください",
   "notFound": "記録が見つかりませんでした",

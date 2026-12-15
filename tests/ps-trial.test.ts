@@ -30,9 +30,10 @@ ${body}
   return { command, argsFile, dir };
 }
 
-function withWords(lang: 'en-US' | 'ja' = 'ja') {
+function withWords(lang: 'en-US' | 'ja' = 'ja', hub?: unknown) {
   const catalog = readCatalog('ps-trial', lang);
   return [(red: any) => {
+    if (hub) red.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub } : undefined);
     red._ = (key: string, opts: Record<string, unknown> = {}) => {
       let at: any = catalog;
       for (const part of key.split('.')) at = at?.[part];
@@ -135,4 +136,30 @@ setTimeout(() => {}, 60000);`);
   await until(() => seen.some((s) => s.text === '止めました（1 回まで）'));
   assert.equal(done.length, 0, 'a stopped trial has no summary');
   assert.equal(episodes.length, 1);
+});
+
+test('a deployed ps trial tells the hub its folder (the one set, else the default), and takes it away when it closes', async () => {
+  const used: string[][] = [];
+  const hub = {
+    useTrialFolder(id: string, folder: string) {
+      used.push(['use', id, folder]);
+      return () => { used.push(['leave', id, folder]); };
+    },
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'ps-trial-'));
+  await helper.load(withWords('ja', hub), [
+    ...flow({ outDir: dir }),
+    { id: 'plain', type: 'ps trial', name: '', field: 'cell', policy: 'pose', episodes: 1, seed: 0, vary: '', task: '', outDir: '', command: 'psbx', wires: [[], []] },
+  ]);
+  const uses = new Map(used.filter(([what]) => what === 'use').map(([, id, folder]) => [id, folder]));
+  assert.deepEqual([...uses.keys()].sort(), ['plain', 'trial']);
+  assert.equal(uses.get('trial'), dir);
+  assert.ok(uses.get('plain')!.endsWith(join('physical-sandbox', 'trials')), uses.get('plain'));
+  await helper.unload();
+  assert.deepEqual(used.filter(([what]) => what === 'leave').map(([, id]) => id).sort(), ['plain', 'trial']);
+});
+
+test('a ps trial with no hub (the plugin not loaded) still runs', async () => {
+  await helper.load(withWords(), flow({}));
+  assert.ok(helper.getNode('trial'));
 });

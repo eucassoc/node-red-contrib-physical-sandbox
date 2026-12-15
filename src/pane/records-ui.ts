@@ -92,8 +92,8 @@ export function saveButtons(status: PaneStatus | null): { over: boolean; asNew: 
 /** Whether the pane itself opens records (a host with no `ps play` node: psbx's stage). */
 export const openOffered = (status: PaneStatus | null): boolean => status?.can?.open === true;
 
-/** Whether the hub lists the episodes of trials (psbx: the trials run into the work folder). */
-export const trialsOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.trials === true;
+/** Whether the hub lists the episodes of trials (psbx: run into the work folder; Node-RED: by its ps trial nodes). */
+export const trialsOffered = (status: PaneStatus | null): boolean => status?.can?.trials === true;
 
 /** Whether the hub opens records of PS.com by name (psbx: with the sign-in of `psbx login`, or none for a public one). */
 export const pscomOffered = (status: PaneStatus | null): boolean => openOffered(status) && status?.can?.pscom === true;
@@ -191,17 +191,17 @@ export function mountRecordsUi(opts: {
   // ---- the stream and saving ----
 
   // Which record a save over writes: the one opened (by a ps play node, or saved last)
-  const openedText = el('p', 'ps-line');
+  const openedText = el('p', 'ps-line ps-opened');
   const recordingRow = el('div', 'ps-row');
-  const recordingText = el('span', 'ps-line');
-  const clearButton = buttonOf('clearRecording', 'ps-menu-item');
+  const recordingText = el('span', 'ps-line ps-recording');
+  const clearButton = buttonOf('clearRecording', 'ps-button');
   recordingRow.append(recordingText, clearButton);
   const fullText = el('p', 'ps-line ps-error');
   fullText.hidden = true;
   const saveRow = el('div', 'ps-row');
   const overButton = buttonOf('saveOver', 'ps-button ps-primary');
   const newButton = buttonOf('saveNew');
-  const exportButton = buttonOf('exportRecord', 'ps-menu-item');
+  const exportButton = buttonOf('exportRecord', 'ps-button');
   saveRow.append(overButton, newButton, exportButton);
 
   const newForm = el('form', 'ps-form');
@@ -231,24 +231,77 @@ export function mountRecordsUi(opts: {
       fail(e);
     }
   });
-  // Saving to PS.com needs the sign-in of the nodes' settings; until then a save is kept on this computer
-  const saveSignIn = labelOf('saveSignIn', 'p');
-  saveSignIn.className = 'ps-hint';
-  saveSignIn.dataset.word = 'saveSignIn';
-  // On psbx signing in is the command's: its hint is made when the hub says it is psbx (Node-RED's pane has none)
-  let saveSignInPsbx: HTMLElement | null = null;
-
   // ---- opening and playing, on a host with no ps play node (psbx's stage; `status.can.open`) ----
 
   // Made the first time the hub says it can (Node-RED's 記録 holds no box and no stop: playing is the ps play nodes')
   type OpenUi = {
-    /** 再生 and 停止, first in 記録 ▾; the ways to open, after them; the trials' episodes and the two boxes, below the line. */
-    play: HTMLElement; block: HTMLElement; extra: HTMLElement;
-    stop: HTMLButtonElement; again: HTMLButtonElement; episodes: HTMLSelectElement; pscom: HTMLButtonElement; ownRow: HTMLButtonElement; own: HTMLSelectElement;
-    boxes: () => { position: boolean; motion: boolean };
+    /** The ways to open, after 再生 and what stands under it. */
+    block: HTMLElement; pscom: HTMLButtonElement; ownRow: HTMLButtonElement; own: HTMLSelectElement;
   };
   let openUi: OpenUi | null = null;
-  const boxesNow = () => openUi?.boxes() ?? { position: true, motion: true };
+
+  // ---- 再生 and what stands under it, on every host (2026-12-15, the owner: the same on PS.com, psbx and Node-RED) ----
+
+  const playRow = el('div', 'ps-play');
+  const stopButton = buttonOf('stopPlaying', 'ps-menu-item');
+  const againButton = buttonOf('playAgain', 'ps-menu-item');
+  stopButton.hidden = true;
+  playRow.append(againButton, stopButton);
+  // What of the record goes to the stage: PS.com's two boxes (record-send.js)
+  const sendBlock = el('div', 'ps-send');
+  const sendRow = el('div', 'ps-row');
+  const sendTitle = labelOf('sendTitle', 'span');
+  sendTitle.className = 'ps-line';
+  const box = (name: 'position' | 'motion', key: 'sendPosition' | 'sendMotion') => {
+    const label = el('label', 'ps-check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.name = name;
+    input.checked = true;
+    label.append(input, ' ', labelOf(key, 'span'));
+    return { label, input };
+  };
+  const positionBox = box('position', 'sendPosition');
+  const motionBox = box('motion', 'sendMotion');
+  sendRow.append(sendTitle, positionBox.label, motionBox.label);
+  const sendHint = labelOf('sendHint', 'p');
+  sendHint.className = 'ps-hint';
+  sendBlock.append(sendRow, sendHint);
+  const boxesNow = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
+  // 衝突時 (PS.com's, moved here from its bar): what the hub does on a hit
+  const collisionRow = el('div', 'ps-row ps-collision');
+  const collisionTitle = labelOf('collisionTitle', 'span');
+  collisionTitle.className = 'ps-line';
+  const collisionSelect = el('select', 'ps-select');
+  collisionSelect.name = 'collision';
+  const COLLISION_MODES: [CollisionMode, WordKey][] = [['off', 'collisionOff'], ['notify', 'collisionNotify'], ['stopRobot', 'collisionStopRobot'], ['stopAll', 'collisionStopAll']];
+  const fillCollision = () => collisionSelect.replaceChildren(...COLLISION_MODES.map(([mode, key]) => Object.assign(el('option'), { value: mode, textContent: word(key) })));
+  fillCollision();
+  collisionRow.append(collisionTitle, collisionSelect);
+  collisionSelect.addEventListener('change', () => {
+    void api.post('collision/mode', { mode: collisionSelect.value }).catch(fail);
+  });
+  // The episodes of the trials the hub lists, one opened by choosing it: a list under 再生 as 衝突時 is,
+  // titled 「試験の回を開く…」 (shown once the hub lists one)
+  const trialsBlock = el('div', 'ps-row ps-trials');
+  const episodeSelect = el('select', 'ps-select');
+  episodeSelect.name = 'episode';
+  episodeSelect.hidden = true;
+  onChosen(episodeSelect, () => episodes, openEpisode);
+  trialsBlock.append(episodeSelect);
+  const trialsRow = trialsBlock;
+  const exportRow = el('div', 'ps-row');
+  exportRow.append(exportButton);
+  const playBlock = el('div', 'ps-play-block');
+  playBlock.append(openedText, sendBlock, collisionRow, trialsBlock, recordingRow, fullText, exportRow);
+
+  stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
+  againButton.addEventListener('click', async () => {
+    if (!status?.opened) { say(word('playOpenFirst')); return; }
+    const sent = boxesNow();
+    if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
+    try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
+  });
 
   /** What the hub answers a play with: the names of the record's robots that had no partner standing. */
   const unmatchedOf = (answer: Json): string[] => (Array.isArray(answer.unmatched) ? answer.unmatched.filter((n: unknown) => typeof n === 'string') : []);
@@ -266,10 +319,10 @@ export function mountRecordsUi(opts: {
   const OWN_EVERY_MS = 30000; // PS.com is asked: not at every status
 
   async function refreshEpisodes(): Promise<void> {
-    if (!openUi || !trialsOffered(status)) return;
+    if (!trialsOffered(status)) return;
     episodesAsked = Date.now();
     episodes = await listEpisodes(api);
-    fillList(openUi.episodes, 'trialEpisodes', episodes, episodeLine);
+    fillList(episodeSelect, 'trialEpisodes', episodes, episodeLine);
   }
 
   let ownRows: OwnRecord[] = [];
@@ -384,20 +437,7 @@ export function mountRecordsUi(opts: {
 
   function makeOpenUi(): OpenUi {
     const openBlock = el('div', 'ps-open-ways');
-    const playRow = el('div', 'ps-play');
-    const extra = el('div', 'ps-open-extra');
     const openButton = buttonOf('openRecord', 'ps-menu-item');
-    const stopButton = buttonOf('stopPlaying', 'ps-menu-item');
-    const againButton = buttonOf('playAgain', 'ps-menu-item');
-    stopButton.hidden = true;
-    againButton.hidden = true;
-    // The episodes of the trials the hub lists (psbx: run into the work folder), one opened by choosing it
-    const episodeSelect = el('select', 'ps-select');
-    episodeSelect.name = 'episode';
-    episodeSelect.hidden = true;
-    onChosen(episodeSelect, () => episodes, openEpisode);
-    // PS.com's 記録 ▾: 再生 and 停止 first; the trials' episodes are psbx's own, below the line
-    playRow.append(againButton, stopButton);
     // A record of PS.com by its name, and the signed-in person's own from a list
     const pscomForm = el('form', 'ps-row');
     pscomForm.dataset.form = 'pscom';
@@ -420,24 +460,6 @@ export function mountRecordsUi(opts: {
       await openRef(ref);
     });
     onChosen(ownSelect, () => ownRows, (chosen) => openRef(chosen.ref));
-    // What of the record goes to the stage: PS.com's two boxes (record-send.js)
-    const sendRow = el('div', 'ps-row');
-    const sendTitle = labelOf('sendTitle', 'span');
-    sendTitle.className = 'ps-line';
-    const box = (name: 'position' | 'motion', key: 'sendPosition' | 'sendMotion') => {
-      const label = el('label', 'ps-check');
-      const input = el('input');
-      input.type = 'checkbox';
-      input.name = name;
-      input.checked = true;
-      label.append(input, ' ', labelOf(key, 'span'));
-      return { label, input };
-    };
-    const positionBox = box('position', 'sendPosition');
-    const motionBox = box('motion', 'sendMotion');
-    sendRow.append(sendTitle, positionBox.label, motionBox.label);
-    const sendHint = labelOf('sendHint', 'p');
-    sendHint.className = 'ps-hint';
     const fileInput = el('input');
     fileInput.type = 'file';
     fileInput.accept = '.json,application/json';
@@ -455,8 +477,6 @@ export function mountRecordsUi(opts: {
     if (reader) way('datasetRow', datasetField({ button: 'datasetOpen', hint: 'datasetHintOpen', go: (text, episodeText) => openDataset(reader, text, episodeText) }).block);
     if (opts.local) localBlock(opts.local, way);
     openBlock.append(fileInput);
-    extra.append(episodeSelect, sendRow, sendHint);
-    const boxes = () => ({ position: positionBox.input.checked, motion: motionBox.input.checked });
 
     openButton.addEventListener('click', () => { fileInput.click(); });
     fileInput.addEventListener('change', async () => {
@@ -464,42 +484,25 @@ export function mountRecordsUi(opts: {
       fileInput.value = ''; // the same file can be chosen again
       if (file) await openText(await file.text(), file.name);
     });
-    stopButton.addEventListener('click', () => { api.post('stream/stop').catch(fail); });
-    againButton.addEventListener('click', async () => {
-      const sent = boxes();
-      if (!sent.position && !sent.motion) { say(word('sendNothing')); return; }
-      try { await api.post('stream/play', { replay: true, ...sent }); } catch (e) { fail(e); }
-    });
-    return { play: playRow, block: openBlock, extra, stop: stopButton, again: againButton, episodes: episodeSelect, pscom: pscomRow, ownRow, own: ownSelect, boxes };
+    return { block: openBlock, pscom: pscomRow, ownRow, own: ownSelect };
   }
 
-  // **PS.com's shape** (2026-12-14, the owner): the saves on the bar; in 記録 ▾ the record opened and
-  // 再生, the ways to open (`.ps-open`, where 比べる… goes after), then below a line what only psbx and
-  // Node-RED have: the trials' episodes and the two boxes, the recording and 記録を空にする, エクスポート, the resend
+  // **The same on PS.com, psbx and Node-RED** (2026-12-15, the owner): the saves on the bar; in 記録 ▾
+  // 再生 and what stands under it, the ways to open (`.ps-open`, where 比べる… goes after), and last
+  // the saves not sent yet, only while there are some
   saveRow.append(overButton, newButton);
   const playSlot = el('div', 'ps-play-slot');
+  playSlot.append(playRow, playBlock);
   const openSlot = el('div', 'ps-open');
-  const extraSlot = el('div', 'ps-extra-slot');
-  const exportRow = el('div', 'ps-row');
-  exportRow.append(exportButton);
-  // **「その他…」**: what only psbx and Node-RED have, folded in one last row, so 記録 ▾ opens on PS.com's
-  // rows alone (2026-12-14, the owner: 「PS.com がわかりやすいから合わせろ」)
-  const moreButton = buttonOf('recordsMore', 'ps-menu-item');
-  moreButton.setAttribute('aria-expanded', 'false');
-  const more = el('div', 'ps-fold ps-more');
-  more.hidden = true;
-  moreButton.addEventListener('click', () => {
-    more.hidden = !more.hidden;
-    moreButton.setAttribute('aria-expanded', String(!more.hidden));
-  });
-  more.append(openedText, extraSlot, recordingRow, fullText, exportRow, saveSignIn, unsentList, resendButton);
+  const unsentBox = el('div', 'ps-unsent-box');
+  unsentBox.append(unsentList, resendButton);
   if (opts.barRoot) {
     // The name of a new record floats under the bar, as 「配置…」's menu does
     newForm.classList.add('ps-save-name');
     opts.barRoot.append(saveRow, newForm);
-    opts.saveRoot.append(playSlot, openSlot, moreButton, more);
+    opts.saveRoot.append(playSlot, openSlot, unsentBox);
   } else {
-    opts.saveRoot.append(playSlot, openSlot, saveRow, newForm, moreButton, more);
+    opts.saveRoot.append(playSlot, openSlot, saveRow, newForm, unsentBox);
   }
 
   clearButton.addEventListener('click', () => { api.post('stream/clear').catch(fail); });
@@ -507,7 +510,10 @@ export function mountRecordsUi(opts: {
   async function save(body: Json): Promise<boolean> {
     say(word('saving'));
     try {
-      say(savedText(await api.post('record/save', body)));
+      const said = savedText(await api.post('record/save', body));
+      // Not signed in, the save is kept on this computer: how to sign in is said with it
+      const signedIn = Boolean(status?.login?.signedIn);
+      say(signedIn ? said : `${said} ${word(status?.host === 'psbx' ? 'saveSignInPsbx' : 'saveSignIn')}`);
       return true;
     } catch (e) {
       fail(e);
@@ -571,37 +577,33 @@ export function mountRecordsUi(opts: {
     }
     resendButton.hidden = unsent.length === 0;
 
-    // Signing in is the nodes' on Node-RED, the command's on psbx
-    const signedIn = Boolean(status.login?.signedIn);
-    saveSignIn.hidden = signedIn || status.host === 'psbx';
-    if (status.host === 'psbx' && !saveSignInPsbx) {
-      saveSignInPsbx = labelOf('saveSignInPsbx', 'p');
-      saveSignInPsbx.className = 'ps-hint';
-      saveSignInPsbx.dataset.word = 'saveSignInPsbx';
-      saveSignIn.after(saveSignInPsbx);
-    }
-    if (saveSignInPsbx) saveSignInPsbx.hidden = signedIn || status.host !== 'psbx';
+    // 再生 and what stands under it: the record open, or what is being recorded
+    const opened = Boolean(status.opened);
+    stopButton.hidden = !status.playing;
+    againButton.hidden = Boolean(status.playing);
+    openedText.hidden = !opened;
+    sendBlock.hidden = !opened;
+    collisionRow.hidden = !opened || !status.collision;
+    if (status.collision) collisionSelect.value = status.collision.mode;
+    recordingRow.hidden = !opened && !status.recorded;
+    exportRow.hidden = recordingRow.hidden;
+    trialsRow.hidden = !trialsOffered(status);
+    // The list is asked for again now and then: a trial may have been run since
+    if (trialsOffered(status) && Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
+    unsentBox.hidden = unsent.length === 0;
 
     if (openOffered(status) && !openUi) {
       openUi = makeOpenUi();
-      playSlot.append(openUi.play);
       openSlot.append(openUi.block);
-      extraSlot.append(openUi.extra);
     }
     if (openUi) {
-      for (const part of [openUi.play, openUi.block, openUi.extra]) part.hidden = !openOffered(status);
-      openUi.stop.hidden = !status.playing;
-      // 再生 always, as PS.com's (with nothing opened the hub says so); 停止 in its place while one plays
-      openUi.again.hidden = Boolean(status.playing);
-      // The list is asked for again now and then: a trial may have been run since
-      if (!trialsOffered(status)) openUi.episodes.hidden = true;
-      else if (Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
+      openUi.block.hidden = !openOffered(status);
       openUi.pscom.hidden = !pscomOffered(status);
       if (pscomOffered(status) && Date.now() - ownAsked > OWN_EVERY_MS) void refreshOwn();
     }
   }
 
-  onLang(() => { if (status) setStatus(status); });
+  onLang(() => { fillCollision(); if (status) setStatus(status); });
 
   return { setStatus, openText, refreshEpisodes, refreshOwn };
 }

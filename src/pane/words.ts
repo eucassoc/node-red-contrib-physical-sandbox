@@ -5,7 +5,7 @@
 export const WORDS = {
   // the background
   background: { ja: '背景', en: 'Background' },
-  chooseBackground: { ja: '背景を選択', en: 'Choose a background' },
+  chooseBackground: { ja: '録画・写真を開く', en: 'Open a recording or photo' },
   backgroundHint: { ja: '映像（画像か動画）を選択してください。このパソコンの中だけに置かれ、PS.com には送られません', en: 'Choose a still or a video. It stays on this computer and is never sent to PS.com' },
   backgroundSent: { ja: '背景を {name} にしました', en: 'The background is now {name}' },
   backgroundLost: { ja: '背景の映像を取得できませんでした', en: 'The background could not be fetched' },
@@ -30,6 +30,7 @@ export const WORDS = {
   // a public background by latitude and longitude (PS.com geo-background.js)
   geoLabel: { ja: '住所や緯度経度で背景を表示', en: 'Show a background by address or latitude and longitude' },
   geoShow: { ja: '表示', en: 'Show' },
+  geoAskLabel: { ja: '住所、または「緯度, 経度」', en: 'An address, or "latitude, longitude"' },
   geoOff: { ja: '背景を外す', en: 'Remove the background' },
   backgroundNone: { ja: '背景は選択されていません', en: 'No background is chosen' },
   geoHint: { ja: '住所、または「42.65132, 143.18545」の形の緯度経度を入力してください。住所の位置は、このブラウザが Geolonia の住所データ（デジタル庁のアドレス・ベース・レジストリをもとに作成）から直接調べます。Geolonia には都道府県・市区町村と、どの町・字かが伝わり、番地や号は送られません。番・号まで見つからないときは、入力した住所を国土地理院の住所検索にも送ります。国土地理院と国土交通省 PLATEAU の公開データを、このブラウザが提供元から直接取得して表示します。PS.com に保存した記録には、この場所（緯度経度）が入ります（住所は入りません）', en: 'Enter an address, or the latitude and longitude as "42.65132, 143.18545". This browser looks the address up itself in the address data of Geolonia (made from the Address Base Registry of the Digital Agency): Geolonia learns the prefecture, the municipality and which town, never the lot or house numbers. When that finds no block or house, the address as typed also goes to the address search of GSI. This browser fetches the open data of GSI and MLIT PLATEAU straight from them. A recording saved to PS.com carries this place (its latitude and longitude, not the address)' },
@@ -59,6 +60,8 @@ export const WORDS = {
 
   // the floor
   decideFloor: { ja: '床を決定', en: 'Decide the floor' },
+  // On a picture, PS.com's words (fixed.title); on a 3D background 床を決定 (bg3d.floor)
+  specifyFloor: { ja: '床を指定する', en: 'Specify the floor' },
   cornerNext: { ja: '映像の上で床の角 {n} をクリックしてください（1→2→3→4 の順に時計回り）', en: 'Click floor corner {n} on the picture (1→2→3→4, clockwise)' },
   lengthsHint: { ja: '角 1→2 と角 2→3 の長さ（m）を入力して「決定」を押してください', en: 'Enter the lengths of edges 1→2 and 2→3 (m), then press Decide' },
   edge12: { ja: '角 1→2（m）', en: 'Edge 1→2 (m)' },
@@ -66,7 +69,6 @@ export const WORDS = {
   decide: { ja: '決定', en: 'Decide' },
   startOver: { ja: '最初から指定する', en: 'Start over' },
   cancel: { ja: 'やめる', en: 'Cancel' },
-  close: { ja: '閉じる', en: 'Close' },
   deciding: { ja: '床を求めています…', en: 'Solving the floor…' },
   floorDecided: { ja: '床を決定しました（{a} × {b} m）', en: 'The floor is decided ({a} × {b} m)' },
   needPicture: { ja: '先に背景を選択してください', en: 'Choose a background first' },
@@ -201,7 +203,8 @@ export const WORDS = {
   // 記録 ▾'s rows, as PS.com's (2026-12-14): each unfolds its field under it
   myCatalog: { ja: 'マイカタログ', en: 'My catalog' },
   // What only psbx and Node-RED have, folded in 記録 ▾'s last row
-  recordsMore: { ja: 'その他…', en: 'More…' },
+  // 再生 with no record open (PS.com compare.openFirst's words)
+  playOpenFirst: { ja: '先に記録を開いてください', en: 'Open a record first' },
   datasetRow: { ja: 'Hugging Face のデータセットを開く', en: 'Open a Hugging Face dataset' },
   ownRecords: { ja: 'マイカタログ…', en: 'My catalog…' },
   ownRecordLine: { ja: '{title}（{ref}）', en: '{title} ({ref})' },
@@ -221,6 +224,12 @@ export const WORDS = {
   openedFile: { ja: '開いている記録: {file}', en: 'Open: {file}' },
   openedNone: { ja: '記録は開いていません', en: 'No record is open' },
   // what to do on a hit (src/plugin/hub.ts collision), and the hits now
+  // 衝突時, under 再生 (PS.com collision-setting.js: collision.title, .off, .notify, .stopRobot, .stopAll)
+  collisionTitle: { ja: '衝突時', en: 'On a hit' },
+  collisionOff: { ja: '調べない', en: 'Do not check' },
+  collisionNotify: { ja: '知らせるだけ', en: 'Only tell' },
+  collisionStopRobot: { ja: '当たったロボットを止める', en: 'Stop the robot that hit' },
+  collisionStopAll: { ja: '全体を止める', en: 'Stop everything' },
   collisionNow: { ja: '当たり: {a} と {b}', en: 'Hit: {a} and {b}' },
   collisionStopped: { ja: '{a} は {b} に当たるので止まりました', en: '{a} stopped before hitting {b}' },
   collisionPaused: { ja: '当たったので一時停止しました', en: 'Paused: a hit' },
@@ -448,6 +457,16 @@ export function labelOf(key: WordKey, tag: string = 'span', params: Record<strin
   }
   written.set(element, { key, params });
   return element;
+}
+
+/** A label made by labelOf shown under another key from now on (and on a language change). */
+export function relabel(element: HTMLElement, key: WordKey, params: Record<string, unknown> = {}): void {
+  const was = written.get(element);
+  if (was && was.key === key) return;
+  written.set(element, { key, params });
+  const node = element.firstChild;
+  if (node && node.nodeType === 3) node.textContent = say(key, params); else element.prepend(say(key, params));
+  if (element.dataset.word) element.dataset.word = key;
 }
 
 /** How many labels are kept for a language change (for tests). */

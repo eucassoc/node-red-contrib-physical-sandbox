@@ -16,10 +16,14 @@
  * count (`episodes`, `success`, `fail`, `unknown`, `out`).
  *
  * Nothing leaves this computer: no picture is made, and the records are files in the folder.
+ *
+ * While deployed the node tells the hub its out folder (hub.useTrialFolder), so the pane lists the
+ * episodes of the trials there and opens them (`GET trials`, 2026-12-15).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import type { Node, NodeAPI, NodeDef } from 'node-red';
+import type { Hub } from '../plugin/hub.js';
 
 interface PsTrialDef extends NodeDef {
   field?: unknown; policy?: unknown; episodes?: unknown; seed?: unknown; vary?: unknown; task?: unknown;
@@ -61,18 +65,20 @@ function stamp(now: Date): string {
 
 export default function psTrialNode(RED: NodeAPI): void {
   const T = (key: string, opts?: Record<string, unknown>): string => (RED as any)._(`ps-trial.status.${key}`, opts);
+  const hubOf = (): Hub | undefined => (RED as any).plugins?.get?.('physical-sandbox')?.hub;
 
   function PsTrial(this: Node, config: PsTrialDef): void {
     RED.nodes.createNode(this, config);
     const node = this;
     let child: ChildProcess | null = null;
     let stopped = false;
+    const userDir = (RED.settings as any).userDir || process.cwd();
+    const folder = text(config.outDir) || join(userDir, 'physical-sandbox', 'trials');
+    const unlist = hubOf()?.useTrialFolder?.(node.id, folder);
 
     const show = (fill: 'green' | 'grey' | 'blue' | 'red', shape: 'dot' | 'ring', words: string) => node.status({ fill, shape, text: words });
 
     function start(over: Json, done: (err?: Error) => void): void {
-      const userDir = (RED.settings as any).userDir || process.cwd();
-      const folder = text(config.outDir) || join(userDir, 'physical-sandbox', 'trials');
       const name = (text(over.name) || text(config.name) || 'trial').replace(/[^\w.-]+/g, '-');
       const out = join(folder, `${name}-${stamp(new Date())}`);
       let args: string[];
@@ -157,6 +163,7 @@ export default function psTrialNode(RED: NodeAPI): void {
     });
 
     node.on('close', () => {
+      unlist?.();
       if (child) { stopped = true; child.kill(); }
     });
   }

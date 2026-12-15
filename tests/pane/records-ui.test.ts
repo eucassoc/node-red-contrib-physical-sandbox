@@ -117,7 +117,6 @@ async function mounted(fn: (o: { save: HTMLElement; posts: [string, unknown][]; 
     const o = { save, posts, said, records: null as any, answer: answer ?? (async () => ({})), doc };
     const api = { get: async () => ({ signedIn: false, rows: [] }), post: (path: string, body?: unknown) => { posts.push([path, body]); return o.answer(path, body); }, upload: async () => ({}), url: (p: string) => p } as any;
     o.records = mountRecordsUi({ saveRoot: save, api, say: (text) => said.push(text) });
-    (save.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
     await fn(o);
   } finally {
     forgetLangListeners();
@@ -138,35 +137,34 @@ test('the bands\' lines name the pairs and the stopped robots; the stage marks t
   assert.deepEqual(collisionMarks({}), { hit: [], stopped: [] });
 });
 
-// 2026-12-03: playing is the ps play nodes' (their settings choose the record); signing in is in the nodes' settings
-test('signed out, the save part says saves go to PS.com once signed in in the nodes\' settings; there is no sign-in button', async () => {
-  await mounted(async ({ records, doc }) => {
+// 2026-12-15: signed out, a save says how to sign in (no note stands in 記録 ▾); there is no sign-in button
+test('signed out, a save says it is kept until signed in with the nodes\' settings; there is no sign-in button', async () => {
+  await mounted(async ({ records, doc, said }) => {
     records.setStatus({ login: { signedIn: false, handle: null } } as PaneStatus);
-    const hint = [...doc.querySelectorAll('p')].find((p) => p.textContent === WORDS.saveSignIn.ja)!;
-    assert.equal(hint.hidden, false);
+    assert.equal([...doc.querySelectorAll('p')].find((p) => p.textContent === WORDS.saveSignIn.ja), undefined);
     assert.equal(doc.querySelector('[data-word="login"]'), null);
-    records.setStatus({ login: { signedIn: true, handle: 'ada' } } as PaneStatus);
-    assert.equal(hint.hidden, true);
-  });
+    (doc.querySelector('[data-word="saveNew"]') as HTMLButtonElement).click();
+    (doc.querySelector('form.ps-form') as HTMLFormElement).requestSubmit();
+    await settle();
+    assert.ok(said.at(-1)!.endsWith(WORDS.saveSignIn.ja), said.at(-1));
+  }, async () => ({ saved: true, name: 'x' }));
 });
 
-// 2026-12-03 (0.5.2): the pane's settings are the ps pane node's; 記録 ▾ holds the record and its saves only
-test('記録 holds no setting: no select, no switch, no site, no ps play list, no stop; it says which record a save over writes', async () => {
+// 2026-12-15: 記録 ▾ holds the record, its saves, and under 再生 ステージに送信 and 衝突時; no other setting
+test('記録 holds no other setting: no site, no ps play list, no switch; it says which record a save over writes, under 再生', async () => {
   await mounted(async ({ save, records }) => {
     records.setStatus({
       recorded: 2, login: { signedIn: true, handle: 'ada' }, agentFrames: true, defaultSite: 'local',
       opened: { ref: 'ada/walk', version: '3', own: true }, playing: { source: 'agent', t: 0, duration: 4 },
       collision: collision({ mode: 'stopAll', paused: true }),
     } as PaneStatus);
-    assert.equal(save.querySelector('select'), null);
-    assert.equal(save.querySelector('input[type="checkbox"]'), null);
+    assert.deepEqual([...save.querySelectorAll('select')].map((s) => s.name), ['collision', 'episode']);
+    assert.deepEqual([...save.querySelectorAll('input[type="checkbox"]')].map((i) => (i as HTMLInputElement).name), ['position', 'motion']);
     for (const word of ['siteReset', 'resume', 'stop', 'play', 'playsHeading']) assert.equal(save.querySelector(`[data-word="${word}"]`), null, word);
     assert.equal(save.querySelector('.ps-plays'), null);
-    const text = save.textContent ?? '';
-    assert.ok(text.includes(openedLine({ opened: { ref: 'ada/walk', version: '3', own: true } } as PaneStatus)), text);
-    // the line stands under 「その他…」, with what only the pane has (2026-12-14: PS.com's shape)
     const opened = [...save.querySelectorAll('p')].find((p) => p.textContent?.includes('ada/walk'))!;
-    assert.ok(opened.closest('.ps-more'), 'under その他…');
+    assert.equal(opened.textContent, openedLine({ opened: { ref: 'ada/walk', version: '3', own: true } } as PaneStatus));
+    assert.ok(opened.closest('.ps-play-block'), 'under 再生');
   });
 });
 

@@ -9,7 +9,7 @@
  */
 import type { Api } from './comms-client.js';
 import { PaneError } from './comms-client.js';
-import { buttonOf, labelOf, onLang, say as word } from './words.js';
+import { relabel, buttonOf, labelOf, onLang, say as word } from './words.js';
 import type { WordKey } from './words.js';
 
 export interface Point3 { x: number; y: number; z: number }
@@ -131,6 +131,8 @@ export interface FloorUi {
   setKnownEdges(edges: [number, number] | null): void;
   /** 床を決定 as if pressed (the fixed points' 床を指定し直す). */
   start(): void;
+  /** The button's words, as PS.com's: 床を指定する on a picture, 床を決定 on a 3D background. */
+  setWords(on3D: boolean): void;
 }
 
 /**
@@ -341,5 +343,8 @@ export function mountFloorUi(opts: {
       known = edges;
     },
     start,
+    setWords(on3D) {
+      relabel(startButton, on3D ? 'decideFloor' : 'specifyFloor');
+    },
   };
 }

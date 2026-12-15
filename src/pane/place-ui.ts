@@ -324,6 +324,8 @@ export function mountPlaceUi(opts: {
     words: () => ({ back: word('placeBackToLists'), none: word('robotsNone') }),
     doc: document,
   }) : null;
+  // 「配置…」 from the start: the lists come later (or not at all, offline), and the button was blank till then
+  showChoice();
   function relabel(l: ListLabel): string {
     const w = listWords();
     if (l.id === 'auto:records') return w.records;

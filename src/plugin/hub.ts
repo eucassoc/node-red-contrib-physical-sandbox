@@ -49,7 +49,7 @@
  * the parked ones and which tab is shown are kept in `flow-scenes.json` beside it.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { checkFixedSite } from '../core/scene-camera.js';
 import { applyState, decode, isTopicName, newStore, parseTopic } from '../pscom/state.js';
 import {
@@ -111,9 +111,10 @@ export interface Status {
   /**
    * What this hub can do that a pane offers only when told (the same page is served by other hubs:
    * psbx's stage says more, a hub before 2026-12-13 says nothing). `compare`: `GET record/opened`
-   * gives the opened record, for 「比べる」.
+   * gives the opened record, for 「比べる」. `trials`: `GET trials` lists the episodes of the trials
+   * run on this computer, and `stream/play` opens one (`{trial, episode}`).
    */
-  can: { compare: boolean };
+  can: { compare: boolean; trials: boolean };
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -348,6 +349,13 @@ export interface Hub {
   handMoved(deviceId: string): void;
   /** Hear every message from the hand (states and `arrived`), as `ps in` sends them on; returns the function that stops hearing. */
   onHand(listener: (message: { topic: string; payload: Json }) => void): () => void;
+  /**
+   * The folders the trials are read from (trials.ts): `<userDir>/physical-sandbox/trials` first,
+   * then each deployed `ps trial` node's folder, each once, in the order the nodes told it.
+   */
+  trialFolders(): string[];
+  /** A `ps trial` node's folder (its 出力先): read for trials while the node is deployed; returns the function that takes it away (the node closing). */
+  useTrialFolder(id: string, folder: string): () => void;
   /** A `ps play` node of the deployed flows, for its button in the editor (start and stop it); returns the function that takes it away. */
   registerPlay(id: string, play: PlayEntry): () => void;
   /** The `ps play` nodes, in the order they were deployed. */
@@ -574,6 +582,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
 
   // ---- robots sent by hand ----
 
+  /** The `ps trial` nodes deployed and their folders (hub.useTrialFolder). */
+  const trialFoldersBy = new Map<string, string>();
   /** The `ps play` nodes deployed (hub.registerPlay). */
   const playsById = new Map<string, PlayEntry>();
   const handListeners = new Set<(message: { topic: string; payload: Json }) => void>();
@@ -1503,7 +1513,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       flows: flowList(),
       shown,
       feed: feedNow(),
-      can: { compare: true },
+      can: { compare: true, trials: true },
     };
   }
 
@@ -1917,6 +1927,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     goto,
     handMoved,
+    trialFolders: () => [...new Set([join(root, 'trials'), ...trialFoldersBy.values()].map((folder) => resolve(folder)))],
+    useTrialFolder(id, folder) {
+      trialFoldersBy.set(id, folder);
+      return () => { if (trialFoldersBy.get(id) === folder) trialFoldersBy.delete(id); };
+    },
     registerPlay(id, play) {
       playsById.set(id, play);
       return () => { if (playsById.get(id) === play) playsById.delete(id); };

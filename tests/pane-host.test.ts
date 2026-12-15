@@ -23,8 +23,6 @@ function mounted(language = 'ja', dataset?: DatasetReader, local?: LocalReaders)
   const api = { get: async () => ({}), upload: async () => ({}), url: (p: string) => p, post: async (path: string, body?: unknown) => { posts.push([path, body]); return answer(path, body); } } as any;
   const root = dom.window.document.getElementById('save')!;
   const ui = mountRecordsUi({ saveRoot: root, api, say: (text) => { said.push(text); }, ...(dataset ? { dataset } : {}), ...(local ? { local } : {}) });
-  // What only the pane has is folded under 「その他…」 (2026-12-14): unfolded here, so it can be seen
-  (root.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
   const shown = (key: string) => {
     const element = root.querySelector(`[data-word="${key}"]`) as HTMLElement | null;
     if (!element) return false;
@@ -51,15 +49,16 @@ test('what is sent to open a record: the record, its file name, and the two boxe
   assert.deepEqual(openBody(RECORD, 'walk.record.json', { position: true, motion: false }), { record: RECORD, file: 'walk.record.json', position: true, motion: false });
 });
 
-test('on Node-RED the menu has no 「記録を開く」, no stop and no replay, and says to sign in with the nodes', () => {
+test('on Node-RED the menu has no 「記録を開く」, but 再生 and 停止 as everywhere (2026-12-15); no sign-in note stands in it', () => {
   const m = mounted();
   try {
     m.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: { source: 'x', t: 0, duration: 1 } });
     assert.equal(m.shown('openRecord'), false);
-    assert.equal(m.shown('stopPlaying'), false);
+    assert.equal(m.shown('stopPlaying'), true);
     assert.equal(m.shown('playAgain'), false);
-    assert.equal(m.shown('saveSignIn'), true);
-    assert.equal(m.shown('saveSignInPsbx'), false);
+    m.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null });
+    assert.equal(m.shown('playAgain'), true);
+    assert.equal(m.root.querySelector('[data-word="saveSignIn"], [data-word="saveSignInPsbx"]'), null);
   } finally { m.done(); }
 });
 
@@ -68,8 +67,6 @@ test('on psbx a record file is opened with 位置 and 動き, and what could not
   try {
     m.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
     assert.equal(m.shown('openRecord'), true);
-    assert.equal(m.shown('saveSignIn'), false);
-    assert.equal(m.shown('saveSignInPsbx'), true);
     const boxes = [...m.root.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
     assert.deepEqual(boxes.map((b) => [b.name, b.checked]), [['position', true], ['motion', true]]);
     m.answers(() => ({ source: 'walk.record.json', count: 3, duration: 2, unmatched: [] }));
@@ -108,7 +105,6 @@ test('on psbx what plays can be stopped, and the opened record played again', as
     assert.equal(m.shown('stopPlaying'), false);
     // 再生 always, as PS.com's (2026-12-14): with nothing opened the hub says so
     assert.equal(m.shown('playAgain'), true);
-    assert.equal(m.shown('saveSignInPsbx'), false, 'signed in: no hint');
     m.ui.setStatus({ ...status, opened: { file: 'walk.record.json' }, playing: { source: 'walk.record.json', t: 0, duration: 2 } });
     assert.equal(m.shown('stopPlaying'), true);
     assert.equal(m.shown('playAgain'), false);
@@ -140,7 +136,7 @@ test('the episodes of a trial are offered where the hub can list them, each said
     const gets: string[] = [];
     m.api.get = async (path: string) => { gets.push(path); return { episodes: [{ trial: 'pick', episode: 0, result: 'success' }, { trial: 'pick', episode: 1, result: 'fail', reason: 'timeout' }] }; };
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true } } as any);
-    assert.equal((m.root.querySelector('select[name="episode"]') as HTMLSelectElement).hidden, true, 'no list where the hub lists none');
+    assert.equal(m.shown('trialEpisodes'), false, 'no row where the hub lists none');
     m.ui.setStatus({ recorded: 0, opened: null, playing: null, host: 'psbx', can: { open: true, trials: true } } as any);
     const select = m.root.querySelector('select[name="episode"]') as HTMLSelectElement;
     await m.ui.refreshEpisodes();

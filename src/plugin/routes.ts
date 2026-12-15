@@ -34,6 +34,7 @@ import { createHash } from 'node:crypto';
 import { Busy, type Hub } from './hub.js';
 import { FEED_FRAME_BYTES, jpegSize } from '../core/frames.js';
 import { Answer, createActions, NAME, PLAIN, plainOf, WORDS, type Actions, type PlainJa } from './actions.js';
+import { episodeRecord, listEpisodes, NoEpisode } from './trials.js';
 
 export { WORDS };
 
@@ -737,6 +738,26 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.set('Cache-Control', 'no-store').json({ record: opened.record, source });
   }));
 
+  // ---- the trials run on this computer (ps trial, psbx): psbx's stage hub's routes (2026-12-15) ----
+
+  // The episodes of the trial folders (the default one, then each deployed ps trial node's)
+  app.get(`${P}/trials`, read, handle((req, res) => {
+    res.set('Cache-Control', 'no-store').json({ episodes: listEpisodes(hub.trialFolders()) });
+  }));
+
+  // One episode as a record, for the pane to compare (`?trial=<name>&episode=<n>`): nothing is opened or played
+  app.get(`${P}/trials/record`, read, handle((req, res) => {
+    const trial = typeof req.query?.trial === 'string' ? req.query.trial : '';
+    const given = typeof req.query?.episode === 'string' ? req.query.episode.trim() : '';
+    const episode = /^-?\d+$/.test(given) ? Number(given) : NaN;
+    try {
+      res.set('Cache-Control', 'no-store').json({ record: episodeRecord(hub.trialFolders(), trial, episode), file: `${trial} #${episode}` });
+    } catch (e) {
+      if (e instanceof NoEpisode) throw new Answer(404, WORDS.noEpisode, 'no-record', { detail: e.message });
+      throw e;
+    }
+  }));
+
   app.post(`${P}/record/export`, write, jsonBody, handle((req, res) => {
     const { name, title } = req.body;
     const stem = typeof name === 'string' && NAME.test(name) ? name : 'record';
@@ -837,6 +858,19 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     const taken = hub.takeFrame({ jpeg: bytes, width: size.width, height: size.height });
     if (!taken.wanted) throw new Answer(409, WORDS.noFeed, 'no-feed');
     res.json({ sent: taken.sent });
+  }));
+
+  // ---- what to do on a hit (衝突時, 2026-12-15): the pane's choice under 再生, kept in collision.json ----
+  // (each ps play and ps in node keeps its own setting for the robots it moves; the stronger wins)
+
+  app.post(`${P}/collision/mode`, write, jsonBody, handle((req, res) => {
+    try {
+      hub.setCollisionMode(req.body?.mode);
+    } catch (e) {
+      if (e instanceof RangeError) throw new Answer(400, WORDS.badCollisionMode, 'bad-mode');
+      throw e;
+    }
+    res.json({ status: hub.status() });
   }));
 
   // ---- the pane's tabs: the scene of another flow tab is shown ----

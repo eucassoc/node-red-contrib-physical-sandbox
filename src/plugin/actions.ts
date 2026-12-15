@@ -17,6 +17,7 @@ import { defaultCacheRoot, readBundleJson, type MachineRow } from '../core/machi
 import { filled, Offline, Refused, SignIn, Taken, type Both } from '../core/pscom-client.js';
 import { refusalBoth, save, UNSENT_WORDS, type SaveResult } from '../core/unsent.js';
 import { Busy, type Hub, type Status } from './hub.js';
+import { episodeRecord, NoEpisode } from './trials.js';
 
 type Json = Record<string, any>;
 type FetchLike = (url: string, init?: any) => Promise<any>;
@@ -65,6 +66,8 @@ export const PLAIN = {
   gotoItem: { ja: '物は床をクリックしても動きません。「置き直す」で置き場所を変えてください', en: 'An object does not move to a floor click. Use Re-place to move it' },
   noProduct: { ja: 'そのロボットは見つかりませんでした', en: 'That robot was not found' },
   noRecord: { ja: '記録か、PS.com の記録の名前（handle/name）を指定してください', en: 'Give a record, or the name of a PS.com record (handle/name)' },
+  noEpisode: { ja: 'その試験の回は見つかりませんでした', en: 'That episode of a trial was not found' },
+  badCollisionMode: { ja: '衝突時は off・notify・stopRobot・stopAll のどれかを指定してください', en: 'Give off, notify, stopRobot or stopAll for what to do on a hit' },
   offline: { ja: 'PS.com に接続できませんでした', en: 'PS.com could not be reached' },
   signIn: { ja: 'PS.com にログインしてください', en: 'Sign in to PS.com' },
   notFound: { ja: '記録が見つかりませんでした', en: 'The record was not found' },
@@ -199,7 +202,8 @@ export interface Actions {
   /** Take another site's messages (`{site}`), or the plugin's own with none. */
   setSite(body: Json): { site: string; status: Status };
   /**
-   * Open a record and play it (`{record, file?}`, `{ref}` from PS.com, or `{replay: true}`, the
+   * Open a record and play it (`{record, file?}`, `{ref}` from PS.com, `{trial, episode}` an episode
+   * of a trial run on this computer (opened as a file record `<trial> #<n>`), or `{replay: true}`, the
    * opened one again from the hub's copy), with `loop` and `speed`.
    */
   play(body: Json): Promise<{ source: string; count: number; duration: number; status: Status }>;
@@ -382,6 +386,17 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
       hub.open(got.record, { ref: base, version: got.version, latest: got.latest, own: got.own, record: got.record });
       source = `${base}:${got.version}`;
       played = got.record;
+    } else if ('trial' in body) {
+      // An episode of a trial in the hub's trial folders (trials.ts), as psbx's stage opens one
+      const { trial, episode } = body;
+      try {
+        played = episodeRecord(hub.trialFolders(), trial, episode);
+      } catch (e) {
+        if (e instanceof NoEpisode) throw new Answer(400, WORDS.noEpisode, 'no-record', { detail: e.message });
+        throw e;
+      }
+      source = `${trial} #${episode}`;
+      hub.open(played, { file: source, record: played });
     } else if (isObject(record)) {
       source = typeof file === 'string' && file ? file : 'record';
       hub.open(record, { file: source, record });

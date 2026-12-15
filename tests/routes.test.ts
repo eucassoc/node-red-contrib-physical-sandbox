@@ -118,6 +118,9 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/frames/feed', 'flows.write'],
       ['GET', '/physical-sandbox/pane/status', 'flows.read'],
       ['GET', '/physical-sandbox/record/opened', 'flows.read'],
+      ['GET', '/physical-sandbox/trials', 'flows.read'],
+      ['GET', '/physical-sandbox/trials/record', 'flows.read'],
+      ['POST', '/physical-sandbox/collision/mode', 'flows.write'],
       ['POST', '/physical-sandbox/stream/play', 'flows.write'],
       ['POST', '/physical-sandbox/stream/stop', 'flows.write'],
       ['POST', '/physical-sandbox/stream/resume', 'flows.write'],
@@ -966,7 +969,7 @@ test('a JSON body Node-RED did not read (text/plain) is read here; one that is n
   } finally { await s.close(); }
 });
 
-test('the pane\'s settings are the ps pane node\'s: the pane has no route for the agent switch or the hit setting (0.5.2)', async () => {
+test('the pane has no route for the agent switch, nor the old scene/collision (the hit setting is collision/mode, 2026-12-15)', async () => {
   const s = await setup();
   try {
     for (const [path, body] of [['/physical-sandbox/pane/agent-frames', { on: true }], ['/physical-sandbox/scene/collision', { mode: 'stopAll' }]] as const) {
@@ -975,6 +978,90 @@ test('the pane\'s settings are the ps pane node\'s: the pane has no route for th
     }
     assert.equal(s.hub.status().agentFrames, false);
     assert.equal(s.hub.collisionMode(), 'notify');
+  } finally { await s.close(); }
+});
+
+test('POST collision/mode sets what to do on a hit, kept in collision.json; a mode that is not one is refused in both languages', async () => {
+  const s = await setup();
+  try {
+    let r = await s.call('POST', '/physical-sandbox/collision/mode', { mode: 'stopAll' });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.status.collision.mode, 'stopAll');
+    assert.equal(s.hub.collisionMode(), 'stopAll');
+    assert.deepEqual(JSON.parse(readFileSync(join(s.userDir, 'physical-sandbox', 'collision.json'), 'utf8')), { mode: 'stopAll' });
+    assert.equal(s.red.retained('ps-pane/status').collision.mode, 'stopAll');
+    for (const body of [{ mode: 'dance' }, {}, { mode: 3 }]) {
+      r = await s.call('POST', '/physical-sandbox/collision/mode', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json.reason, 'bad-mode');
+      assert.equal(r.json.error, WORDS.badCollisionMode);
+      assert.deepEqual(r.json.message, PLAIN.badCollisionMode);
+    }
+    assert.equal(s.hub.collisionMode(), 'stopAll', 'a refused mode changes nothing');
+    r = await s.call('POST', '/physical-sandbox/collision/mode', { mode: 'off' });
+    assert.equal(r.json.status.collision.mode, 'off');
+  } finally { await s.close(); }
+});
+
+/** A trial folder `<folder>/<name>` as psbx writes it, its episodes recording walkRecord. */
+function makeTrial(folder: string, name: string, lines: Record<string, unknown>[]): void {
+  mkdirSync(join(folder, name, 'episodes'), { recursive: true });
+  writeFileSync(join(folder, name, 'episodes.jsonl'), lines.map((line) => JSON.stringify(line) + '\n').join(''));
+  for (const line of lines) writeFileSync(join(folder, name, String(line.record)), JSON.stringify(walkRecord));
+}
+
+test('GET trials lists the episodes of the trial folders; trials/record gives one; stream/play {trial, episode} opens and plays it', async () => {
+  const s = await setup();
+  try {
+    assert.equal(s.red.retained('ps-pane/status').can.trials, true);
+    let r = await s.call('GET', '/physical-sandbox/trials');
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { episodes: [] });
+    makeTrial(join(s.userDir, 'physical-sandbox', 'trials'), 'pick', [
+      { episode: 0, seed: 7, result: 'success', reason: null, record: 'episodes/0000.record.json' },
+      { episode: 1, seed: 8, result: 'fail', reason: 'dropped', record: 'episodes/0001.record.json' },
+    ]);
+    const other = tmp();
+    makeTrial(other, 'pick', [{ episode: 9, seed: 1, result: 'success', record: 'episodes/0009.record.json' }]);
+    makeTrial(other, 'aside', [{ episode: 0, seed: 1, result: 'unknown', record: 'episodes/0000.record.json' }]);
+    const leave = s.hub.useTrialFolder('trial-node', other);
+    r = await s.call('GET', '/physical-sandbox/trials');
+    assert.deepEqual(r.json, { episodes: [
+      { trial: 'aside', episode: 0, result: 'unknown' },
+      { trial: 'pick', episode: 0, result: 'success' },
+      { trial: 'pick', episode: 1, result: 'fail', reason: 'dropped' },
+    ] }, 'the default folder\'s pick wins over the other folder\'s');
+
+    r = await s.call('GET', '/physical-sandbox/trials/record?trial=pick&episode=1');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.file, 'pick #1');
+    assert.equal(r.json.record.name, 'pick #1');
+    assert.deepEqual(r.json.record.traces, walkRecord.traces);
+    assert.equal(s.hub.openedRecord(), null, 'nothing is opened or played');
+    for (const query of ['trial=pick&episode=9', 'trial=pick&episode=x', 'trial=pick', 'trial=../pick&episode=0', 'trial=a%2Fpick&episode=0', 'trial=..&episode=0', 'episode=0']) {
+      r = await s.call('GET', `/physical-sandbox/trials/record?${query}`);
+      assert.equal(r.status, 404, query);
+      assert.equal(r.json.reason, 'no-record');
+      assert.deepEqual(r.json.message, PLAIN.noEpisode);
+    }
+
+    r = await s.call('POST', '/physical-sandbox/stream/play', { trial: 'aside', episode: 0 });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([r.json.source, r.json.count], ['aside #0', 2]);
+    assert.deepEqual(s.red.retained('ps-pane/status').opened, { file: 'aside #0' });
+    assert.equal(s.hub.openedRecord()!.record.name, 'aside #0');
+    assert.notEqual(s.red.retained('ps-pane/status').playing, null);
+    for (const body of [{ trial: 'aside', episode: 3 }, { trial: 'aside', episode: '0' }, { trial: '../aside', episode: 0 }]) {
+      r = await s.call('POST', '/physical-sandbox/stream/play', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.json.reason, 'no-record');
+      assert.deepEqual(r.json.message, PLAIN.noEpisode);
+    }
+    assert.deepEqual(s.red.retained('ps-pane/status').opened, { file: 'aside #0' }, 'a refused episode opens nothing');
+
+    leave();
+    r = await s.call('GET', '/physical-sandbox/trials');
+    assert.deepEqual(r.json.episodes.map((e: any) => e.trial), ['pick', 'pick'], 'a node taken away takes its folder away');
   } finally { await s.close(); }
 });
 

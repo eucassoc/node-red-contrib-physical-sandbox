@@ -660,3 +660,23 @@ test('色… is offered for a robot only, never while a record plays, and its re
     assert.equal(said.at(-1), 'no');
   }, { answer: (path) => { if (path === 'scene/render') throw new PaneError('no', 'bad-render', 400); return {}; } });
 });
+
+// 2026-12-15: the bar's 「配置…」 showed only ▾ until the lists came (or for good, offline)
+test('the bar\'s 「配置…」 button says 配置… from the start, before any list has come', () => {
+  const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas><select id="place"></select><button id="pb"></button></body>');
+  const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
+  Object.assign(globalThis, { document: dom.window.document, window: dom.window });
+  setLang('ja');
+  try {
+    const doc = dom.window.document;
+    const button = doc.getElementById('pb') as HTMLButtonElement;
+    const api = { get: () => new Promise(() => {}), post: async () => ({}), upload: async () => ({}), url: (p: string) => p } as any;
+    mountPlaceUi({ select: doc.getElementById('place') as HTMLSelectElement, placeButton: button, api, surface: doc.getElementById('c')!, stage: {} as any, floorPointAt: () => null, pagePointOf: () => null, say() {} } as any);
+    assert.equal(button.textContent, '配置…');
+  } finally {
+    setLang(null);
+    forgetLangListeners();
+    dom.window.close();
+    for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
+  }
+});

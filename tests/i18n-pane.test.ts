@@ -303,10 +303,23 @@ test('the background menu has the two new items, in both languages, after the ol
   assert.deepEqual(PANE.openUsd, { ja: 'USD（.usd・.usda・.usdc・.usdz）を開く', en: 'Open a USD (.usd, .usda, .usdc, .usdz)' });
   assert.equal(PANE.splatHint.ja, '大きな .ply は、.spz に変換すると小さくなり、早く開けます。ファイルはこのパソコンの中だけに置かれ、PS.com には送られません（1 GB まで）');
   assert.equal(PANE.splatHint.en, 'A large .ply opens faster once converted to .spz, which is much smaller. The file stays on this computer and is never sent to PS.com (1 GB at most)');
-  // After the old items, which stay as they were
+  // In PS.com's order (2026-12-15): 録画・写真を開く, カメラを使う, the address (its field under it), 3DGS, USD,
+  // the 3DGS's collision mesh, 背景を外す; each a row, its note its title, no dialog
   const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
-  assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, backgroundHint, cameraButton, cameraHint, geoOpenButton, geoOffButton, \.\.\.open3D\)/);
+  assert.match(main, /backgroundMenu\.items\.append\(chooseLabel, cameraButton, geoOpenButton, geoFold, \.\.\.open3D, collisionLabel, geoOffButton\)/);
+  assert.doesNotMatch(main, /showModal/);
+  assert.equal(PANE.chooseBackground.ja, '録画・写真を開く');
   // 背景を外す asks the hub to take away whatever the background is, and says so when there is none
   assert.match(main, /api\.post\('scene\/background-off', \{\}\)/);
   assert.match(main, /word\('backgroundNone'\)/);
+});
+
+// 2026-12-15 (the owner): the menus as PS.com's — under their button, one field open at a time
+test('a menu drops under its own button, kept in the pane, and holds one field open at a time', () => {
+  const main = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'main.ts'), 'utf8');
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'pane', 'index.html'), 'utf8');
+  assert.match(html, /\.ps-menu \{ flex: none; position: relative; \}/);
+  assert.match(html, /\.ps-menu-items \{ position: absolute; left: 0; top: calc\(100% \+ 6px\);/);
+  assert.match(main, /keepInPane\(items\);/);
+  assert.match(main, /for \(const other of items\.querySelectorAll<HTMLButtonElement>\('button\.ps-menu-item\[aria-expanded="true"\]'\)\) if \(other !== row\) other\.click\(\);/);
 });

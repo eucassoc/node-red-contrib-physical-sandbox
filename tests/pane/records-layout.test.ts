@@ -1,5 +1,5 @@
-// 2026-12-14 (the owner): the pane's (and psbx's) 記録 in PS.com's shape — the saves on the bar, and in
-// 記録 ▾ play first, then the ways to open, then 比べる…, then below a line what only psbx and Node-RED have
+// 2026-12-15 (the owner): 記録 ▾ the same on PS.com, psbx and Node-RED — 再生 first, and under it while
+// a record is open its name, ステージに送信, 衝突時, the trials, the recording and エクスポート; no 「その他…」
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -11,15 +11,19 @@ function mounted(status: Record<string, unknown>) {
   const keep = { document: (globalThis as any).document, window: (globalThis as any).window };
   Object.assign(globalThis, { document: dom.window.document, window: dom.window });
   setLang('ja');
-  const api = { get: async () => ({}), post: async () => ({}), upload: async () => ({}), url: (p: string) => p } as any;
+  const posted: [string, unknown][] = [];
+  const said: string[] = [];
+  const api = { get: async () => ({ episodes: [{ trial: 'pick', episode: 0, result: 'success' }] }), post: async (path: string, body: unknown) => { posted.push([path, body]); return {}; }, upload: async () => ({}), url: (p: string) => p } as any;
   const menu = dom.window.document.getElementById('menu')!;
   const bar = dom.window.document.getElementById('save-bar')!;
-  const ui = mountRecordsUi({ saveRoot: menu, barRoot: bar, api, say() {} });
+  const ui = mountRecordsUi({ saveRoot: menu, barRoot: bar, api, say(text: string) { said.push(text); } });
   ui.setStatus(status as any);
-  /** The words of the menu's parts, in the order they stand. */
-  const order = () => [...menu.querySelectorAll('[data-word], hr, .ps-open, select[name], label.ps-check')].map((e) => (
-    e.tagName === 'HR' ? '—' : e.classList.contains('ps-open') ? '[open]' : e.tagName === 'SELECT' ? `select:${(e as HTMLSelectElement).name}`
-      : e.classList.contains('ps-check') ? 'check' : (e as HTMLElement).dataset.word!));
+  const listed = () => ui.refreshEpisodes();
+  const shown = (e: Element) => !(e as HTMLElement).hidden && !(e as HTMLElement).closest('[hidden]');
+  /** The parts of the menu that show, in the order they stand. */
+  const order = () => [...menu.querySelectorAll('.ps-menu-item, .ps-play-block button, .ps-opened, label.ps-check, select[name], .ps-recording')].filter(shown).map((e) => (
+    e.classList.contains('ps-opened') ? 'opened' : e.classList.contains('ps-recording') ? 'recording' : e.tagName === 'SELECT' ? `select:${(e as HTMLSelectElement).name}`
+      : e.classList.contains('ps-check') ? `check:${(e.querySelector('input') as HTMLInputElement).name}` : (e as HTMLElement).dataset.word!));
   const done = async () => {
     // The lists asked for at the status (trials, one's own records) answer after a tick
     for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
@@ -28,10 +32,10 @@ function mounted(status: Record<string, unknown>) {
     dom.window.close();
     for (const [name, was] of Object.entries(keep)) { if (was === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = was; }
   };
-  return { ui, menu, bar, order, done };
+  return { ui, menu, bar, order, done, posted, said, listed };
 }
 
-const PSBX = { recorded: 3, opened: { file: 'a.record.json' }, playing: null, host: 'psbx', can: { open: true, compare: true, trials: true, pscom: true }, login: { signedIn: true, handle: 'taro' } };
+const PSBX = { recorded: 3, opened: { file: 'a.record.json' }, playing: null, host: 'psbx', can: { open: true, compare: true, trials: true, pscom: true }, login: { signedIn: true, handle: 'taro' }, collision: { mode: 'notify', pairs: [], stopped: [], paused: false } };
 
 test('the saves stand on the bar, as PS.com\'s do; 記録 ▾ holds none of them', async () => {
   const m = mounted(PSBX);
@@ -42,39 +46,84 @@ test('the saves stand on the bar, as PS.com\'s do; 記録 ▾ holds none of them
   } finally { await m.done(); }
 });
 
-test('on psbx, 記録 ▾ opens on PS.com\'s rows alone: 再生, マイカタログ, ファイルから開く, the datasets; the rest under その他…', async () => {
+test('on psbx with a record open, 再生 has under it the record, ステージに送信, 衝突時, the trials, the recording and エクスポート; then the ways to open', async () => {
   const m = mounted(PSBX);
   try {
-    const rows = [...m.menu.querySelectorAll('.ps-menu-item')].filter((b) => !(b as HTMLElement).hidden && !(b as HTMLElement).closest('[hidden]')).map((b) => (b as HTMLElement).dataset.word);
-    assert.deepEqual(rows, ['playAgain', 'myCatalog', 'openRecord', 'recordsMore']);
-    // what only psbx and Node-RED have is under その他…, folded
-    const more = m.menu.querySelector('.ps-more') as HTMLElement;
-    assert.equal(more.hidden, true);
-    for (const key of ['clearRecording', 'exportRecord', 'resend']) assert.ok(m.menu.querySelector(`[data-word="${key}"]`)!.closest('.ps-more'), key);
-    assert.ok(m.menu.querySelector('select[name="episode"]')!.closest('.ps-more'));
-    assert.ok(m.menu.querySelector('label.ps-check')!.closest('.ps-more'));
-    (m.menu.querySelector('[data-word="recordsMore"]') as HTMLButtonElement).click();
-    assert.equal(more.hidden, false);
-    // the PS.com name field is under マイカタログ
-    assert.ok(m.menu.querySelector('form[data-form="pscom"]')!.closest('.ps-fold'));
+    await m.listed();
+    assert.deepEqual(m.order(), [
+      'playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord',
+      'myCatalog', 'openRecord',
+    ]);
+    assert.equal(m.menu.querySelector('[data-word="recordsMore"], .ps-more'), null, 'no その他…');
   } finally { await m.done(); }
 });
 
-test('the words are PS.com\'s: 再生, ファイルから開く, マイカタログ', () => {
+test('with no record open and nothing recorded, 再生 stands with the trials only, and says to open a record first', async () => {
+  const m = mounted({ ...PSBX, opened: null, recorded: 0 });
+  try {
+    await m.listed();
+    assert.deepEqual(m.order(), ['playAgain', 'select:episode', 'myCatalog', 'openRecord']);
+    (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
+    assert.deepEqual(m.said, [word('playOpenFirst')]);
+    assert.equal(m.posted.length, 0);
+  } finally { await m.done(); }
+});
+
+test('recording with no record open: only the recording and エクスポート stand under 再生', async () => {
+  const m = mounted({ ...PSBX, opened: null, recorded: 5, can: { open: true, compare: true } });
+  try {
+    assert.deepEqual(m.order(), ['playAgain', 'recording', 'clearRecording', 'exportRecord', 'openRecord']);
+  } finally { await m.done(); }
+});
+
+test('while it plays, 停止 stands where 再生 was', async () => {
+  const m = mounted({ ...PSBX, playing: { source: 'a.record.json', t: 1, duration: 4 } });
+  try {
+    assert.equal(m.order()[0], 'stopPlaying');
+    assert.ok(!m.order().includes('playAgain'));
+  } finally { await m.done(); }
+});
+
+test('衝突時 shows the hub\'s mode, and choosing one sends it', async () => {
+  const m = mounted({ ...PSBX, collision: { mode: 'stopRobot', pairs: [], stopped: [], paused: false } });
+  try {
+    const select = m.menu.querySelector('select[name="collision"]') as HTMLSelectElement;
+    assert.equal(select.value, 'stopRobot');
+    assert.deepEqual([...select.options].map((o) => o.textContent), ['調べない', '知らせるだけ', '当たったロボットを止める', '全体を止める']);
+    select.value = 'stopAll';
+    select.dispatchEvent(new (globalThis as any).window.Event('change'));
+    assert.deepEqual(m.posted, [['collision/mode', { mode: 'stopAll' }]]);
+  } finally { await m.done(); }
+});
+
+test('on Node-RED a record opened by a ps play node is played again from 記録 ▾, with the same rows under 再生 (no ways to open)', async () => {
+  const m = mounted({ recorded: 2, opened: { ref: 'taro/a', version: '1', own: true }, playing: null, login: { signedIn: true, handle: 'taro' }, can: { compare: true, trials: true }, collision: { mode: 'off', pairs: [], stopped: [], paused: false } });
+  try {
+    await m.listed();
+    assert.deepEqual(m.order(), ['playAgain', 'opened', 'check:position', 'check:motion', 'select:collision', 'select:episode', 'recording', 'clearRecording', 'exportRecord']);
+    (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
+    assert.deepEqual(m.posted, [['stream/play', { replay: true, position: true, motion: true }]]);
+  } finally { await m.done(); }
+});
+
+test('the unsent saves stand last, only while there are some; no sign-in note stands in the menu', async () => {
+  const none = mounted({ ...PSBX, login: { signedIn: false, handle: null } });
+  try {
+    assert.equal(none.menu.querySelector('[data-word="saveSignIn"], [data-word="saveSignInPsbx"]'), null);
+    assert.ok(!none.order().includes('resend'));
+  } finally { await none.done(); }
+  const some = mounted({ ...PSBX, unsent: [{ name: 'x', title: 'X', mode: 'new' }] });
+  try {
+    assert.equal(some.order().at(-1), 'resend');
+  } finally { await some.done(); }
+});
+
+test('the words are PS.com\'s', () => {
   setLang('ja');
   assert.equal(word('playAgain'), '再生');
   assert.equal(word('openRecord'), 'ファイルから開く');
   assert.equal(word('myCatalog'), 'マイカタログ');
-  assert.equal(word('recordsMore'), 'その他…');
+  assert.equal(word('playOpenFirst'), '先に記録を開いてください');
+  assert.equal(word('collisionTitle'), '衝突時');
   setLang(null);
-});
-
-test('on Node-RED (no opening in the pane), 記録 ▾ keeps a place for 比べる… first, and その他… last', async () => {
-  const m = mounted({ recorded: 0, opened: null, playing: null, login: { signedIn: false, handle: null } });
-  try {
-    const order = m.order();
-    assert.equal(order[0], '[open]', order.join(' '));
-    assert.ok(m.menu.querySelector('[data-word="clearRecording"]')!.closest('.ps-more'));
-    assert.ok(m.menu.querySelector('[data-word="exportRecord"]')!.closest('.ps-more'));
-  } finally { await m.done(); }
 });

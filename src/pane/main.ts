@@ -393,8 +393,24 @@ function barMenu(key: WordKey, opts: { end?: boolean } = {}): { menu: HTMLDetail
   menu.addEventListener('toggle', () => {
     if (!menu.open) return;
     for (const other of bar.querySelectorAll<HTMLDetailsElement>('details.ps-menu')) if (other !== menu) other.open = false;
+    keepInPane(items);
   });
+  // **One field open at a time** (PS.com's the same): a row unfolded folds the one that was, in any block
+  items.addEventListener('click', (event) => {
+    const row = (event.target as HTMLElement | null)?.closest?.('button.ps-menu-item[aria-expanded]') as HTMLButtonElement | null;
+    if (!row) return;
+    setTimeout(() => {
+      if (row.getAttribute('aria-expanded') !== 'true') return;
+      for (const other of items.querySelectorAll<HTMLButtonElement>('button.ps-menu-item[aria-expanded="true"]')) if (other !== row) other.click();
+    }, 0);
+  }, true);
   return { menu, items };
+}
+/** Under its button, moved left only as far as it would go past the pane's right edge (6 px kept). */
+function keepInPane(items: HTMLElement): void {
+  items.style.left = '0px';
+  const over = items.getBoundingClientRect().right - (document.documentElement.clientWidth - 6);
+  if (over > 0) items.style.left = `${-Math.ceil(over)}px`;
 }
 const closeMenus = () => { for (const menu of bar.querySelectorAll<HTMLDetailsElement>('details.ps-menu')) menu.open = false; };
 // A press anywhere off the menus closes them (as a menu does)
@@ -411,22 +427,23 @@ chooseInput.type = 'file';
 chooseInput.name = 'background';
 chooseInput.accept = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
 chooseLabel.append(chooseInput);
-const backgroundHint = labelOf('backgroundHint', 'p');
-backgroundHint.className = 'ps-hint';
+/**
+ * **A row's note is its title** (2026-12-15, the owner: 背景 ▾ as PS.com's, rows only): what was a line
+ * under the row is shown when the pointer rests on it, in the pane's language.
+ */
+const titled = (element: HTMLElement, key: () => WordKey): void => {
+  const write = () => { element.title = word(key()); };
+  write();
+  onLang(write);
+};
+titled(chooseLabel, () => 'backgroundHint');
 const cameraButton = buttonOf('openCamera', 'ps-button ps-menu-item');
-const cameraHint = labelOf('cameraHint', 'p');
-cameraHint.className = 'ps-hint';
-// Where the pane is not Node-RED's (the hub's status says its host), the hint does not speak of a flow
-let cameraHintAlone: HTMLElement | null = null;
+// Where the pane is not Node-RED's (the hub's status says its host), the note does not speak of a flow
+let cameraHintNow: WordKey = 'cameraHint';
+titled(cameraButton, () => cameraHintNow);
 function setCameraHint(status: PaneStatus): void {
-  const alone = cameraHintKey(status) === 'cameraHintAlone';
-  if (alone && !cameraHintAlone) {
-    cameraHintAlone = labelOf('cameraHintAlone', 'p');
-    cameraHintAlone.className = 'ps-hint';
-    cameraHint.after(cameraHintAlone);
-  }
-  cameraHint.hidden = alone;
-  if (cameraHintAlone) cameraHintAlone.hidden = !alone;
+  cameraHintNow = cameraHintKey(status);
+  cameraButton.title = word(cameraHintNow);
 }
 cameraButton.addEventListener('click', () => {
   closeMenus();
@@ -447,12 +464,9 @@ const open3D = OPEN_3D.flatMap((item) => {
   input.accept = item.accept;
   label.append(input);
   input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; void sendBackground(file, item.want); });
-  if (!item.hint) return [label];
-  const hint = labelOf(item.hint, 'p');
-  hint.className = 'ps-hint';
-  return [label, hint];
+  if (item.hint) titled(label, () => item.hint!);
+  return [label];
 });
-backgroundMenu.items.append(chooseLabel, backgroundHint, cameraButton, cameraHint, geoOpenButton, geoOffButton, ...open3D);
 // A 3DGS's collision mesh (2026-12-11): only while a 3DGS is the background
 const collisionLabel = labelOf(OPEN_COLLISION.word, 'label');
 collisionLabel.className = 'ps-button ps-file ps-menu-item';
@@ -461,10 +475,8 @@ collisionInput.type = 'file';
 collisionInput.name = 'collision';
 collisionInput.accept = OPEN_COLLISION.accept;
 collisionLabel.append(collisionInput);
-const collisionHint = labelOf(OPEN_COLLISION.hint, 'p');
-collisionHint.className = 'ps-hint';
-backgroundMenu.items.append(collisionLabel, collisionHint);
-collisionItems = [collisionLabel, collisionHint];
+titled(collisionLabel, () => OPEN_COLLISION.hint);
+collisionItems = [collisionLabel];
 showCollisionItem(collisionShown);
 collisionInput.addEventListener('change', () => {
   const file = collisionInput.files?.[0];
@@ -486,9 +498,12 @@ async function sendCollision(file: File | undefined): Promise<void> {
   }
 }
 
-// The address, asked for over the picture (PS.com #video-geo)
-const geoDialog = byId<HTMLDialogElement>('ps-geo-dialog');
-const geoLabel = labelOf('geoLabel', 'h2');
+// The address, in a field that unfolds under its row (2026-12-15, the owner: no dialog; PS.com's the same)
+const geoFold = document.createElement('div');
+geoFold.className = 'ps-fold ps-geo';
+geoFold.hidden = true;
+const geoLabel = labelOf('geoAskLabel', 'label');
+geoLabel.className = 'ps-field';
 const geoRow = document.createElement('div');
 geoRow.className = 'ps-row';
 const geoInput = document.createElement('input');
@@ -498,7 +513,7 @@ geoInput.className = 'ps-geo-input';
 geoInput.placeholder = '北海道河西郡更別村 / 42.65132, 143.18545';
 geoInput.autocomplete = 'off';
 geoInput.id = 'ps-geo-input';
-const geoShowButton = buttonOf('geoShow', 'ps-button ps-primary');
+const geoShowButton = buttonOf('geoShow', 'ps-button ps-small');
 geoRow.append(geoInput, geoShowButton);
 const geoHint = labelOf('geoHint', 'p');
 geoHint.className = 'ps-hint';
@@ -509,17 +524,16 @@ geoFound.hidden = true;
 const geoFoundCredit = document.createElement('p');
 geoFoundCredit.className = 'ps-hint ps-geo-found-credit';
 geoFoundCredit.hidden = true;
-const geoActions = document.createElement('div');
-geoActions.className = 'ps-dialog-actions';
-const geoCloseButton = buttonOf('close');
-geoActions.append(geoCloseButton);
-geoDialog.append(geoLabel, geoRow, geoFound, geoFoundCredit, geoHint, geoActions);
+geoFold.append(geoLabel, geoRow, geoFound, geoFoundCredit, geoHint);
+geoOpenButton.setAttribute('aria-expanded', 'false');
 geoOpenButton.addEventListener('click', () => {
-  closeMenus();
-  if (typeof geoDialog.showModal === 'function') geoDialog.showModal(); else geoDialog.setAttribute('open', '');
-  geoInput.focus();
+  geoFold.hidden = !geoFold.hidden;
+  geoOpenButton.setAttribute('aria-expanded', String(!geoFold.hidden));
+  if (!geoFold.hidden) geoInput.focus();
 });
-geoCloseButton.addEventListener('click', () => { if (typeof geoDialog.close === 'function') geoDialog.close(); else geoDialog.removeAttribute('open'); });
+// 背景 ▾ in PS.com's order and words: 録画・写真を開く, カメラを使う, the address, 3DGS, USD, (the 3DGS's
+// collision mesh), 背景を外す
+backgroundMenu.items.append(chooseLabel, cameraButton, geoOpenButton, geoFold, ...open3D, collisionLabel, geoOffButton);
 
 const linkTo = (href: string, text: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener noreferrer' });
 function showFound(place: FineAddress | null): void {
@@ -786,6 +800,9 @@ const handlers: PaneHandlers = {
     scene = next as PaneScene;
     const shown = scene;
     floor.setKnownEdges(shown.floor?.edgesM ?? null);
+    // PS.com's words: 床を指定する on a picture, 床を決定 on a 3D background
+    const kind = (shown.background as { kind?: string } | null | undefined)?.kind;
+    floor.setWords(kind === 'splat' || kind === 'usd');
     void showBackground(shown.background ?? null);
     // The floor decided again (here or in another pane): the 3D background's frame, not its file
     if (shown3D && JSON.stringify(shown.floor ?? null) !== frameFloor) void showFrame();
