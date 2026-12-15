@@ -40,7 +40,7 @@ test('a new hub has an empty scene on the configured site and tells the panes at
   assert.deepEqual(red.retained('ps-pane/status'), {
     login: { signedIn: false, handle: null }, unsent: [], playing: null, agentFrames: false, recorded: 0, opened: null, defaultSite: 'yard', full: false,
     collision: { mode: 'notify', pairs: [], stopped: [], paused: false, solid: [], stops: [] },
-    flows: [], shown: null, feed: null,
+    tabs: [{ id: 'tab-1', n: 1 }], shown: 'tab-1', feed: null,
     // The shown scene's site, and the latest message not shown for another site (2026-12-15)
     site: 'yard', otherSite: null,
     // What this hub can do for a pane that asks before it offers (2026-12-13): comparing two records

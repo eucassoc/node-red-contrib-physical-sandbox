@@ -74,7 +74,7 @@ test('the hub hands each picture to every ps frames node, no sooner than each as
   for (let i = 0; i < 50; i += 1) { hub.takeFrame(picture); clock.advance(100); } // 10 a second for 5 s
   assert.equal(fast.length, 50);
   assert.ok(slow.length >= 10 && slow.length <= 11, `2 a second, not more: ${slow.length}`);
-  assert.deepEqual({ ...slow[0], jpeg: undefined }, { jpeg: undefined, width: 4, height: 3, at: 0, site: 'yard' });
+  assert.deepEqual({ ...slow[0], jpeg: undefined }, { jpeg: undefined, width: 4, height: 3, at: 0, site: 'yard', tab: 'tab-1' });
   assert.ok(slow[1].at >= 375);
   // A picture a little early (the browser's timers) is not dropped: 3/4 of the interval is enough
   const early: FeedFrame[] = [];
@@ -143,7 +143,7 @@ function withHub(hub: unknown, lang: 'ja' | 'en-US' = 'ja') {
   }];
 }
 
-test('ps frames sends each picture as a Buffer with topic ps/<site>/frame, its size and at; the panes are told while it is deployed', async () => {
+test('ps frames sends each picture as a Buffer with topic ps/<site>/frame, its size, at and the pane\'s tab shown; the panes are told while it is deployed', async () => {
   const { hub, clock } = hubSetup('yard');
   await helper.load(withHub(hub), [{ id: 'f', type: 'ps frames', fps: 5, maxSide: 640, wires: [['out']] }, { id: 'out', type: 'helper' }]);
   assert.deepEqual(hub.status().feed, { fps: 5, maxSide: 640 });
@@ -160,7 +160,7 @@ test('ps frames sends each picture as a Buffer with topic ps/<site>/frame, its s
   assert.equal(got.length, 1);
   assert.ok(Buffer.isBuffer(got[0].payload));
   assert.ok(got[0].payload.equals(jpeg(640, 360)));
-  assert.deepEqual([got[0].topic, got[0].width, got[0].height, got[0].at], ['ps/yard/frame', 640, 360, 1000]);
+  assert.deepEqual([got[0].topic, got[0].width, got[0].height, got[0].at, got[0].tab], ['ps/yard/frame', 640, 360, 1000, 'tab-1']);
   assert.deepEqual(seen.at(-1), { fill: 'green', shape: 'dot', text: '映像が届いています（1 秒に 5 枚まで）' });
   await helper.unload();
   assert.equal(hub.status().feed, null, 'gone with the node');

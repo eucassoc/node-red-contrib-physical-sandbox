@@ -2,7 +2,8 @@
   "ps-out": {
     "palette": "ps out",
     "label": {
-      "name": "名前"
+      "name": "名前",
+      "tab": "ペインのタブ"
     },
     "placeholder": {
       "name": "名前"
@@ -24,7 +25,11 @@
       "notFound": "PS.com の記録が見つかりませんでした（__ref__）",
       "notARecord": "__ref__ は記録ではありません",
       "badRef": "記録の名前は handle/name か handle/name:バージョン で指定してください",
-      "refused": "記録を開けませんでした"
-    }
+      "refused": "記録を開けませんでした",
+      "noTab": "ペインのタブがありません（ノードを開いてタブを選んでください）"
+    },
+    "tip": {},
+    "tabN": "タブ __n__",
+    "tabGone": "（消されたタブ）"
   }
 }

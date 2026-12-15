@@ -18,7 +18,8 @@
  * the pane's 記録 ▾ does (actions.play), its flow tab's scene shown first. `loop`, `speed`,
  * `position` and `motion` go with it (the position and the motion are sent unless false).
  *
- * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08), as `ps in` does.
+ * The node works on the scene of the pane's tab it names (`tab`, hub.joinTab, 2026-12-15; none named:
+ * the leftmost), as `ps in` does. Its tab removed, nothing is taken and it says so in red.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import { readFileSync } from 'node:fs';
@@ -78,10 +79,12 @@ export default function psOutNode(RED: NodeAPI): void {
       node.status(text ? { fill, shape, text } : {});
     }
 
-    // The scene of this node's flow tab (an older hub has one scene for all), and its robots under the pane's 衝突時
-    const flow = hubOf()?.joinFlow?.((node as any).z, node.id);
+    // The scene of the pane's tab this node names (an older hub has one scene for all), and its robots under the pane's 衝突時
+    const tab = hubOf()?.joinTab?.((config as any).tab, node.id);
     const live = hubOf()?.useLiveSource?.(node.id);
-    node.on('close', () => { live?.release(); flow?.leave(); });
+    node.on('close', () => { live?.release(); tab?.leave(); });
+    // Said at once too, apart from `say`, so the first message it holds back says it again
+    if (tab && tab.id() === null) node.status({ fill: 'red', shape: 'ring', text: T('noTab') });
 
     /** The record of `msg.record`: the record itself, or the path of its file on this computer, and its name. */
     function givenRecord(raw: unknown): { record: Json; file: string } {
@@ -103,8 +106,12 @@ export default function psOutNode(RED: NodeAPI): void {
         if (value !== undefined) body[key] = value;
       }
       for (const key of ['position', 'motion'] as const) body[key] = (from[key] ?? msg[key]) !== false;
-      // The scene of this node's flow tab is the one played into (an older hub has one scene)
-      if (flow?.id) hub.showFlow?.(flow.id);
+      // The scene of this node's tab is the one played into (an older hub has one scene)
+      if (tab) {
+        const id = tab.id();
+        if (id === null) throw new Shown('noTab');
+        hub.showTab?.(id);
+      }
       let answer: { source: string };
       try {
         answer = await actions.play(body);
@@ -131,7 +138,7 @@ export default function psOutNode(RED: NodeAPI): void {
         });
         return;
       }
-      const said = takeIntoPane(hubOf(), msg, { source: node.id, flow: flow?.id });
+      const said = takeIntoPane(hubOf(), msg, { source: node.id, ...(tab ? { tab: tab.id() } : {}) });
       say(said === '' ? '' : T(said.key, said.params), said === '' ? 'yellow' : said.fill);
       done();
     });

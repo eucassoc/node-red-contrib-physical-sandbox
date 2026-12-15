@@ -40,14 +40,15 @@
  * mode set to off or notify. A held state is neither kept, nor shown, nor noted for its echo. Live
  * (`mqtt`) states are never held.
  *
- * A scene per flow tab (2026-12-08): each `ps in` and `ps out` node joins the scene of the flow
- * tab it sits on (`joinFlow`). One of them is shown: everything above (the scene, the stream, the
- * latest states, the opened record) is the shown one's, and the others are parked as they were and
- * brought back when their tab is shown (`showFlow`: a tab clicked in the pane, a `ps out` that
- * plays a record, or a state of a `ps out` whose tab was quiet for FLOW_QUIET_MS). A state for a tab that
- * is not shown is not taken: it is neither drawn nor kept. With no flow tab joined there is one
- * scene, as before, and the first tab to join adopts it. `scene.json` stays the scene shown;
- * the parked ones and which tab is shown are kept in `flow-scenes.json` beside it.
+ * The pane's tabs (2026-12-15, the owner; were one per flow tab, 2026-12-08): the person adds,
+ * renames and removes them in the pane, and there is always one (タブ 1 at first). Each has a scene of
+ * its own; `ps in` and `ps out` name the tab they work on (`joinTab`; none named, the leftmost).
+ * One tab is shown: everything above (the scene, the stream, the latest states, the opened record)
+ * is the shown one's, and the others are parked as they were and brought back when their tab is
+ * shown (`showTab`: a tab clicked in the pane, a `ps out` that plays a record, or a state of a
+ * `ps out` whose tab was quiet for FLOW_QUIET_MS). A state for a tab that is not shown is not taken:
+ * it is neither drawn nor kept. `scene.json` stays the scene shown; the tabs, their names, the
+ * parked scenes and which tab is shown are kept in `pane-tabs.json` beside it.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -99,10 +100,10 @@ export interface Status {
   full: boolean;
   /** What to do on a hit, and the pairs of robots that overlap now (by the topics' outside names). */
   collision: CollisionStatus;
-  /** The flow tabs that have a scene (PS nodes deployed on them), in the editor's order, with their labels. */
-  flows: { id: string; label: string }[];
-  /** The flow tab whose scene is shown; null while no flow tab has joined (one scene, as before the tabs). */
-  shown: string | null;
+  /** The pane's tabs, left to right: `n` gives the name 「タブ n」 a tab has unless the person named it (`label`). */
+  tabs: PaneTab[];
+  /** The tab whose scene is shown. */
+  shown: string;
   /**
    * While a `ps frames` node is deployed: how often and how large the panes may send their picture
    * (the fastest and the largest the nodes ask for); null with none. A pane sends only while the
@@ -131,7 +132,7 @@ export interface Status {
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
-export interface FeedFrame { jpeg: Buffer; width: number; height: number; at: number; site: string }
+export interface FeedFrame { jpeg: Buffer; width: number; height: number; at: number; site: string; /** The pane's tab shown, whose picture it is. */ tab: string }
 
 /**
  * The agent's messages, sorted out: those the hub takes, those that are wrong (by index, with the
@@ -192,18 +193,22 @@ export interface Hub {
    */
   push(message: unknown, from: From, opts?: { retained?: boolean }): boolean;
   /**
-   * A `ps in` or `ps out` node works on the scene of its flow tab: `z` is the node's `z` (a node in a
-   * subflow gives its subflow instance, which is followed up to the flow tab it sits on). The first
-   * tab to join adopts the scene there is; a later one starts with an empty scene. `id` is the flow
-   * tab (null for a node with no `z`: it works on the scene shown); `leave` when the node closes.
+   * A `ps in` or `ps out` node works on the scene of the pane's tab it names (`tab`; none named: the
+   * leftmost tab at the time). `id()` is that tab now (null once it was removed); `leave` when the node closes.
    */
-  joinFlow(z: unknown, nodeId: string): { id: string | null; leave(): void };
-  /** Show a flow tab's scene (the pane's tab, a `ps out` playing a record); false when that tab has no scene. */
-  showFlow(id: string): boolean;
-  /** The flow tab whose scene is shown (null: none has joined). */
-  shownFlow(): string | null;
-  /** The flows were deployed and started: the tabs' labels are read again, and a shown tab that has no PS node left gives way to one that has. */
-  flowsStarted(): void;
+  joinTab(tab: unknown, nodeId: string): { id(): string | null; leave(): void };
+  /** The pane's tabs, left to right. */
+  tabs(): PaneTab[];
+  /** A new tab (「タブ n」), shown at once with an empty scene; its id. */
+  addTab(): string;
+  /** A tab named (trimmed, at most TAB_NAME_MAX characters; empty: its own name 「タブ n」 again); false when there is no such tab. */
+  renameTab(id: string, label: string): boolean;
+  /** A tab removed with its scene ('last': the only one is not; false: no such tab); the one shown gives way to its left, else its right. */
+  removeTab(id: string): boolean | 'last';
+  /** Show a tab's scene (the pane's tab, a `ps out` playing a record); false when there is no such tab. */
+  showTab(id: string): boolean;
+  /** The tab whose scene is shown. */
+  shownTab(): string;
   /** The names of the picture files that the scenes (the shown one and the parked ones) have as their background. */
   backgroundsInUse(): string[];
   /**
@@ -211,7 +216,7 @@ export interface Hub {
    * a play moves that robot now and writes over it), or not and the reason (another site's, nothing
    * a robot takes, held by a stop). An outside at is never too old: it is put on the hub's clock. `ps out` says it on its status.
    */
-  take(message: unknown, from: From, opts?: { retained?: boolean; source?: string; flow?: string | null }): Taken;
+  take(message: unknown, from: From, opts?: { retained?: boolean; source?: string; tab?: string | null }): Taken;
   /** The latest state of every robot and item, as the panes show them now. */
   latestStates(): Message[];
   /**
@@ -366,7 +371,12 @@ export interface Hub {
 /** What became of a message given to the hub (Hub.take). */
 export type Taken =
   | { ok: true; warning?: { reason: 'no-device' | 'overridden'; name: string } }
-  | { ok: false; reason: 'invalid' | 'other-site' | 'nothing' | 'held'; site?: string; paneSite?: string; name?: string };
+  | { ok: false; reason: 'invalid' | 'other-site' | 'nothing' | 'held' | 'no-tab'; site?: string; paneSite?: string; name?: string };
+
+/** A tab of the pane: its name is 「タブ n」 unless the person gave it one (`label`). */
+export interface PaneTab { id: string; n: number; label?: string }
+/** The longest name a tab of the pane takes. */
+export const TAB_NAME_MAX = 40;
 
 export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
@@ -778,10 +788,12 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return { ...message, at, payload: { ...message.payload, at } };
   }
 
-  function take(raw: unknown, from: From, opts: { retained?: boolean; source?: string; flow?: string | null } = {}): Taken {
+  function take(raw: unknown, from: From, opts: { retained?: boolean; source?: string; tab?: string | null } = {}): Taken {
     why = { ok: true };
-    // Another flow tab's scene is shown: the state is the node's to send on, not the pane's
-    if (!flowTakes(opts.flow, raw, from, opts.retained === true)) return why;
+    // A node whose tab was removed: nothing is taken
+    if (opts.tab === null) return { ok: false, reason: 'no-tab' };
+    // Another tab's scene is shown: the state is the node's to send on, not the pane's
+    if (!tabTakes(opts.tab, raw, from, opts.retained === true)) return why;
     accept(raw, from, opts, true);
     return why;
   }
@@ -1419,7 +1431,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       feed.due = (feed.due === null || at > feed.due ? at : feed.due) + interval;
       sent += 1;
       try {
-        feed.deliver({ jpeg: frame.jpeg, width: frame.width, height: frame.height, at, site: scene.site });
+        feed.deliver({ jpeg: frame.jpeg, width: frame.width, height: frame.height, at, site: scene.site, tab: shown });
       } catch { /* one node's fault is not the others' */ }
     }
     return { wanted: true, sent };
@@ -1524,7 +1536,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
         solid: collisions.solids(),
         stops: [...sized.keys()].filter((name) => RANK[pairMode(name, name)] >= RANK.stopRobot).sort(),
       },
-      flows: flowList(),
+      tabs: tabList(),
       shown,
       feed: feedNow(),
       can: { open: true, compare: true, trials: true, pscom: true, agent: true },
@@ -1607,7 +1619,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     });
   }
 
-  // ---- a scene per flow tab ----
+  // ---- the pane's tabs ----
 
   /** A scene that is not shown, with all that goes with it, as it was when its tab was left. */
   interface Parked {
@@ -1623,64 +1635,31 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     opened: Opened | null;
     openedFloor: string | null;
     owners: [string, string][];
-    /** Made for a tab that joined and never shown: such a tab may still adopt a scene (flowsStarted). */
-    untouched: boolean;
   }
 
-  const flowsFile = join(root, 'flow-scenes.json');
-  /** The flow tab whose scene is the live one (all the state above); null while none has joined. */
-  let shown: string | null = null;
+  const tabsFile = join(root, 'pane-tabs.json');
+  /** The tabs, left to right; never none. */
+  let tabs: PaneTab[] = [{ id: 'tab-1', n: 1 }];
+  /** The number the next tab's id takes (never used again). */
+  let nextId = 2;
+  /** The tab whose scene is the live one (all the state above). */
+  let shown = 'tab-1';
   const parked = new Map<string, Parked>();
-  /** The PS nodes deployed on each flow tab, by node id (a tab with none is not listed). */
-  const members = new Map<string, Set<string>>();
-  /** When each flow tab's nodes last gave a state (the hub's clock). */
+  /** When each tab's nodes last gave a state (the hub's clock). */
   const lastState = new Map<string, number>();
-  /** The flow tabs of the deployed flows (label, order) and where each subflow instance sits, read from Node-RED. */
-  let config: { tabs: Map<string, { label: string; order: number }>; parents: Map<string, string> } | null = null;
 
-  function readConfig(): NonNullable<typeof config> {
-    const tabs = new Map<string, { label: string; order: number }>();
-    const parents = new Map<string, string>();
-    try {
-      RED.nodes?.eachNode?.((n: Json) => {
-        if (!isObject(n) || typeof n.id !== 'string') return;
-        if (n.type === 'tab') tabs.set(n.id, { label: typeof n.label === 'string' && n.label ? n.label : n.id, order: tabs.size });
-        else if (typeof n.type === 'string' && n.type.startsWith('subflow:') && typeof n.z === 'string') parents.set(n.id, n.z);
-      });
-    } catch { /* a Node-RED without eachNode: the ids are taken as they are given */ }
-    config = { tabs, parents };
-    return config;
-  }
+  const tabList = (): PaneTab[] => tabs.map((t) => ({ ...t }));
+  const hasTab = (id: unknown): id is string => typeof id === 'string' && tabs.some((t) => t.id === id);
 
-  /** The flow tab a node's `z` belongs to: `z` itself, or the tab its subflow instance sits on (null: no `z`). */
-  function flowOf(z: unknown): string | null {
-    if (typeof z !== 'string' || z === '') return null;
-    let known = config ?? readConfig();
-    // A tab or an instance deployed since the last read
-    if (!known.tabs.has(z) && !known.parents.has(z)) known = readConfig();
-    let id = z;
-    for (let i = 0; i < 20 && !known.tabs.has(id) && known.parents.has(id); i += 1) id = known.parents.get(id)!;
-    return id;
-  }
-
-  function flowList(): { id: string; label: string }[] {
-    const known = config ?? readConfig();
-    const order = (id: string) => known.tabs.get(id)?.order ?? Number.MAX_SAFE_INTEGER;
-    return [...members.keys()]
-      .map((id, i) => ({ id, i }))
-      .sort((a, b) => order(a.id) - order(b.id) || a.i - b.i)
-      .map(({ id }) => ({ id, label: known.tabs.get(id)?.label ?? id }));
-  }
-
-  const emptyParked = (from: Scene, untouched: boolean): Parked => ({
+  const emptyParked = (from: Scene): Parked => ({
     scene: from, states: [], loaded: [], live: [], loadedKeys: new Set(), loadedAll: [], agentKept: new WeakSet(), droppedByAgent: new Set(),
-    base: null, opened: null, openedFloor: null, owners: [], untouched,
+    base: null, opened: null, openedFloor: null, owners: [],
   });
 
   function park(): Parked {
     return {
       scene, states: [...(store as Map<string, Json>).entries()], loaded, live, loadedKeys, loadedAll, agentKept, droppedByAgent,
-      base, opened, openedFloor, owners: [...owners], untouched: false,
+      base, opened, openedFloor, owners: [...owners],
     };
   }
 
@@ -1693,53 +1672,63 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     for (const [name, owner] of p.owners) owners.set(name, owner);
   }
 
-  /** Which tab is shown and the scenes of the others (a tab never shown has nothing to keep). */
-  function keepFlows(): void {
+  /** The tabs, their names, which is shown and the scenes of the others. */
+  function keepTabs(): void {
     mkdirSync(root, { recursive: true });
     const scenes: Record<string, Scene> = {};
-    for (const [id, p] of parked) if (!p.untouched) scenes[id] = p.scene;
-    const tmp = `${flowsFile}.${process.pid}.tmp`;
+    for (const [id, p] of parked) scenes[id] = p.scene;
+    const tmp = `${tabsFile}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify({ shown, scenes }, null, 1) + '\n');
-      renameSync(tmp, flowsFile);
+      writeFileSync(tmp, JSON.stringify({ shown, next: nextId, tabs, scenes }, null, 1) + '\n');
+      renameSync(tmp, tabsFile);
     } catch (e) {
       rmSync(tmp, { force: true });
-      RED.log?.warn?.(`physical-sandbox: flow-scenes.json: ${(e as Error)?.message ?? e}`);
+      RED.log?.warn?.(`physical-sandbox: pane-tabs.json: ${(e as Error)?.message ?? e}`);
     }
   }
 
-  function restoreFlows(): void {
+  /** The tabs as they were kept; none kept yet: タブ 1 holds the scene there is (scene.json). */
+  function restoreTabs(): void {
     let raw: unknown = null;
-    try { raw = JSON.parse(readFileSync(flowsFile, 'utf8')); } catch { return; /* none yet: one scene, as before the tabs */ }
-    if (!isObject(raw)) return;
-    if (typeof raw.shown === 'string' && raw.shown) shown = raw.shown;
-    if (!isObject(raw.scenes)) return;
-    for (const [id, kept] of Object.entries(raw.scenes)) if (id !== shown) parked.set(id, emptyParked(sceneFromDisk(kept), false));
+    try { raw = JSON.parse(readFileSync(tabsFile, 'utf8')); } catch { return; }
+    if (!isObject(raw) || !Array.isArray(raw.tabs)) return;
+    const kept: PaneTab[] = [];
+    for (const t of raw.tabs) {
+      if (!isObject(t) || typeof t.id !== 'string' || !/^tab-\d+$/.test(t.id) || kept.some((k) => k.id === t.id)) continue;
+      const n = Number.isInteger(t.n) && (t.n as number) > 0 ? (t.n as number) : kept.length + 1;
+      kept.push({ id: t.id, n, ...(typeof t.label === 'string' && t.label.trim() ? { label: t.label.trim().slice(0, TAB_NAME_MAX) } : {}) });
+    }
+    if (kept.length === 0) return;
+    tabs = kept;
+    const most = Math.max(...kept.map((t) => Number(t.id.slice(4))));
+    nextId = Math.max(Number.isInteger(raw.next) ? (raw.next as number) : 0, most + 1);
+    shown = hasTab(raw.shown) ? raw.shown : tabs[0].id;
+    const scenes = isObject(raw.scenes) ? raw.scenes : {};
+    for (const t of tabs) if (t.id !== shown) parked.set(t.id, emptyParked(isObject(scenes[t.id]) ? sceneFromDisk(scenes[t.id]) : normalizeScene(null, settings.site)));
   }
 
   /**
-   * The scene of flow tab `id` becomes the live one and the one left is parked. Nothing goes on
-   * playing into the scene left (the hub's play and the robots on their way by hand stop), and its
-   * stops, pairs and pause end with it. The panes
-   * get an empty snapshot (the states of the scene left are let go), then the scene, its latest
-   * states, no drive marks and the status.
+   * The scene of tab `id` becomes the live one and the one left is parked (dropped: `keepLeft`
+   * false). Nothing goes on playing into the scene left (the hub's play and the robots on their way
+   * by hand stop), and its stops, pairs and pause end with it. The panes get an empty snapshot (the
+   * states of the scene left are let go), then the scene, its latest states, no drive marks and the status.
    */
-  function switchTo(id: string): void {
+  function switchTo(id: string, keepLeft = true): void {
     const now = clock.now();
     stopRun();
     releaseStops();
     collisions.release(scene.site, now);
     collisions.reset(scene.site, now);
     endPause();
-    if (shown !== null) parked.set(shown, park());
-    const next = parked.get(id) ?? emptyParked(normalizeScene(null, settings.site), false);
+    if (keepLeft && hasTab(shown)) parked.set(shown, park());
+    const next = parked.get(id) ?? emptyParked(normalizeScene(null, settings.site));
     parked.delete(id);
     shown = id;
     unpark(next);
     // Each sender is put on the hub's clock anew, and no play of this scene's is known yet
     senders.clear();
     keepScene();
-    keepFlows();
+    keepTabs();
     publish(SNAPSHOT_TOPIC, [], true);
     publish(SCENE_TOPIC, scene, true);
     publish(DRIVE_TOPIC, {}, true);
@@ -1749,76 +1738,73 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     publishStatus();
   }
 
-  function showFlow(id: string): boolean {
-    if (typeof id !== 'string' || id === '') return false;
-    if (id === shown) return true;
-    if (!parked.has(id) && !members.has(id)) return false;
+  function showTab(id: string): boolean {
+    if (!hasTab(id)) return false;
+    if (id !== shown) switchTo(id);
+    return true;
+  }
+
+  function addTab(): string {
+    const id = `tab-${nextId}`;
+    nextId += 1;
+    tabs.push({ id, n: Math.max(0, ...tabs.map((t) => t.n)) + 1 });
     switchTo(id);
+    return id;
+  }
+
+  function renameTab(id: string, label: string): boolean {
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab) return false;
+    const name = String(label ?? '').trim().slice(0, TAB_NAME_MAX);
+    if (name) tab.label = name; else delete tab.label;
+    keepTabs();
+    publishStatus();
+    return true;
+  }
+
+  function removeTab(id: string): boolean | 'last' {
+    const at = tabs.findIndex((t) => t.id === id);
+    if (at < 0) return false;
+    if (tabs.length === 1) return 'last';
+    tabs.splice(at, 1);
+    parked.delete(id);
+    lastState.delete(id);
+    if (id === shown) switchTo(tabs[Math.max(0, at - 1)].id, false);
+    else { keepTabs(); publishStatus(); }
     return true;
   }
 
   /**
-   * Whether a node's message is taken: always when its flow tab is the one shown (or it has none).
-   * Otherwise a state a `ps out` brings shows its tab when that tab gave no state for FLOW_QUIET_MS
-   * (never the broker's retained one, nor one for another site than that tab's scene); any other is
-   * not taken, so a flow that streams on does not take the view from the tab the person chose.
+   * Whether a node's message is taken: always when its tab is the one shown (or it names none, as
+   * the agent and the pane). Otherwise a state a `ps out` brings shows its tab when that tab gave no
+   * state for FLOW_QUIET_MS (never the broker's retained one, nor one for another site than that
+   * tab's scene); any other is not taken, so a flow that streams on does not take the view from the
+   * tab the person chose.
    */
-  function flowTakes(flow: string | null | undefined, raw: unknown, from: From, retained: boolean): boolean {
-    if (flow === undefined || flow === null || shown === null) return true;
+  function tabTakes(tab: string | undefined, raw: unknown, from: From, retained: boolean): boolean {
+    if (tab === undefined) return true;
     const now = clock.now();
-    if (flow === shown) {
-      if (!retained) lastState.set(flow, now);
+    if (tab === shown) {
+      if (!retained) lastState.set(tab, now);
       return true;
     }
     const message = validMessage(raw);
     const topic = message ? parseTopic(message.topic) : null;
     if (topic?.kind !== 'state' || retained) return false;
-    const last = lastState.get(flow) ?? -Infinity;
-    lastState.set(flow, now);
-    const there = parked.get(flow);
+    const last = lastState.get(tab) ?? -Infinity;
+    lastState.set(tab, now);
+    const there = parked.get(tab) ?? (hasTab(tab) ? emptyParked(normalizeScene(null, settings.site)) : null);
     if (from !== 'mqtt' || !there || now - last < FLOW_QUIET_MS || topic.site !== there.scene.site) return false;
-    switchTo(flow);
+    switchTo(tab);
     return true;
   }
 
-  function joinFlow(z: unknown, nodeId: string): { id: string | null; leave(): void } {
-    const id = flowOf(z);
-    if (id === null) return { id, leave() {} };
-    let nodes = members.get(id);
-    if (!nodes) members.set(id, nodes = new Set());
-    nodes.add(nodeId);
-    // The first tab adopts the scene there is; a later one starts with an empty scene
-    if (shown === null) { shown = id; keepFlows(); }
-    else if (id !== shown && !parked.has(id)) parked.set(id, emptyParked(normalizeScene(null, settings.site), true));
-    publishStatus();
-    let left = false;
+  function joinTab(tab: unknown, _nodeId: string): { id(): string | null; leave(): void } {
+    const named = typeof tab === 'string' && tab !== '' ? tab : null;
     return {
-      id,
-      leave() {
-        if (left) return;
-        left = true;
-        const now = members.get(id);
-        if (now?.delete(nodeId) && !now.size) members.delete(id);
-        publishStatus();
-      },
+      id: () => (named === null ? tabs[0].id : hasTab(named) ? named : null),
+      leave() {},
     };
-  }
-
-  function flowsStarted(): void {
-    readConfig();
-    // The tab shown has no PS node left: the first tab that has one is shown. A tab that never had a
-    // scene adopts the one shown (the nodes moved to it); the scene of a tab that has none now is kept
-    if (shown !== null && !members.has(shown)) {
-      const first = flowList()[0]?.id;
-      if (first !== undefined) {
-        if (parked.get(first)?.untouched) {
-          parked.delete(first);
-          shown = first;
-          keepFlows();
-        } else switchTo(first);
-      }
-    }
-    publishStatus();
   }
 
   function backgroundsInUse(): string[] {
@@ -1838,7 +1824,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   }
 
   // What a pane subscribing now is given at once
-  restoreFlows();
+  restoreTabs();
   readHeld();
   publish(SCENE_TOPIC, scene, true);
   publish(SNAPSHOT_TOPIC, [], true);
@@ -1874,10 +1860,13 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     },
     push,
     take,
-    joinFlow,
-    showFlow,
-    shownFlow: () => shown,
-    flowsStarted,
+    joinTab,
+    tabs: tabList,
+    addTab,
+    renameTab,
+    removeTab,
+    showTab,
+    shownTab: () => shown,
     backgroundsInUse,
     play,
     playMessages,

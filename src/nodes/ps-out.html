@@ -7,6 +7,24 @@
       color: '#c7e9c0',
       defaults: {
         name: { value: '' },
+        // The pane's tab this node works on (2026-12-15): its id; '' (an older node) is the leftmost tab
+        tab: { value: '' },
+      },
+      oneditprepare: function () {
+        var node = this;
+        var select = $('#node-input-tab');
+        // The tabs the pane has now, named as the pane names them (「タブ n」 unless the person named one)
+        $.getJSON('physical-sandbox/tabs').done(function (got) {
+          var tabs = (got && Array.isArray(got.tabs)) ? got.tabs : [];
+          select.empty();
+          tabs.forEach(function (t) {
+            var name = t.label || node._('ps-out.tabN', { n: t.n });
+            select.append($('<option>').val(t.id).text(name));
+          });
+          var known = tabs.some(function (t) { return t.id === node.tab; });
+          if (node.tab && !known) select.append($('<option>').val(node.tab).text(node._('ps-out.tabGone')));
+          select.val(node.tab || (tabs[0] ? tabs[0].id : ''));
+        });
       },
       inputs: 1,
       outputs: 0,
@@ -22,5 +40,9 @@
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-out.label.name"></span></label>
     <input type="text" id="node-input-name" data-i18n="[placeholder]ps-out.placeholder.name">
+  </div>
+  <div class="form-row">
+    <label for="node-input-tab" style="width: 120px; white-space: nowrap;"><i class="fa fa-folder-o"></i> <span data-i18n="ps-out.label.tab"></span></label>
+    <select id="node-input-tab" style="width: calc(70% - 20px);"></select>
   </div>
 </script>

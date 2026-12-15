@@ -36,14 +36,14 @@ export interface Said { key: string; fill: 'yellow' | 'red'; params?: Record<str
  * One message into the pane, of any site (the hub shows only the shown scene's site's). `''`: shown,
  * the status goes blank; else what the status says.
  */
-export function takeIntoPane(hub: Hub | undefined, given: any, o: { source: string; flow?: string | null }): Said | '' {
+export function takeIntoPane(hub: Hub | undefined, given: any, o: { source: string; tab?: string | null }): Said | '' {
   // A payload without `at` is given the time it came, on a copy (the hub's clock, else this one's)
   const msg = withTime(given, hub?.clock?.now?.() ?? Date.now());
   const message = validMessage(msg);
   if (!message) return { key: 'unreadable', fill: 'yellow' };
   if (!hub) return { key: 'notLoaded', fill: 'red' };
   const sent = { topic: msg.topic, payload: msg.payload };
-  const opts = { retained: msg.retain === true, source: o.source, ...(o.flow ? { flow: o.flow } : {}) };
+  const opts = { retained: msg.retain === true, source: o.source, ...(o.tab !== undefined ? { tab: o.tab } : {}) };
   // Why the pane did or did not show it (an older hub only says true or false)
   if (typeof hub.take !== 'function') {
     hub.push(sent, 'mqtt', opts);
@@ -58,6 +58,7 @@ function saidOf(taken: Taken): Said | '' {
     const w = taken.warning;
     return w ? { key: w.reason === 'no-device' ? 'noDevice' : 'overridden', fill: 'yellow', params: { name } } : '';
   }
-  const key = { 'other-site': 'otherSite', nothing: 'nothing', held: 'held', invalid: 'unreadable' }[taken.reason];
+  if (taken.reason === 'no-tab') return { key: 'noTab', fill: 'red' };
+  const key = ({ 'other-site': 'otherSite', nothing: 'nothing', held: 'held', invalid: 'unreadable' } as const)[taken.reason];
   return { key, fill: 'yellow', params: { site: taken.site ?? '', pane: taken.paneSite ?? '', name } };
 }

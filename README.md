@@ -42,29 +42,26 @@ the agent switch "Give the agent the picture" (below), and "Sign in to PS.com" (
 stand on the picture's top left, and messages at its foot. In a narrow sidebar the bar wraps to more rows and the
 picture keeps the whole width.
 
-**A scene for each flow tab.** The pane's scene (site, background, floor, placed robots, recording) is kept once
-for each Node-RED flow tab. A `ps in` or `ps out` node works on the scene of the flow tab it sits on. Several
-flows on one tab share that tab's scene (a node inside a subflow works on the scene of the flow tab its subflow
-was put on).
+**The pane's tabs.** A row of tabs stands under the bar. There is one, "Tab 1", at first; "＋" at its end adds
+another ("Tab 2", "Tab 3"…). Double-click a tab to rename it. With two or more, "×" shows on the tab under the
+pointer and removes it after asking. Each tab keeps a scene of its own (site, background, floor, placed robots,
+recording).
 
-- **When the tabs appear.** Once two or more flow tabs hold such a node, a row of tabs comes up
-  under the bar, named as the flow tabs are. With one or none there is no row and the pane is as it was.
+- **Nodes and tabs.** A `ps in` or `ps out` node works on the scene of the tab chosen in its "Pane tab" setting (a new
+  node: the leftmost tab). Node-RED's flow tabs have nothing to do with it. A node whose tab was removed says so in
+  red and does nothing.
 - **When the pane switches.** The pane shows one of the scenes at a time. It switches:
-  - when you click a tab in the pane;
-  - when a `ps out` is sent a record to play: the flow tab of that node is shown;
-  - when a state message arrives at a `ps out`, but only if nothing had arrived on that flow tab for 5 seconds. A
+  - when you click a tab in the pane, or add one with "＋";
+  - when a `ps out` is sent a record to play: that node's tab is shown;
+  - when a state message arrives at a `ps out`, but only if nothing had arrived on that tab for 5 seconds. A
     flow that keeps streaming does not take the view from the tab you chose.
-
-  The flow tab open in the editor is not followed.
 - **States of a tab that is not shown** are neither drawn nor recorded in the pane, and that tab's `ps in` sends
   nothing until its tab is shown.
-- **The pane's hand and the agent.** What you do in the pane (background, floor, placing, saving) and the agent's
-  tools work on the scene shown. Switching stops what the pane was playing in the scene left.
-- **What is kept.** Each tab's scene (site, background, floor, placed robots) and which tab was shown come back
-  after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `flow-scenes.json`). The scene the pane
-  has before any flow tab holds one of these nodes is taken over by the first flow tab that gets one; the other
-  tabs start empty. A flow tab left with neither loses its tab in the pane after a deploy; its scene is kept and comes back
-  when a node is put there again.
+- **The pane's hand and the agent.** What you do in the pane (background, floor, placing, saving) works on the scene
+  shown, and so do the agent's tools; a tool that names a tab shows that tab first. Switching stops what the pane was
+  playing in the scene left.
+- **What is kept.** The tabs (their names and order), each tab's scene (site, background, floor, placed robots) and
+  which tab was shown come back after Node-RED restarts (`<userDir>/physical-sandbox/scene.json` and `pane-tabs.json`).
 
 - **Background.** Choose a photo or a video of the site. It stays in your browser and in
   `<userDir>/physical-sandbox/backgrounds/`; it is never sent to PS.com.
@@ -209,7 +206,7 @@ message moves the robots but is not recorded.
 **Playing a record.** A message with `msg.record` (a record, or the path of its file, as `ps trial` sends it),
 `msg.ref` (a PS.com record, `handle/name` or `handle/name:version`) or `msg.trial` and `msg.episode` (an episode
 of a trial run here), or the same in `msg.payload`, opens that record in the pane and plays it, as "Record ▾"
-does: its flow tab is shown first, the scene stands as the record and the robots move. `msg.loop` and
+does: its tab of the pane is shown first, the scene stands as the record and the robots move. `msg.loop` and
 `msg.speed` go with it. The status says what plays, or in red why it could not (a `catch` node hears it). An
 inject (with `msg.record` set to a record as JSON) or `ps trial` can start a play this way; to start music or a
 video together with it, wire the same inject to the music node as well.
@@ -217,7 +214,7 @@ video together with it, wire the same inject to the music node as well.
 `msg.position` and `msg.motion` (both on unless `false`) are the two boxes of "Record ▾": what of the record goes to
 the pane.
 
-- **Position and Motion**: the robots in that flow tab's scene are replaced with the record's robots, and they
+- **Position and Motion**: the robots in that tab's scene are replaced with the record's robots, and they
   move as recorded. The robots that were placed there are gone, and the site becomes the record's. A record with a
   place (a public background) or a floor brings them too; one without leaves out the background and floor an
   earlier record brought and keeps the ones you chose.
@@ -228,7 +225,7 @@ the pane.
 - **Position alone**: the scene is replaced with the record's and nothing moves.
 - **Neither** is refused.
 
-Only that tab's scene changes: the scenes of the other flow tabs stay as they are. The states a play shows come
+Only that tab's scene changes: the scenes of the other tabs stay as they are. The states a play shows come
 out of `ps in` (below); wire it to `mqtt out` to send them to a robot.
 
 A state is `{ "at": 1700000000000, "joints": { "shoulder": 0.5 }, "position": [x, y, z], "yaw": 0.2 }` with at
@@ -245,7 +242,7 @@ first one (taken again when `at` goes back or drifts from the time it comes by m
 or turned; `msg.from = "pane"`, see above) and the states of a record the pane plays (`msg.from = "record"`;
 the state of a robot a stop holds is not sent). Sent on to a broker and back through `mqtt in` and `ps out`,
 they move the robots but are not recorded twice. Their site is the pane's (the site of the scene it shows);
-`ps in` has no site setting. It sends only what belongs to the scene of its flow tab, while that tab is shown.
+`ps in` has no site setting. It sends only what belongs to the scene of its tab of the pane, while that tab is shown.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
@@ -313,7 +310,7 @@ first on the PATH.
 ## `ps frames`: the pane's picture into the flow
 
 `ps frames` sends the pane's picture (the background with the robots drawn over it) into the flow as JPEG
-pictures: `msg.payload` is a Buffer (image/jpeg), `msg.topic` is `ps/<site>/frame`, with `msg.width`,
+pictures: `msg.payload` is a Buffer (image/jpeg), `msg.topic` is `ps/<site>/frame`, with `msg.tab` (the pane's tab shown), `msg.width`,
 `msg.height` (pixels) and `msg.at` (ms). It is PS.com's "serve this picture" turned into messages. While one is
 deployed, the pane's bar shows "Send this picture to the flow"; nothing is sent until you press it, it is red while
 pictures go, and pressing it again stops them. Pictures are sent only while the pane is shown. Its settings are how

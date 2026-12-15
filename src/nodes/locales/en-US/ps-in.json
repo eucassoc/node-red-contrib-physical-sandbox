@@ -2,13 +2,15 @@
   "ps-in": {
     "palette": "ps in",
     "label": {
-      "name": "Name"
+      "name": "Name",
+      "tab": "Pane tab"
     },
     "placeholder": {
       "name": "Name"
     },
     "status": {
-      "notLoaded": "The plugin is not loaded"
+      "notLoaded": "The plugin is not loaded",
+      "noTab": "The pane has no such tab (open the node and choose a tab)"
     },
     "outputs": {
       "messages": "What the pane gives out",
@@ -16,6 +18,8 @@
     },
     "tip": {
       "inputs": "This node has no input: messages for the pane go into ps out. On a hit is set in the pane (Record ▾, under Play)"
-    }
+    },
+    "tabN": "Tab __n__",
+    "tabGone": "(a removed tab)"
   }
 }

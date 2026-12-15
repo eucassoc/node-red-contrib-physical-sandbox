@@ -130,7 +130,7 @@ const html = (name: string) => readFileSync(join(repoRoot, 'src', 'nodes', `${na
 
 test('ps in and ps out have no hit setting (the pane\'s 衝突時); there is no ps account node any more (2026-12-15)', () => {
   for (const name of ['ps-in', 'ps-out']) {
-    assert.doesNotMatch(html(name), /collision|<option/, `${name}: no hit setting`);
+    assert.doesNotMatch(html(name), /collision|stopRobot|stopAll/, `${name}: no hit setting`);
   }
   for (const file of ['ps-account.html', 'ps-account.ts']) assert.equal(existsSync(join(repoRoot, 'src', 'nodes', file)), false, file);
   const nodes = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))['node-red'].nodes;

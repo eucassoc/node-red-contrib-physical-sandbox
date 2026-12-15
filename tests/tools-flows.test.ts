@@ -237,6 +237,28 @@ test('ps_flow_propose: a proposal that brings its own tab is shown in that tab, 
   } finally { await client.close(); closeEditors(); }
 });
 
+// 2026-12-15: a ps in or ps out proposed works on the pane's tab shown (where the agent placed its robots) unless it names one
+test('ps_flow_propose: a ps in or ps out that names no tab of the pane is given the tab shown; one that names one keeps it; the answer says which', async () => {
+  const editor = openEditor({ nodeSet: deployed });
+  const client = await mcp();
+  try {
+    const nodes = [
+      { id: 'a', type: 'inject', name: 'go', wires: [['b']] },
+      { id: 'b', type: 'ps out', name: 'into', wires: [] },
+      { id: 'c', type: 'ps in', name: 'out of', tab: 'tab-5', wires: [[], []] },
+      { id: 'd', type: 'debug', name: 'see', wires: [] },
+    ];
+    const result = json(await call(client, 'ps_flow_propose', { nodes }));
+    assert.deepEqual(result.paneTab, { id: 'tab-1', n: 1 });
+    const now = editor.nodes();
+    assert.equal(now.find((n) => n.name === 'into')?.tab, 'tab-1');
+    assert.equal(now.find((n) => n.name === 'out of')?.tab, 'tab-5');
+    assert.equal(now.find((n) => n.name === 'see')?.tab, undefined, 'other nodes are as they were');
+    const { tools } = await client.listTools();
+    assert.match(tools.find((t) => t.name === 'ps_flow_propose')!.description!, /tab of the pane/);
+  } finally { await client.close(); closeEditors(); }
+});
+
 test('ps_flow_propose: credentials are taken out before the editor is asked, and the answer says so', async () => {
   const editor = openEditor({ nodeSet: deployed });
   const client = await mcp();

@@ -404,9 +404,14 @@ export const WORDS = {
   hdf5TooLarge: { ja: '{file} は {mb} MB あり、上限の {limit} MB を超えるため開きません（HDF5 はファイル全体をメモリに読み込むため、ページが止まらないようにしています）', en: '{file} is {mb} MB, over the limit of {limit} MB, so it is not opened (an HDF5 file is read whole into memory, and this keeps the page from freezing)' },
   localFailed: { ja: 'ファイルを読み込めませんでした', en: 'The file could not be read' },
 
-  // the tabs: one per flow tab that has a scene (src/pane/flow-tabs.ts)
-  flowTabs: { ja: 'フローのタブ', en: 'Flow tabs' },
-  flowTabShow: { ja: 'フロー「{label}」のロボットを表示', en: 'Show the robots of flow “{label}”' },
+  // the pane's tabs (src/pane/pane-tabs.ts, 2026-12-15)
+  paneTabs: { ja: 'ペインのタブ', en: 'Pane tabs' },
+  tabN: { ja: 'タブ {n}', en: 'Tab {n}' },
+  tabHint: { ja: 'クリックで表示、ダブルクリックで名前を変えます', en: 'Click to show it, double-click to rename it' },
+  tabRename: { ja: 'タブの名前', en: 'Tab name' },
+  tabAdd: { ja: 'タブを足す', en: 'Add a tab' },
+  tabRemove: { ja: 'タブを消す', en: 'Remove the tab' },
+  tabRemoveAsk: { ja: 'タブ「{name}」を消しますか？中のステージ（背景・ロボット・記録）も消えます', en: 'Remove the tab "{name}"? Its stage (background, robots, record) goes with it' },
 
   // signing in and the agent
 

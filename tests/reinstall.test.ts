@@ -59,24 +59,26 @@ async function deploy(flows: unknown[]): Promise<void> {
   assert.ok(res.status === 200 || res.status === 204, `deploy: ${res.status} ${await res.text()}`);
 }
 
-/** A flow tab of its own with a `ps out` on it (the node joins the scene of its tab). */
+/** A flow tab of its own with a `ps out` on it. */
 const outFlow = (tab: string) => [
   { id: tab, type: 'tab', label: `Flow ${tab}` },
   { id: `${tab}-out`, type: 'ps out', z: tab, wires: [] },
 ];
 
-/** The pane's status, until it names flow tab `tab` (the flows start just after the deploy is answered: tried for 2 s). */
-async function look(tab: string): Promise<{ status: number; body: any }> {
-  for (let tries = 0; ; tries += 1) {
-    const res = await fetch(`${base}/physical-sandbox/pane/status`);
-    const got = { status: res.status, body: await res.json() };
-    const named = got.status === 200 && got.body.status?.flows?.some((f: any) => f.id === tab);
-    if (named || tries >= 20) return got;
-    await new Promise((done) => setTimeout(done, 100));
-  }
+/** The pane's status as the routes answer it. */
+async function look(): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${base}/physical-sandbox/pane/status`);
+  return { status: res.status, body: await res.json() };
 }
 
-const tabsOf = (body: any): string[] => body.status.flows.map((f: any) => f.id);
+/** A tab added through the routes: its id. */
+async function addTab(): Promise<string> {
+  const res = await fetch(`${base}/physical-sandbox/tabs/add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(res.status, 200);
+  return (await res.json()).id;
+}
+
+const tabsOf = (body: any): string[] => body.status.tabs.map((t: any) => t.id);
 
 /** Taken off and added again by Node-RED's registry, as "Manage palette" does (npm aside). */
 async function reinstall(opts: { withoutOnremove?: boolean } = {}): Promise<void> {
@@ -100,31 +102,33 @@ async function routeCount(): Promise<number> {
   return count(nodeRedRequire('@node-red/runtime').httpAdmin);
 }
 
-test('before: the flow tab of a deployed ps out is in the pane\'s status', async () => {
+test('before: the pane\'s status answers, with its tabs', async () => {
   await deploy(outFlow('t1'));
-  const { status, body } = await look('t1');
+  const { status, body } = await look();
   assert.equal(status, 200);
-  assert.ok(tabsOf(body).includes('t1'), JSON.stringify(body.status.flows));
+  assert.ok(tabsOf(body).length >= 1, JSON.stringify(body.status.tabs));
   assert.equal(await routeCount(), 1);
 });
 
-test('taken off and installed again without a restart: the tab of a node deployed after is in the status the new copy answers', async () => {
+test('taken off and installed again without a restart: a tab added through the routes is the hub\'s the nodes reach', async () => {
   await reinstall();
   await deploy(outFlow('t2'));
-  const { status, body } = await look('t2');
+  const id = await addTab();
+  const { status, body } = await look();
   assert.equal(status, 200, JSON.stringify(body));
-  assert.ok(tabsOf(body).includes('t2'), JSON.stringify(body.status.flows));
+  assert.ok(tabsOf(body).includes(id), JSON.stringify(body.status.tabs));
   assert.equal(await routeCount(), 1, 'the first copy\'s routes were taken off');
   // The hub the nodes reach is the one the routes answer from
   const hub = nodeRedRequire('@node-red/registry').getPlugin('physical-sandbox').hub;
-  assert.deepEqual(hub.status().flows, body.status.flows);
+  assert.deepEqual(hub.status().tabs, body.status.tabs);
 });
 
 test('a load before that left its routes (no onremove): the next load takes them off and answers', async () => {
   await reinstall({ withoutOnremove: true });
   await deploy(outFlow('t3'));
-  const { status, body } = await look('t3');
+  const id = await addTab();
+  const { status, body } = await look();
   assert.equal(status, 200, JSON.stringify(body));
-  assert.ok(tabsOf(body).includes('t3'), JSON.stringify(body.status.flows));
+  assert.ok(tabsOf(body).includes(id), JSON.stringify(body.status.tabs));
   assert.equal(await routeCount(), 1);
 });

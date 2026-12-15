@@ -40,7 +40,6 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
   } catch (e) {
     red.log?.warn?.(`physical-sandbox: MCP is off: ${(e as Error)?.message ?? e}`);
   }
-  const onFlowsStarted = () => hub.flowsStarted();
   const definition = {
     type: PLUGIN_ID,
     onadd(): void {},
@@ -48,7 +47,6 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
     // hub's timers; a copy installed again then answers from its own hub (2026-12-10)
     onremove(): void {
       removeAllOwnRoutes(red.httpAdmin);
-      try { red.events?.off?.('flows:started', onFlowsStarted); } catch { /* an older Node-RED */ }
       hub.close();
     },
     hub,
@@ -56,12 +54,6 @@ export default function physicalSandboxPlugin(RED: NodeAPI): void {
     actions,
   };
   RED.plugins.registerPlugin(PLUGIN_ID, definition);
-  // After each deploy: the flow tabs' labels are read again, and a shown tab with no PS node left gives way
-  try {
-    red.events?.on?.('flows:started', onFlowsStarted);
-  } catch (e) {
-    red.log?.warn?.(`physical-sandbox: flows:started: ${(e as Error)?.message ?? e}`);
-  }
   // Copies kept while PS.com could not be reached go now, as psbx stage does at start
   hub.sendUnsent().catch((e) => red.log?.warn?.(`physical-sandbox: unsent: ${(e as Error)?.message ?? e}`));
 }

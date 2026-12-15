@@ -878,11 +878,30 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
     res.json({ status: hub.status() });
   }));
 
-  // ---- the pane's tabs: the scene of another flow tab is shown ----
+  // ---- the pane's tabs (2026-12-15, the owner): added, renamed, shown and removed in the pane ----
 
-  app.post(`${P}/flow/show`, write, jsonBody, handle((req, res) => {
+  // Read by the editor too: ps in and ps out choose their tab from these
+  app.get(`${P}/tabs`, read, handle((req, res) => { res.set('Cache-Control', 'no-store').json({ tabs: hub.tabs(), shown: hub.shownTab() }); }));
+  app.post(`${P}/tabs/add`, write, handle((req, res) => {
+    const id = hub.addTab();
+    res.json({ id, status: hub.status() });
+  }));
+  app.post(`${P}/tabs/rename`, write, jsonBody, handle((req, res) => {
+    const { id, label } = req.body ?? {};
+    if (typeof label !== 'string') throw new Answer(400, WORDS.badTabName, 'bad-tab-name');
+    if (typeof id !== 'string' || !hub.renameTab(id, label)) throw new Answer(404, WORDS.noTab, 'no-tab');
+    res.json({ status: hub.status() });
+  }));
+  app.post(`${P}/tabs/show`, write, jsonBody, handle((req, res) => {
     const id = req.body?.id;
-    if (typeof id !== 'string' || !hub.showFlow(id)) throw new Answer(404, WORDS.noFlow, 'no-flow');
+    if (typeof id !== 'string' || !hub.showTab(id)) throw new Answer(404, WORDS.noTab, 'no-tab');
+    res.json({ status: hub.status() });
+  }));
+  app.post(`${P}/tabs/remove`, write, jsonBody, handle((req, res) => {
+    const id = req.body?.id;
+    const removed = typeof id === 'string' ? hub.removeTab(id) : false;
+    if (removed === 'last') throw new Answer(409, WORDS.lastTab, 'last-tab');
+    if (!removed) throw new Answer(404, WORDS.noTab, 'no-tab');
     res.json({ status: hub.status() });
   }));
 

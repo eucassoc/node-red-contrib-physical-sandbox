@@ -34,8 +34,8 @@ function stubHub(opts: { clock?: ReturnType<typeof fakeClock> } = {}) {
       pushed.push({ message, from, opts: o });
       return true;
     },
-    joinFlow(z: unknown, id: string) { calls.push(['join', z, id]); return { id: typeof z === 'string' ? z : null, leave: () => { calls.push(['leave', z, id]); } }; },
-    showFlow(id: string) { calls.push(['show', id]); return true; },
+    joinTab(tab: unknown, id: string) { calls.push(['join', tab, id]); return { id: () => (tab === 'tab-gone' ? null : typeof tab === 'string' && tab ? tab : 'tab-1'), leave: () => { calls.push(['leave', tab, id]); } }; },
+    showTab(id: string) { calls.push(['show', id]); return true; },
     useLiveSource(id: string) { calls.push(['live', id]); return { release: () => { calls.push(['unlive', id]); } }; },
     releaseStopsOf(id: string) { calls.push(['release', id]); return true; },
   };
@@ -97,9 +97,9 @@ test('ps out takes a payload object, JSON text or a Buffer as mqtt in gives it i
   node.receive({ topic: 'ps/local/arm/event', payload: Buffer.from(JSON.stringify({ at: 7, name: 'grip' })), qos: 0, retain: false });
   await settle();
   assert.deepEqual(hub.pushed.map((p) => [p.message.topic, p.from, p.opts]), [
-    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'out' }],
-    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'out' }],
-    ['ps/local/arm/event', 'mqtt', { retained: false, source: 'out' }],
+    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'out', tab: 'tab-1' }],
+    ['ps/local/arm/state', 'mqtt', { retained: false, source: 'out', tab: 'tab-1' }],
+    ['ps/local/arm/event', 'mqtt', { retained: false, source: 'out', tab: 'tab-1' }],
   ]);
   assert.deepEqual(hub.pushed[0].message.payload, payload);
   assert.equal(hub.pushed[1].message.payload, JSON.stringify({ ...payload, at: 6 }), 'the hub reads the text itself');
@@ -128,7 +128,7 @@ test('ps out passes a retained message to the hub as retained', async () => {
   await helper.load(withPlugin(hub), outFlow());
   helper.getNode('out').receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } }, retain: true });
   await settle();
-  assert.deepEqual(hub.pushed.map((p) => p.opts), [{ retained: true, source: 'out' }]);
+  assert.deepEqual(hub.pushed.map((p) => p.opts), [{ retained: true, source: 'out', tab: 'tab-1' }]);
 });
 
 test('ps out drops what is not a message without throwing, and says so once with a yellow status', async () => {
@@ -219,37 +219,49 @@ test('ps out without the plugin says so with a red status', async () => {
   assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: 'プラグインが読み込まれていません' });
 });
 
-test('ps out joins the scene of its flow tab, its robots follow the pane\'s 衝突時, a release frees them, and it leaves when closed', async () => {
+test('ps out joins the pane\'s tab it names, its robots follow the pane\'s 衝突時, a release frees them, and it leaves when closed', async () => {
   const hub = stubHub();
   (hub as any).take = (message: any, from: string, opts: any) => { hub.calls.push(['take', message.topic, from, opts]); return { ok: true }; };
-  await helper.load(withPlugin(hub), [{ id: 'tabB', type: 'tab', label: 'B' }, { id: 'out', type: 'ps out', z: 'tabB', name: '', wires: [] }]);
-  assert.deepEqual(hub.calls, [['join', 'tabB', 'out'], ['live', 'out']]);
+  await helper.load(withPlugin(hub), [{ id: 'tabB', type: 'tab', label: 'B' }, { id: 'out', type: 'ps out', z: 'tabB', name: '', tab: 'tab-2', wires: [] }]);
+  assert.deepEqual(hub.calls, [['join', 'tab-2', 'out'], ['live', 'out']]);
   const node = helper.getNode('out');
   node.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
   node.receive({ topic: 'release' });
   await settle();
   assert.deepEqual(hub.calls.slice(2), [
-    ['take', 'ps/local/arm/state', 'mqtt', { retained: false, source: 'out', flow: 'tabB' }],
+    ['take', 'ps/local/arm/state', 'mqtt', { retained: false, source: 'out', tab: 'tab-2' }],
     ['release', 'out'],
   ]);
   await helper.unload();
-  assert.deepEqual(hub.calls.slice(-2).sort(), [['leave', 'tabB', 'out'], ['unlive', 'out']].sort());
+  assert.deepEqual(hub.calls.slice(-2).sort(), [['leave', 'tab-2', 'out'], ['unlive', 'out']].sort());
+});
+
+test('ps out whose tab was removed takes nothing into the pane and says so in red', async () => {
+  const hub = stubHub();
+  (hub as any).take = (message: any, from: string, opts: any) => { hub.calls.push(['take', message.topic, from, opts]); return opts.tab === null ? { ok: false, reason: 'no-tab' } : { ok: true }; };
+  await helper.load(withPlugin(hub), [{ id: 'tabB', type: 'tab', label: 'B' }, { id: 'out', type: 'ps out', z: 'tabB', name: '', tab: 'tab-gone', wires: [] }]);
+  const node = helper.getNode('out');
+  const seen = statuses(node);
+  node.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
+  await settle();
+  assert.deepEqual(hub.calls.at(-1), ['take', 'ps/local/arm/state', 'mqtt', { retained: false, source: 'out', tab: null }]);
+  assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: 'ペインのタブがありません（ノードを開いてタブを選んでください）' });
 });
 
 // ---- a record handed in: opened and played in the pane ----
 
 const walk = { schemaVersion: 3, name: 'walk', equipment: { site: { id: 'local' }, devices: [] }, traces: [] };
 
-test('ps out plays msg.record with the pane\'s own play: its flow tab shown first, the position and the motion sent', async () => {
+test('ps out plays msg.record with the pane\'s own play: its tab of the pane shown first, the position and the motion sent', async () => {
   const hub = stubHub();
   const actions = stubActions();
-  await helper.load(withPlugin(hub, actions), [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'out', type: 'ps out', z: 'tabA', name: '', wires: [] }]);
+  await helper.load(withPlugin(hub, actions), [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'out', type: 'ps out', z: 'tabA', name: '', tab: 'tab-3', wires: [] }]);
   const node = helper.getNode('out');
   const seen = statuses(node);
   node.receive({ topic: 'anything', record: walk });
   await settle();
   assert.deepEqual(actions.played, [{ record: walk, file: 'walk', position: true, motion: true }]);
-  assert.deepEqual(hub.calls.filter((c) => c[0] === 'show'), [['show', 'tabA']]);
+  assert.deepEqual(hub.calls.filter((c) => c[0] === 'show'), [['show', 'tab-3']]);
   assert.deepEqual(hub.pushed, [], 'nothing taken as MQTT');
   assert.deepEqual(seen.at(-1), { fill: 'green', shape: 'dot', text: 'walk を再生しています' });
 });

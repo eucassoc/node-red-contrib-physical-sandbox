@@ -65,6 +65,13 @@ const tick = () => new Promise((done) => setImmediate(done));
 async function settle(): Promise<void> { for (let i = 0; i < 5; i += 1) await tick(); }
 
 /** Everything the helper node at `id` is sent. */
+function statuses(node: any): any[] {
+  const seen: any[] = [];
+  const original = node.status.bind(node);
+  node.status = (s: any) => { seen.push(s); return original(s); };
+  return seen;
+}
+
 function collect(id: string): any[] {
   const got: any[] = [];
   helper.getNode(id).on('input', (msg: any) => got.push(msg));
@@ -193,7 +200,7 @@ test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s
   assert.equal(hub.handListeners.size, 0);
 });
 
-// ---- ps in on the scene of its flow tab ----
+// ---- ps in on the scene of the pane's tab it names (2026-12-15) ----
 const START = 1_000_000;
 
 function flowHub() {
@@ -202,14 +209,14 @@ function flowHub() {
   const eventListeners = new Set<(m: any) => void>();
   const hub = {
     calls,
-    shown: 'tabA' as string | null,
+    shown: 'tab-1' as string,
     hand(m: any) { for (const l of handListeners) l(m); },
     emit(m: any) { for (const l of eventListeners) l(m); },
     clock: fakeClock(START),
     scene: () => ({ site: 'rec-site' }),
-    joinFlow(z: unknown, id: string) { calls.push(['join', z, id]); return { id: z === 'tabA' || z === 'tabB' ? z : null, leave: () => { calls.push(['leave', z, id]); } }; },
-    showFlow(id: string) { calls.push(['show', id]); return true; },
-    shownFlow: () => hub.shown,
+    joinTab(tab: unknown, id: string) { calls.push(['join', tab, id]); return { id: () => (tab === 'tab-1' || tab === 'tab-2' ? tab : tab === '' || tab === undefined ? 'tab-1' : null), leave: () => { calls.push(['leave', tab, id]); } }; },
+    showTab(id: string) { calls.push(['show', id]); return true; },
+    shownTab: () => hub.shown,
     take(message: any, from: string, opts: any) { calls.push(['take', message.topic, from, opts]); return { ok: true }; },
     onHand(l: (m: any) => void) { handListeners.add(l); return () => { handListeners.delete(l); }; },
     onEvent(l: (m: any) => void) { eventListeners.add(l); return () => { eventListeners.delete(l); }; },
@@ -219,19 +226,31 @@ function flowHub() {
 
 const tabs = [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'tabB', type: 'tab', label: 'B' }];
 
-test('a ps in joins the scene of its flow tab and leaves when it is closed', async () => {
+test('a ps in joins the pane\'s tab it names (an older one names none: the leftmost) and leaves when it is closed', async () => {
   const hub = flowHub();
-  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabB', name: '', wires: [['out'], []] }, { id: 'out', type: 'helper', z: 'tabB' }]);
-  assert.deepEqual(hub.calls, [['join', 'tabB', 'in']]);
+  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabA', name: '', tab: 'tab-2', wires: [['out'], []] }, { id: 'older', type: 'ps in', z: 'tabA', name: '', wires: [[], []] }, { id: 'out', type: 'helper', z: 'tabA' }]);
+  assert.deepEqual(hub.calls.filter((c) => c[0] === 'join').sort(), [['join', 'tab-2', 'in'], ['join', undefined, 'older']].sort());
   await helper.unload();
-  assert.deepEqual(hub.calls.at(-1), ['leave', 'tabB', 'in']);
+  assert.ok(hub.calls.some((c) => c[0] === 'leave' && c[2] === 'in'));
 });
 
-test('a ps in sends on the hand\'s messages and the hits only while its own flow tab is the one shown', async () => {
+test('a ps in whose tab was removed says so in red and sends nothing', async () => {
+  const hub = flowHub();
+  hub.shown = 'tab-1';
+  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabA', name: '', tab: 'tab-7', wires: [['out'], ['events']] }, { id: 'out', type: 'helper', z: 'tabA' }, { id: 'events', type: 'helper', z: 'tabA' }]);
+  const seen = statuses(helper.getNode('in'));
+  const out = collect('out');
+  hub.hand({ topic: 'ps/local/arm/state', payload: { at: 1, type: 'mover', position: [0, 0, 0], yaw: 0 } });
+  await settle();
+  assert.equal(out.length, 0);
+  assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: 'ペインのタブがありません（ノードを開いてタブを選んでください）' });
+});
+
+test('a ps in sends on the hand\'s messages and the hits only while its own tab of the pane is the one shown', async () => {
   const hub = flowHub();
   await helper.load(withHub(hub), [...tabs,
-    { id: 'in', type: 'ps in', z: 'tabB', name: '', wires: [['out'], ['events']] },
-    { id: 'out', type: 'helper', z: 'tabB' }, { id: 'events', type: 'helper', z: 'tabB' }]);
+    { id: 'in', type: 'ps in', z: 'tabA', name: '', tab: 'tab-2', wires: [['out'], ['events']] },
+    { id: 'out', type: 'helper', z: 'tabA' }, { id: 'events', type: 'helper', z: 'tabA' }]);
   const out = collect('out');
   const events = collect('events');
   const moved = { topic: 'ps/local/arm/state', payload: { at: 1, type: 'mover', position: [0, 0, 0], yaw: 0 } };
@@ -239,8 +258,8 @@ test('a ps in sends on the hand\'s messages and the hits only while its own flow
   hub.hand(moved);
   hub.emit(hit);
   await settle();
-  assert.deepEqual([out.length, events.length], [0, 0], 'tab A is shown: they are its robots');
-  hub.shown = 'tabB';
+  assert.deepEqual([out.length, events.length], [0, 0], 'tab 1 is shown: they are its robots');
+  hub.shown = 'tab-2';
   hub.hand(moved);
   hub.emit(hit);
   await settle();

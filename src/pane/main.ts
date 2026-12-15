@@ -8,7 +8,7 @@ import { adminRootOf, commsUrlOf, connectComms, createApi, createPaneAnswers, li
 import { mountAgentFramesUi } from './agent-frames-ui.js';
 import { mountFloorUi } from './floor-ui.js';
 import { mountFloorTools, type FloorTools } from './floor-tools.js';
-import { mountFlowTabs } from './flow-tabs.js';
+import { mountPaneTabs } from './pane-tabs.js';
 import { mountPlaceUi } from './place-ui.js';
 import { cameraHintKey, collisionLines, collisionMarks, mountRecordsUi, playingLine, unsentLines, type PaneStatus } from './records-ui.js';
 import { createPaneStage, type GeoFound, type GeoPlace, type PaneScene } from './stage.js';
@@ -747,8 +747,8 @@ feedButton.addEventListener('click', () => {
 bar.append(backgroundMenu.menu, cameraSelect, playback, floorStart, placeWrap, devicesSelect, saveBar, saveMenu.menu, feedButton);
 onLang(() => { drawPlayButton(); cameraAria(); void showCameraChoice(); feedTitle(); });
 
-// The tabs under the bar: one per flow tab that has a scene, none with fewer than two (flow-tabs.ts)
-const flowTabs = mountFlowTabs({ root: byId<HTMLDivElement>('ps-flows'), api, say });
+// The pane's tabs under the bar, ＋ to add one (pane-tabs.ts); none where the hub has no tabs (psbx)
+const paneTabs = mountPaneTabs({ root: byId<HTMLDivElement>('ps-tabs'), api, say });
 
 // 床を表示, the line-up by eye (its icons, ＋／−) and the fixed points: PS.com's video screen (floor-tools.ts)
 floorTools = mountFloorTools({
@@ -848,7 +848,7 @@ const handlers: PaneHandlers = {
     agentFrames.setStatus(status as PaneStatus);
     compare.setStatus(status as PaneStatus);
     setCameraHint(status as PaneStatus);
-    flowTabs.setStatus(status);
+    paneTabs.setStatus(status);
     drawBands(status as PaneStatus);
     // Nothing is moved by hand while a record plays (as on PS.com's video screen)
     playingNow = Boolean((status as PaneStatus).playing);

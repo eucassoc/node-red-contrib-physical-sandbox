@@ -11,7 +11,8 @@
  * picture goes nowhere else: not to PS.com, not to another Node-RED.
  *
  * Each picture goes out as `msg.payload` (a Buffer, image/jpeg), `msg.topic` `ps/<site>/frame`
- * (the site of the scene shown), `msg.width` and `msg.height` (pixels) and `msg.at` (when it came,
+ * (the site of the scene shown), `msg.tab` (the pane's tab shown, 2026-12-15), `msg.width` and
+ * `msg.height` (pixels) and `msg.at` (when it came,
  * the hub's clock in ms). The status says whether pictures are coming.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
@@ -47,7 +48,7 @@ export default function psFramesNode(RED: NodeAPI): void {
         coming = true;
         node.status({ fill: 'green', shape: 'dot', text: T('coming', { fps: settings.fps }) });
       }
-      node.send({ topic: `ps/${frame.site}/frame`, payload: Buffer.from(frame.jpeg), width: frame.width, height: frame.height, at: frame.at });
+      node.send({ topic: `ps/${frame.site}/frame`, payload: Buffer.from(frame.jpeg), tab: frame.tab, width: frame.width, height: frame.height, at: frame.at });
     });
     const quiet = setInterval(() => {
       if (coming && Date.now() - lastAt > QUIET_MS) { coming = false; waiting(); }

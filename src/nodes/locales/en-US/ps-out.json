@@ -2,7 +2,8 @@
   "ps-out": {
     "palette": "ps out",
     "label": {
-      "name": "Name"
+      "name": "Name",
+      "tab": "Pane tab"
     },
     "placeholder": {
       "name": "Name"
@@ -24,7 +25,11 @@
       "notFound": "The PS.com record was not found (__ref__)",
       "notARecord": "__ref__ is not a record",
       "badRef": "Give the record as handle/name or handle/name:version",
-      "refused": "The record could not be opened"
-    }
+      "refused": "The record could not be opened",
+      "noTab": "The pane has no such tab (open the node and choose a tab)"
+    },
+    "tip": {},
+    "tabN": "Tab __n__",
+    "tabGone": "(a removed tab)"
   }
 }

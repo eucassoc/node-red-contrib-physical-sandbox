@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { EditorRefused, LINK_WORDS, NoEditor, ProposalUnanswered, type EditorLink } from '../editor-link.js';
+import type { Hub } from '../hub.js';
 
 export const MAX_PROPOSED_NODES = 2000;
 
@@ -98,7 +99,7 @@ const NODES = z.any().optional().meta({
     + 'Not allowed: global-config nodes (they would replace the person\'s global environment variables). Credentials are removed before import.',
 });
 
-export function registerFlowTools(server: McpServer, link: EditorLink | undefined): void {
+export function registerFlowTools(server: McpServer, link: EditorLink | undefined, hub?: Hub): void {
   server.registerTool('ps_flows_read', {
     description: 'The flows in the open Node-RED editor, as a flow export: every tab, node and config node, including the person\'s changes that are not deployed yet; '
       + 'credentials are never included. Needs a Node-RED editor open in a browser (see ps_status editors).',
@@ -115,6 +116,7 @@ export function registerFlowTools(server: McpServer, link: EditorLink | undefine
     description: 'Propose a flow to the person: the open Node-RED editor imports the nodes as an undeployed change (in a new tab unless newTab is false), '
       + 'with new ids, and tells the person to check it and press Deploy. This tool never deploys and nothing runs until the person presses Deploy. '
       + 'Node types that are not installed are imported all the same and named in the answer (notInstalled). '
+      + 'A ps in or ps out works on a tab of the pane (its tab: an id from ps_status tabs): one that names none is given the tab of the pane shown now, where the scene tools placed the robots, and the answer says which (paneTab). '
       + 'Needs a Node-RED editor open in a browser (see ps_status editors). If the answer says the editor took the proposal but did not answer, '
       + 'read the flows (ps_flows_read) before proposing again, so it is not imported twice.',
     inputSchema: z.object({
@@ -125,7 +127,10 @@ export function registerFlowTools(server: McpServer, link: EditorLink | undefine
     const problem = proposalProblem(nodes);
     if (problem) return failed(problem);
     if (!link) return failed(FLOW_WORDS.noEditor);
-    const sent = withoutCredentials(nodes);
+    // A ps in or ps out naming no tab of the pane works on the one shown: where the agent placed its robots
+    const paneTab = hub?.tabs?.().find((t) => t.id === hub.shownTab());
+    const tabbed = paneTab ? nodes.map((n: any) => ((n?.type === 'ps in' || n?.type === 'ps out') && !n.tab ? { ...n, tab: paneTab.id } : n)) : nodes;
+    const sent = withoutCredentials(tabbed);
     let result: any;
     try {
       result = await link.ask('propose', { nodes: sent.nodes, newTab: newTab ?? true });
@@ -136,6 +141,7 @@ export function registerFlowTools(server: McpServer, link: EditorLink | undefine
     const missing = Array.isArray(result?.notInstalled) ? result.notInstalled.filter((t: unknown) => typeof t === 'string') : [];
     if (missing.length > 0) answer.notInstalled = missing;
     if (sent.removed) answer.credentialsRemoved = true;
+    if (paneTab && tabbed.some((n: any, i: number) => n !== nodes[i])) answer.paneTab = { ...paneTab };
     answer.next = [
       FLOW_WORDS.proposed,
       ...(missing.length > 0 ? [FLOW_WORDS.notInstalled(missing)] : []),

@@ -18,8 +18,9 @@
  *
  * Every message is on the site of the scene shown (the pane's site): the node has no site of its
  * own (2026-12-15; a `site` an older flow kept is not read). A flow takes one site's by its topic.
- * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): what it sends is the
- * shown scene's, so it sends only while its tab is shown.
+ * The node works on the scene of the pane's tab it names (`tab`, hub.joinTab, 2026-12-15; none named:
+ * the leftmost): what it sends is the shown scene's, so it sends only while its tab is shown. Its tab
+ * removed, it says so in red and sends nothing.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import type { Hub } from '../plugin/hub.js';
@@ -32,13 +33,24 @@ export default function psInNode(RED: NodeAPI): void {
     const node = this;
     if (!hubOf()) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.notLoaded') });
 
-    // The scene of this node's flow tab (an older hub has one scene for all)
-    const flow = hubOf()?.joinFlow?.((node as any).z, node.id);
-    /** Whether the scene shown is this node's (what it sends is the shown scene's). */
+    // The scene of the pane's tab this node names (an older hub has one scene for all)
+    const tab = hubOf()?.joinTab?.((config as any).tab, node.id);
+    let saidNoTab = false;
+    /** Whether the scene shown is this node's (what it sends is the shown scene's); its tab removed, never. */
     const shown = (): boolean => {
-      const now = hubOf()?.shownFlow?.();
-      return !flow?.id || now === undefined || now === null || now === flow.id;
+      if (!tab) return true;
+      const id = tab.id();
+      if (id === null) {
+        if (!saidNoTab) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.noTab') });
+        saidNoTab = true;
+        return false;
+      }
+      if (saidNoTab) node.status({});
+      saidNoTab = false;
+      return hubOf()?.shownTab?.() === id;
     };
+    // Said at once too (the flag stays down, so the first message it holds back says it again)
+    if (tab && tab.id() === null) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.noTab') });
 
     // The hub's hits and clears on the second output
     const stopHearing = hubOf()?.onEvent?.((event) => {
@@ -56,7 +68,7 @@ export default function psInNode(RED: NodeAPI): void {
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'record' }, null]);
     });
 
-    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); flow?.leave(); });
+    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); tab?.leave(); });
   }
   RED.nodes.registerType('ps in', PsIn);
 }

@@ -131,8 +131,8 @@ test('an MCP client on this machine with the key lists ps_status and gets the hu
       assert.deepEqual(status, {
         login: { signedIn: false, handle: null },
         scene: { site: 'yard', devices: [] },
-        flows: [],
-        shown: null,
+        tabs: [{ id: 'tab-1', n: 1 }],
+        shown: 'tab-1',
         agentFrames: true,
         unsent: 0,
         editors: 'unknown',
@@ -142,6 +142,34 @@ test('an MCP client on this machine with the key lists ps_status and gets the hu
       const both = await Promise.all([client.callTool({ name: 'ps_status' }), client.listTools()]);
       assert.equal((both[0] as any).content[0].type, 'text');
       assert.equal(both[1].tools.length, tools.length);
+    } finally { await client.close(); }
+  } finally { await s.close(); }
+});
+
+// 2026-12-15: the pane's tabs; a tool that works on the scene may name a tab, which is shown first
+test('a tool on the scene that names a tab shows that tab first and works on it; a tab the pane has not is refused', async () => {
+  const s = await setup();
+  try {
+    const client = await s.client();
+    try {
+      const { tools } = await client.listTools();
+      const named = tools.filter((t) => (t.inputSchema as any)?.properties?.tab).map((t) => t.name).sort();
+      assert.deepEqual(named, ['ps_collisions', 'ps_ik', 'ps_machine_joints', 'ps_pane_frames', 'ps_record_inline', 'ps_record_open', 'ps_record_save',
+        'ps_scene_background', 'ps_scene_collision', 'ps_scene_get', 'ps_scene_place', 'ps_scene_remove', 'ps_stream_clear', 'ps_stream_play', 'ps_stream_resume', 'ps_stream_stop'].sort());
+      assert.equal((tools.find((t) => t.name === 'ps_status')!.inputSchema as any)?.properties?.tab, undefined);
+      s.hub.setScene({ devices: [{ id: 'arm', product: 'physical-sandbox/so101:1', owner: 'viewer', parent: 'site', pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] } }] as any, names: { arm: 'arm' } });
+      s.hub.addTab();
+      let answer: any = await client.callTool({ name: 'ps_scene_get', arguments: {} });
+      assert.deepEqual(JSON.parse(answer.content[0].text).devices, [], 'tab 2 is shown');
+      answer = await client.callTool({ name: 'ps_scene_get', arguments: { tab: 'tab-1' } });
+      assert.deepEqual(JSON.parse(answer.content[0].text).devices.map((d: any) => d.id), ['arm']);
+      assert.equal(s.hub.status().shown, 'tab-1');
+      answer = await client.callTool({ name: 'ps_scene_get', arguments: { tab: 'tab-9' } });
+      assert.equal(answer.isError, true);
+      assert.match(answer.content[0].text, /タブ/);
+      assert.match(answer.content[0].text, /tab/);
+      const status = JSON.parse((await client.callTool({ name: 'ps_status', arguments: {} }) as any).content[0].text);
+      assert.deepEqual([status.tabs, status.shown], [[{ id: 'tab-1', n: 1 }, { id: 'tab-2', n: 2 }], 'tab-1']);
     } finally { await client.close(); }
   } finally { await s.close(); }
 });

@@ -28,6 +28,7 @@ import { registerFrameTools } from './tools/frames.js';
 import { machineAccess, registerMachineTools, type MachineAccess } from './tools/machines.js';
 import { registerStreamTools } from './tools/stream.js';
 import { registerCollisionTools } from './tools/collision.js';
+import { z } from 'zod';
 
 export const MCP_ROUTE = '/physical-sandbox/mcp';
 export const MCP_BODY_LIMIT = 5 * 1024 * 1024;
@@ -70,8 +71,8 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     description: 'The status of Physical Sandbox in this Node-RED: whether it is signed in to PS.com, the scene (its site and the ids of its devices), '
       + 'whether the person lets agents have the pane\'s picture (agentFrames: the pane\'s button 「エージェントに映像を渡す」, Give the agent the picture), how many saved records are still waiting to reach PS.com (unsent), '
       + 'and how many Node-RED editors and Physical Sandbox panes are open in a browser (editors, panes; "unknown" when that cannot be asked). '
-      + 'Each Node-RED flow tab that holds ps in or ps out nodes has a scene of its own: flows lists them ({id, label}) and shown is the one the pane shows now '
-      + '(null: no flow tab has one yet). Every tool works on the scene shown; the person changes it with the tabs in the pane, and a ps out that plays a record shows its own. '
+      + 'The pane has tabs, each with a scene of its own: tabs lists them left to right ({id, n, label}: named 「タブ n」 unless label says otherwise) and shown is the one the pane shows now. '
+      + 'Every tool on the scene works on the tab shown, or on the one it names (tab), which is shown first; the person adds, renames and removes tabs in the pane, and a ps out that plays a record shows its own. '
       + 'Reading the flows and proposing a flow need an editor; the picture (ps_pane_frames) needs a pane and agentFrames on.',
   }, async () => {
     const status = hub.status();
@@ -80,7 +81,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     return text({
       login: status.login,
       scene: { site: scene.site, devices: scene.devices.map((d) => d.id) },
-      flows: status.flows,
+      tabs: status.tabs,
       shown: status.shown,
       agentFrames: status.agentFrames,
       unsent: status.unsent.length,
@@ -89,11 +90,42 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     });
   });
 
-  registerFlowTools(server, link);
-  registerMachineTools(server, hub, ctx.machines);
-  registerStreamTools(server, hub, ctx.actions, ctx.fetchImpl);
-  registerCollisionTools(server, hub);
-  registerFrameTools(server, hub, link);
+  registerFlowTools(server, link, hub);
+  // The tools on the scene take a tab of the pane to work on (shown first); the others are as they are
+  const scened = withTab(server, hub);
+  registerMachineTools(scened, hub, ctx.machines);
+  registerStreamTools(scened, hub, ctx.actions, ctx.fetchImpl);
+  registerCollisionTools(scened, hub);
+  registerFrameTools(scened, hub, link);
+}
+
+/** The tools that do not work on the scene: they take no tab. */
+const UNSCENED = new Set(['ps_machines_list']);
+export const TAB_WORDS = {
+  noTab: (id: string) => `ペインにタブ ${id} はありません。ps_status の tabs から選んでください / The pane has no tab ${id}: choose one of ps_status tabs`,
+};
+
+/**
+ * The server as the scene's tools register on it (2026-12-15): each takes an optional `tab`, an id
+ * of the pane's tabs, which is shown before the tool works (a tab the pane has not is refused).
+ */
+function withTab(server: McpServer, hub: Hub): McpServer {
+  const tab = z.string().optional().describe('The tab of the pane to work on (an id from ps_status tabs): it is shown first. Left out: the tab shown.');
+  const register = ((name: string, config: any, handler: (...args: any[]) => any) => {
+    if (UNSCENED.has(name)) return server.registerTool(name, config, handler as any);
+    const had = config.inputSchema;
+    const inputSchema = had === undefined ? z.object({ tab })
+      : typeof had?.extend === 'function' ? had.extend({ tab })
+        : { ...had, tab };
+    return server.registerTool(name, { ...config, inputSchema }, (async (args: any, extra: any) => {
+      const { tab: named, ...rest } = args ?? {};
+      if (typeof named === 'string' && named !== '' && !hub.showTab(named)) {
+        return { content: [{ type: 'text' as const, text: TAB_WORDS.noTab(named) }], isError: true };
+      }
+      return had === undefined ? handler(extra) : handler(rest, extra);
+    }) as any);
+  }) as McpServer['registerTool'];
+  return new Proxy(server, { get: (target, key, receiver) => (key === 'registerTool' ? register : Reflect.get(target, key, receiver)) });
 }
 
 /** A key compared in constant time (both sides hashed, so its length is not given away either). */
