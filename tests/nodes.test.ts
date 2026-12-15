@@ -78,16 +78,16 @@ function calls(method: 'status' | 'warn', id: string): any[] {
 
 // ---- ps in: what the pane gives out; no input ----
 
-test('ps in sends the states of a record the pane plays on its first output, as MQTT\'s, marked from: record; only its own site\'s', async () => {
+test('ps in sends the states of a record the pane plays on its first output, as MQTT\'s, marked from: record, whatever site an older flow set on it', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), [
-    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
-    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], []] },
-    { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' }, { id: 'yardOut', type: 'helper' },
+    { id: 'in', type: 'ps in', name: '', wires: [['out'], ['events']] },
+    { id: 'older', type: 'ps in', name: '', site: 'yard', wires: [['olderOut'], []] },
+    { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' }, { id: 'olderOut', type: 'helper' },
   ]);
   const out = collect('out');
   const events = collect('events');
-  const yardOut = collect('yardOut');
+  const olderOut = collect('olderOut');
   const state = { topic: 'ps/local/arm/state', payload: { at: 1000, joints: { j: 0.5 } } };
   hub.played(state);
   await settle();
@@ -96,7 +96,7 @@ test('ps in sends the states of a record the pane plays on its first output, as 
   ]);
   assert.notEqual(out[0].payload, state.payload, 'each node sends a copy of the payload');
   assert.equal(events.length, 0);
-  assert.equal(yardOut.length, 0, 'another site\'s ps in does not send it');
+  assert.deepEqual(olderOut.map((m) => m.topic), ['ps/local/arm/state'], 'the site an older flow set is not a filter any more');
   await helper.unload();
   assert.equal(hub.playedListeners.size, 0, 'a node that is closed stops hearing');
 });
@@ -104,7 +104,7 @@ test('ps in sends the states of a record the pane plays on its first output, as 
 test('ps in takes no input: a message sent to it reaches neither the hub nor its outputs, and it says nothing', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), [
-    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'in', type: 'ps in', name: '', wires: [['out'], ['events']] },
     { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' },
   ]);
   const out = collect('out');
@@ -118,24 +118,37 @@ test('ps in takes no input: a message sent to it reaches neither the hub nor its
 });
 
 test('ps in without the plugin says so with a red status', async () => {
-  await helper.load(withHub(null), [{ id: 'in', type: 'ps in', name: '', site: '', wires: [[], []] }]);
+  await helper.load(withHub(null), [{ id: 'in', type: 'ps in', name: '', wires: [[], []] }]);
   assert.deepEqual(calls('status', 'in').at(-1), { fill: 'red', shape: 'ring', text: 'プラグインが読み込まれていません' });
 });
 
-test('a ps in sends the hub\'s hit on its second output, and only its own site\'s', async () => {
+test('a ps in of an older flow whose site is no site name works as any other and says nothing in red', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), [
-    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
-    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], ['yardEvents']] },
+    { id: 'in', type: 'ps in', name: '', site: 'a/b', wires: [['out'], ['events']] },
+    { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' },
+  ]);
+  const events = collect('events');
+  hub.emit({ topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } });
+  await settle();
+  assert.equal(events.length, 1);
+  assert.deepEqual(calls('status', 'in').filter((s) => s?.fill === 'red'), []);
+});
+
+test('a ps in sends the hub\'s hit on its second output, whatever site an older flow set on it', async () => {
+  const hub = stubHub();
+  await helper.load(withHub(hub), [
+    { id: 'in', type: 'ps in', name: '', wires: [['out'], ['events']] },
+    { id: 'older', type: 'ps in', name: '', site: 'yard', wires: [['olderOut'], ['olderEvents']] },
     { id: 'out', type: 'helper' },
     { id: 'events', type: 'helper' },
-    { id: 'yardOut', type: 'helper' },
-    { id: 'yardEvents', type: 'helper' },
+    { id: 'olderOut', type: 'helper' },
+    { id: 'olderEvents', type: 'helper' },
   ]);
   const out = collect('out');
   const events = collect('events');
-  const yardOut = collect('yardOut');
-  const yardEvents = collect('yardEvents');
+  const olderOut = collect('olderOut');
+  const olderEvents = collect('olderEvents');
   const hit = { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } };
   hub.emit(hit);
   await settle();
@@ -144,26 +157,26 @@ test('a ps in sends the hub\'s hit on its second output, and only its own site\'
     { topic: 'ps/local/a/event', payload: { at: 1000, event: 'hit', with: 'b' } },
   ]);
   assert.equal(out.length, 0, 'not on the first output');
-  assert.equal(yardEvents.length, 0, 'another site\'s ps in does not send it');
-  assert.equal(yardOut.length, 0);
+  assert.deepEqual(olderEvents.map((m) => m.topic), ['ps/local/a/event'], 'the site an older flow set is not a filter any more');
+  assert.equal(olderOut.length, 0);
   // a node that is closed stops hearing the hub
   await helper.unload();
   assert.equal(hub.listeners.size, 0);
 });
 
-test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s, marked from: pane; only its own site\'s', async () => {
+test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s, marked from: pane, whatever site an older flow set on it', async () => {
   const hub = stubHub();
   await helper.load(withHub(hub), [
-    { id: 'in', type: 'ps in', name: '', site: '', wires: [['out'], ['events']] },
-    { id: 'yard', type: 'ps in', name: '', site: 'yard', wires: [['yardOut'], ['yardEvents']] },
+    { id: 'in', type: 'ps in', name: '', wires: [['out'], ['events']] },
+    { id: 'older', type: 'ps in', name: '', site: 'yard', wires: [['olderOut'], ['olderEvents']] },
     { id: 'out', type: 'helper' },
     { id: 'events', type: 'helper' },
-    { id: 'yardOut', type: 'helper' },
-    { id: 'yardEvents', type: 'helper' },
+    { id: 'olderOut', type: 'helper' },
+    { id: 'olderEvents', type: 'helper' },
   ]);
   const out = collect('out');
   const events = collect('events');
-  const yardOut = collect('yardOut');
+  const olderOut = collect('olderOut');
   const state = { topic: 'ps/local/scout-1/state', payload: { at: 1000, type: 'mover', position: [1, 0, 0], yaw: 0.5 } };
   hub.hand(state);
   hub.hand({ topic: 'ps/local/scout-1/event', payload: { at: 1100, event: 'arrived' } });
@@ -174,7 +187,7 @@ test('a ps in sends what the hand does in a pane on its first output, as MQTT\'s
   ]);
   assert.notEqual(out[0].payload, state.payload, 'each node sends a copy of the payload');
   assert.equal(events.length, 0, 'not on the second output');
-  assert.equal(yardOut.length, 0, 'another site\'s ps in does not send it');
+  assert.deepEqual(olderOut.map((m) => m.topic), ['ps/local/scout-1/state', 'ps/local/scout-1/event'], 'the site an older flow set is not a filter any more');
   assert.equal(hub.pushed.length, 0, 'the hub has it already: nothing is pushed back');
   await helper.unload();
   assert.equal(hub.handListeners.size, 0);
@@ -208,7 +221,7 @@ const tabs = [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'tabB', type: 'tab'
 
 test('a ps in joins the scene of its flow tab and leaves when it is closed', async () => {
   const hub = flowHub();
-  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabB', name: '', site: '', wires: [['out'], []] }, { id: 'out', type: 'helper', z: 'tabB' }]);
+  await helper.load(withHub(hub), [...tabs, { id: 'in', type: 'ps in', z: 'tabB', name: '', wires: [['out'], []] }, { id: 'out', type: 'helper', z: 'tabB' }]);
   assert.deepEqual(hub.calls, [['join', 'tabB', 'in']]);
   await helper.unload();
   assert.deepEqual(hub.calls.at(-1), ['leave', 'tabB', 'in']);
@@ -217,7 +230,7 @@ test('a ps in joins the scene of its flow tab and leaves when it is closed', asy
 test('a ps in sends on the hand\'s messages and the hits only while its own flow tab is the one shown', async () => {
   const hub = flowHub();
   await helper.load(withHub(hub), [...tabs,
-    { id: 'in', type: 'ps in', z: 'tabB', name: '', site: '', wires: [['out'], ['events']] },
+    { id: 'in', type: 'ps in', z: 'tabB', name: '', wires: [['out'], ['events']] },
     { id: 'out', type: 'helper', z: 'tabB' }, { id: 'events', type: 'helper', z: 'tabB' }]);
   const out = collect('out');
   const events = collect('events');

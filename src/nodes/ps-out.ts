@@ -6,9 +6,11 @@
  * (to-pane.ts: `at` given when there is none, the broker's `retain` flag). The status says why the
  * pane did not show one (another site's, nothing to move, a stopped robot, no robot of that name, a
  * play writing over it) and goes blank with the next one it shows; unreadable messages turn it
- * yellow, never thrown. With a site set, other sites' messages are dropped; a site that is not a
- * site name takes nothing and says so in red. What to do when its robots hit is the pane's one
- * 衝突時 (hub.useLiveSource); a message whose `topic` is `release` lets the robots it stopped go on.
+ * yellow, never thrown. It takes every site's messages: the node has no site of its own (2026-12-15;
+ * a `site` an older flow kept is not read), a flow takes one site's by `mqtt in`'s topic, and the hub
+ * shows only the shown scene's site's (the others it tells the pane of, in its status' `otherSite`).
+ * What to do when its robots hit is the pane's one 衝突時 (hub.useLiveSource); a message whose
+ * `topic` is `release` lets the robots it stopped go on.
  *
  * A record: a message carrying `record` (the record, or the path of its file, as `ps trial` hands it
  * on), `ref` (a PS.com record, `handle/name[:version]`) or `trial` and `episode` (an episode of a
@@ -24,14 +26,10 @@ import { basename } from 'node:path';
 import type { Hub } from '../plugin/hub.js';
 import type { Actions } from '../plugin/actions.js';
 import { PLAIN } from '../plugin/actions.js';
-import { isTopicName, parseTopic } from '../pscom/state.js';
+import { parseTopic } from '../pscom/state.js';
 import { takeIntoPane } from './to-pane.js';
 
 type Json = Record<string, any>;
-
-interface PsOutDef extends NodeDef {
-  site?: string;
-}
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -68,11 +66,9 @@ export default function psOutNode(RED: NodeAPI): void {
   const hubOf = (): Hub | undefined => plugin()?.hub;
   const T = (key: string, params?: Record<string, unknown>): string => (RED as any)._(`ps-out.status.${key}`, params);
 
-  function PsOut(this: Node, config: PsOutDef): void {
+  function PsOut(this: Node, config: NodeDef): void {
     RED.nodes.createNode(this, config);
     const node = this;
-    const site = typeof config.site === 'string' ? config.site.trim() : '';
-    const badSite = site !== '' && !isTopicName(site);
     /** What the status says now: cleared only when it said something. */
     let saying = '';
     function say(text: string, fill: 'yellow' | 'red' | 'green' = 'yellow', shape: 'ring' | 'dot' = 'ring'): void {
@@ -81,11 +77,10 @@ export default function psOutNode(RED: NodeAPI): void {
       saying = text ? key : '';
       node.status(text ? { fill, shape, text } : {});
     }
-    if (badSite) say(T('badSite'), 'red');
 
     // The scene of this node's flow tab (an older hub has one scene for all), and its robots under the pane's 衝突時
-    const flow = badSite ? undefined : hubOf()?.joinFlow?.((node as any).z, node.id);
-    const live = badSite ? undefined : hubOf()?.useLiveSource?.(node.id);
+    const flow = hubOf()?.joinFlow?.((node as any).z, node.id);
+    const live = hubOf()?.useLiveSource?.(node.id);
     node.on('close', () => { live?.release(); flow?.leave(); });
 
     /** The record of `msg.record`: the record itself, or the path of its file on this computer, and its name. */
@@ -136,13 +131,8 @@ export default function psOutNode(RED: NodeAPI): void {
         });
         return;
       }
-      if (badSite) {
-        node.status({ fill: 'red', shape: 'ring', text: T('badSite') });
-        done();
-        return;
-      }
-      const said = takeIntoPane(hubOf(), msg, { site, source: node.id, flow: flow?.id });
-      if (said !== null) say(said === '' ? '' : T(said.key, said.params), said === '' ? 'yellow' : said.fill);
+      const said = takeIntoPane(hubOf(), msg, { source: node.id, flow: flow?.id });
+      say(said === '' ? '' : T(said.key, said.params), said === '' ? 'yellow' : said.fill);
       done();
     });
   }

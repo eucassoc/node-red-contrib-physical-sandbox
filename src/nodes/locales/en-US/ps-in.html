@@ -17,6 +17,6 @@
     </li>
   </ol>
   <h3>Details</h3>
-  <p>With a <b>Site</b>, only that site's messages are sent; a site that is not a site name sends nothing and turns the status red. The node sends what belongs to the scene of its flow tab, only while that tab is the one the pane shows.</p>
+  <p>The messages are on the site of the scene the pane shows (<code>ps/&lt;site&gt;/…</code>). The node has no site setting: to pass on one site only, filter by topic (for example a <code>switch</code> node on <code>msg.topic</code>). The node sends what belongs to the scene of its flow tab, only while that tab is the one the pane shows.</p>
   <p>When two robots in the pane hit each other, each of them gets one message on the second output, and another when they part. Robots touching are not hitting; items, robots whose bundle.json gives no size, and a robot riding another are not checked. Every <code>ps in</code> node sends them, so two nodes send each one twice. They are not recorded. What to do on a hit is set in the pane (<b>On a hit</b>, under <b>Record ▾</b>).</p>
 </script>

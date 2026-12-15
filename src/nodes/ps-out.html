@@ -1,13 +1,5 @@
 <script type="text/javascript">
   (function () {
-    // A topic name as PS.com's devices/state.js isTopicName has it (empty: every site)
-    function isSite(v) {
-      if (v === '' || v === undefined) return true;
-      var s = String(v).trim();
-      var length = Array.from(s).length;
-      return length >= 1 && length <= 80 && !/[\/+#\u0000-\u001f\u007f]/.test(s) && s.charAt(0) !== '$'
-        && s !== '__proto__' && s !== 'constructor' && s !== 'prototype';
-    }
     // Into the pane, with no output (as mqtt out): MQTT's messages, and a record handed in
     // (msg.record, msg.ref, msg.trial and msg.episode) is played there
     RED.nodes.registerType('ps out', {
@@ -15,23 +7,18 @@
       color: '#c7e9c0',
       defaults: {
         name: { value: '' },
-        site: { value: '', validate: isSite },
       },
       inputs: 1,
       outputs: 0,
       align: 'right',
       icon: 'font-awesome/fa-cube',
       paletteLabel: function () { return this._('ps-out.palette'); },
-      label: function () { return this.name || (this.site ? this._('ps-out.palette') + ' ' + this.site : this._('ps-out.palette')); },
+      label: function () { return this.name || this._('ps-out.palette'); },
     });
   })();
 </script>
 
 <script type="text/html" data-template-name="ps out">
-  <div class="form-row">
-    <label for="node-input-site"><i class="fa fa-map-marker"></i> <span data-i18n="ps-out.label.site"></span></label>
-    <input type="text" id="node-input-site" data-i18n="[placeholder]ps-out.placeholder.site">
-  </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="ps-out.label.name"></span></label>
     <input type="text" id="node-input-name" data-i18n="[placeholder]ps-out.placeholder.name">

@@ -209,7 +209,7 @@ test('ps_record_inline: the record, handed to ps out as msg.record, plays the sa
 
     // a ps out node handed the record (as an inject node of a proposed flow hands it)
     const withPlugin = (red: any) => { red.plugins.get = (id: string) => (id === 'physical-sandbox' ? { type: 'physical-sandbox', hub: s.hub, actions: s.actions } : undefined); return psOutNode(red); };
-    await helper.load([withPlugin], [{ id: 'out', type: 'ps out', name: '', site: '', wires: [] }]);
+    await helper.load([withPlugin], [{ id: 'out', type: 'ps out', name: '', wires: [] }]);
     helper.getNode('out').receive({ record: inline.record });
     for (let i = 0; i < 5; i += 1) await new Promise((done) => setImmediate(done));
     s.clock.advance(2000);

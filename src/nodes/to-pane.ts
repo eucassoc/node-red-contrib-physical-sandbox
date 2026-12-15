@@ -8,7 +8,6 @@
  * it, else why not (hub.take).
  */
 import { validMessage, type Hub, type Taken } from '../plugin/hub.js';
-import { parseTopic } from '../pscom/state.js';
 
 /** The payload as an object (as it is, or read from JSON text or a Buffer), or null. */
 export function payloadObject(payload: unknown): Record<string, unknown> | null {
@@ -34,15 +33,14 @@ export function withTime(msg: any, nowMs: number): any {
 export interface Said { key: string; fill: 'yellow' | 'red'; params?: Record<string, string> }
 
 /**
- * One message into the pane. `null`: nothing to say (another site's than the node's own, dropped);
- * `''`: shown, the status goes blank; else what the status says.
+ * One message into the pane, of any site (the hub shows only the shown scene's site's). `''`: shown,
+ * the status goes blank; else what the status says.
  */
-export function takeIntoPane(hub: Hub | undefined, given: any, o: { site: string; source: string; flow?: string | null }): Said | '' | null {
+export function takeIntoPane(hub: Hub | undefined, given: any, o: { source: string; flow?: string | null }): Said | '' {
   // A payload without `at` is given the time it came, on a copy (the hub's clock, else this one's)
   const msg = withTime(given, hub?.clock?.now?.() ?? Date.now());
   const message = validMessage(msg);
   if (!message) return { key: 'unreadable', fill: 'yellow' };
-  if (o.site && parseTopic(message.topic)?.site !== o.site) return null;
   if (!hub) return { key: 'notLoaded', fill: 'red' };
   const sent = { topic: msg.topic, payload: msg.payload };
   const opts = { retained: msg.retain === true, source: o.source, ...(o.flow ? { flow: o.flow } : {}) };

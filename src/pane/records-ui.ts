@@ -34,6 +34,9 @@ export interface PaneStatus {
   /** Who serves the pane when it is not Node-RED (`psbx`), and what that host can do that Node-RED does with its nodes (absent on Node-RED). */
   host?: string;
   /** `agent`: the pane shows 「エージェントに映像を渡す」 (Node-RED's hub; psbx's stage says false for now). */
+  /** The stage's 現地 (the shown scene's site), and the latest motion of another site not shown (2026-12-15; absent from an older hub). */
+  site?: string;
+  otherSite?: { site: string; at: number } | null;
   can?: { open?: boolean; trials?: boolean; pscom?: boolean; compare?: boolean; agent?: boolean };
   /** What to do on a hit and the hits now, by outside names (absent from an older hub). */
   collision?: {
@@ -74,6 +77,9 @@ export function collisionMarks(status: PaneStatus | null): { hit: string[]; stop
 
 /** The hub's STREAM_MAX (src/plugin/hub.ts), for the line that says the recording is full. */
 export const STREAM_MAX = 200_000;
+
+/** How long the same other site's motion is not said again [ms] (the hubs' OTHER_SITE_MS). */
+export const OTHER_SITE_MS = 30_000;
 
 /**
  * What 「新しい記録として保存」 sends: the name as typed (spaces and any letters, as on PS.com), or
@@ -137,6 +143,12 @@ export const exportedText = (answer: Json): string => withSkipped(word('exported
 
 export function openedLine(status: PaneStatus | null): string {
   const opened = status?.opened;
+  const site = status?.site;
+  // With the stage's 現地 where the hub says it (2026-12-15)
+  if (site) {
+    if (!opened) return word('openedNoneAt', { site });
+    return 'ref' in opened ? word('openedRefAt', { ref: opened.ref, version: opened.version, site }) : word('openedFileAt', { file: opened.file, site });
+  }
   if (!opened) return word('openedNone');
   return 'ref' in opened ? word('openedRef', { ref: opened.ref, version: opened.version }) : word('openedFile', { file: opened.file });
 }
@@ -181,6 +193,8 @@ export function mountRecordsUi(opts: {
   let lastSaid = '';
   const say = (text: string, title?: string): void => { lastSaid = text; opts.say(text, title); };
   let status: PaneStatus | null = null;
+  /** The other-site motion said last. */
+  let otherSaid: { site: string; at: number } | null = null;
 
   const fail = (e: unknown) => say(e instanceof PaneError ? e.message : word('failed'));
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = ''): HTMLElementTagNameMap[K] => {
@@ -595,7 +609,7 @@ export function mountRecordsUi(opts: {
     stopButton.hidden = !status.playing;
     againButton.hidden = Boolean(status.playing) && !paused;
     relabel(againButton, paused ? 'playResume' : 'playAgain');
-    openedText.hidden = !opened;
+    openedText.hidden = !opened && !status.site;
     sendBlock.hidden = !opened;
     collisionRow.hidden = !opened || !status.collision;
     if (status.collision) collisionSelect.value = status.collision.mode;
@@ -605,6 +619,13 @@ export function mountRecordsUi(opts: {
     // The list is asked for again now and then: a trial may have been run since
     if (trialsOffered(status) && Date.now() - episodesAsked > EPISODES_EVERY_MS) void refreshEpisodes();
     unsentBox.hidden = unsent.length === 0;
+    // Motion of another 現地 the hub did not show: said each time the hub tells a new one (it tells one site at most every 30 s)
+    // (the hub keeps the latest time; a site is said again only 30 s after it was last said, another at once)
+    const other = status.otherSite;
+    if (other && (!otherSaid || other.site !== otherSaid.site || other.at - otherSaid.at >= OTHER_SITE_MS)) {
+      otherSaid = { site: other.site, at: other.at };
+      say(word('otherSiteSeen', { other: other.site, site: status.site ?? '' }));
+    }
 
     if (openOffered(status) && !openUi) {
       openUi = makeOpenUi();

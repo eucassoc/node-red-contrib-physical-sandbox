@@ -80,7 +80,7 @@ function statuses(node: any): any[] {
 
 // A wire out of it (none can be drawn in the editor) shows that it sends nothing
 const outFlow = (extra: Record<string, unknown> = {}) => [
-  { id: 'out', type: 'ps out', name: '', site: '', wires: [['seen']], ...extra },
+  { id: 'out', type: 'ps out', name: '', wires: [['seen']], ...extra },
   { id: 'seen', type: 'helper' },
 ];
 
@@ -186,24 +186,27 @@ test('ps out says why the pane did not show a message, and clears it with the ne
   assert.deepEqual(said[5], {});
 });
 
-test('ps out with a site takes that site\'s messages only; a site that is no site name takes nothing and says so in red', async () => {
+test('ps out takes every site\'s messages, whatever site an older flow set on it: the hub says which the pane does not show', async () => {
   const hub = stubHub();
   await helper.load(withPlugin(hub), outFlow({ site: 'farm' }));
   const node = helper.getNode('out');
+  const seen = statuses(node);
   node.receive({ topic: 'ps/yard/arm/state', payload: { at: 1, joints: { j: 1 } } });
   node.receive({ topic: 'ps/farm/arm/state', payload: { at: 2, joints: { j: 1 } } });
   await settle();
-  assert.deepEqual(hub.pushed.map((p) => p.message.topic), ['ps/farm/arm/state']);
+  assert.deepEqual(hub.pushed.map((p) => p.message.topic), ['ps/yard/arm/state', 'ps/farm/arm/state']);
+  assert.deepEqual(seen.filter((s) => s?.fill === 'red'), []);
   await helper.unload();
 
+  // A site that is no site name, set by an older flow, takes them as well
   const other = stubHub();
   await helper.load(withPlugin(other), outFlow({ site: 'a/b' }));
   const bad = helper.getNode('out');
-  const seen = statuses(bad);
+  const badSeen = statuses(bad);
   bad.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
   await settle();
-  assert.deepEqual(other.pushed, []);
-  assert.deepEqual(seen.at(-1), { fill: 'red', shape: 'ring', text: '現地の名前が正しくありません' });
+  assert.deepEqual(other.pushed.map((p) => p.message.topic), ['ps/local/arm/state']);
+  assert.deepEqual(badSeen.filter((s) => s?.fill === 'red'), []);
 });
 
 test('ps out without the plugin says so with a red status', async () => {
@@ -219,7 +222,7 @@ test('ps out without the plugin says so with a red status', async () => {
 test('ps out joins the scene of its flow tab, its robots follow the pane\'s 衝突時, a release frees them, and it leaves when closed', async () => {
   const hub = stubHub();
   (hub as any).take = (message: any, from: string, opts: any) => { hub.calls.push(['take', message.topic, from, opts]); return { ok: true }; };
-  await helper.load(withPlugin(hub), [{ id: 'tabB', type: 'tab', label: 'B' }, { id: 'out', type: 'ps out', z: 'tabB', name: '', site: '', wires: [] }]);
+  await helper.load(withPlugin(hub), [{ id: 'tabB', type: 'tab', label: 'B' }, { id: 'out', type: 'ps out', z: 'tabB', name: '', wires: [] }]);
   assert.deepEqual(hub.calls, [['join', 'tabB', 'out'], ['live', 'out']]);
   const node = helper.getNode('out');
   node.receive({ topic: 'ps/local/arm/state', payload: { at: 1, joints: { j: 1 } } });
@@ -240,7 +243,7 @@ const walk = { schemaVersion: 3, name: 'walk', equipment: { site: { id: 'local' 
 test('ps out plays msg.record with the pane\'s own play: its flow tab shown first, the position and the motion sent', async () => {
   const hub = stubHub();
   const actions = stubActions();
-  await helper.load(withPlugin(hub, actions), [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'out', type: 'ps out', z: 'tabA', name: '', site: '', wires: [] }]);
+  await helper.load(withPlugin(hub, actions), [{ id: 'tabA', type: 'tab', label: 'A' }, { id: 'out', type: 'ps out', z: 'tabA', name: '', wires: [] }]);
   const node = helper.getNode('out');
   const seen = statuses(node);
   node.receive({ topic: 'anything', record: walk });

@@ -41,10 +41,49 @@ test('a new hub has an empty scene on the configured site and tells the panes at
     login: { signedIn: false, handle: null }, unsent: [], playing: null, agentFrames: false, recorded: 0, opened: null, defaultSite: 'yard', full: false,
     collision: { mode: 'notify', pairs: [], stopped: [], paused: false, solid: [], stops: [] },
     flows: [], shown: null, feed: null,
+    // The shown scene's site, and the latest message not shown for another site (2026-12-15)
+    site: 'yard', otherSite: null,
     // What this hub can do for a pane that asks before it offers (2026-12-13): comparing two records
     // and the pane's 「エージェントに映像を渡す」 (2026-12-15)
     can: { open: true, compare: true, trials: true, pscom: true, agent: true },
   });
+});
+
+test('the status tells the shown scene\'s site and the latest message not shown for another site, sent at most once per site in 30 s', () => {
+  const { red, hub, clock } = setup();
+  const statusCount = () => red.published.filter((p) => p.topic === 'ps-pane/status').length;
+  assert.equal(hub.status().site, 'local');
+  assert.equal(hub.status().otherSite, null);
+  const t0 = clock.now();
+  /** How many times the status goes out while `fn` runs. */
+  const sent = (fn: () => void): number => { const before = statusCount(); fn(); return statusCount() - before; };
+  const yard = (at: number) => hub.take({ topic: 'ps/yard/arm/state', payload: { at, joints: { j: 1 } } }, 'mqtt');
+  let taken: unknown;
+  assert.equal(sent(() => { taken = yard(1); }), 1, 'the panes are told at once');
+  assert.deepEqual(taken, { ok: false, reason: 'other-site', site: 'yard', paneSite: 'local' });
+  assert.deepEqual(hub.status().otherSite, { site: 'yard', at: t0 });
+  assert.deepEqual(red.retained('ps-pane/status').otherSite, { site: 'yard', at: t0 });
+  // A stream of that site's states: the status holds the latest, but is not sent for it again within 30 s
+  clock.advance(1000);
+  assert.equal(sent(() => yard(2)), 0, 'not sent again for the same site within 30 s');
+  assert.deepEqual(hub.status().otherSite, { site: 'yard', at: t0 + 1000 });
+  // Another site is told at once
+  clock.advance(1000);
+  assert.equal(sent(() => hub.take({ topic: 'ps/farm/arm/state', payload: { at: 3, joints: { j: 1 } } }, 'mqtt')), 1);
+  assert.deepEqual(red.retained('ps-pane/status').otherSite, { site: 'farm', at: t0 + 2000 });
+  // 30 s after the site was last told, it is told again
+  clock.advance(27_999);
+  assert.equal(sent(() => yard(4)), 0, 'still within 30 s of the first');
+  clock.advance(1);
+  assert.equal(sent(() => yard(5)), 1);
+  assert.deepEqual(red.retained('ps-pane/status').otherSite, { site: 'yard', at: t0 + 30_000 });
+  // A message of the pane's site leaves it as it is; once the scene is on that site, it is not another site's
+  hub.take({ topic: 'ps/local/arm/state', payload: { at: 6, joints: { j: 1 } } }, 'mqtt');
+  assert.deepEqual(hub.status().otherSite, { site: 'yard', at: t0 + 30_000 });
+  hub.setSite('yard');
+  assert.equal(hub.status().site, 'yard');
+  assert.equal(hub.status().otherSite, null);
+  assert.equal(red.retained('ps-pane/status').site, 'yard');
 });
 
 test('push drops bad topics and payloads without throwing', () => {

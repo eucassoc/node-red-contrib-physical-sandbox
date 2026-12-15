@@ -202,7 +202,8 @@ and are recorded. The payload may be an object, JSON text or a Buffer, so any Ou
 works; anything else is ignored without an error (the node's status turns yellow). When the pane does not show
 a message, the status says why: another site's than the pane's (a record opened in the pane sets the pane's site),
 nothing to move, a robot a stop holds, no robot of that name in the pane, or a play under way that writes over it. The status goes
-blank with the next message the pane shows. The optional Site filter passes only one site. A retained
+blank with the next message the pane shows. `ps out` takes every site's messages and has no site setting: to take
+one site only, put it in `mqtt in`'s topic (for example `ps/yard/+/state`). A retained
 message moves the robots but is not recorded.
 
 **Playing a record.** A message with `msg.record` (a record, or the path of its file, as `ps trial` sends it),
@@ -243,8 +244,8 @@ first one (taken again when `at` goes back or drifts from the time it comes by m
 `ps/<site>/<id>/<kind>` messages, what the hand does in the pane (a robot driven to a floor click, put somewhere
 or turned; `msg.from = "pane"`, see above) and the states of a record the pane plays (`msg.from = "record"`;
 the state of a robot a stop holds is not sent). Sent on to a broker and back through `mqtt in` and `ps out`,
-they move the robots but are not recorded twice. With a Site, only that site's are sent. It sends only what
-belongs to the scene of its flow tab, while that tab is shown.
+they move the robots but are not recorded twice. Their site is the pane's (the site of the scene it shows);
+`ps in` has no site setting. It sends only what belongs to the scene of its flow tab, while that tab is shown.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
 `{ "at": 1700000000000, "event": "hit", "with": "<the other robot's id>" }`, and `"event": "clear"` when they part.
@@ -253,7 +254,7 @@ not hitting; items, robots whose bundle.json gives no `dimensions`, and a robot 
 checked. On "Stop the robot that hit" and "Stop everything" (the "On a hit" setting, above), a `hit` means that a played
 robot stopped just before the other one: the robot that stopped gets `"stopped": true` in its payload, and the
 pair's `clear` comes when the stop is released (the play ends, is stopped or starts again), not when the robots
-part. A `clear` made by a release carries the time of the release as `at`. With a Site, only that site's events are sent. Every `ps in` sends them, so two `ps in` nodes send each
+part. A `clear` made by a release carries the time of the release as `at`. Every `ps in` sends them, so two `ps in` nodes send each
 event twice. These events are not recorded.
 
 Every event says what was hit in `"kind"`: `"robot"` for another robot.

@@ -2,16 +2,13 @@
   "ps-in": {
     "palette": "ps in",
     "label": {
-      "site": "Site",
       "name": "Name"
     },
     "placeholder": {
-      "site": "Every site",
       "name": "Name"
     },
     "status": {
-      "notLoaded": "The plugin is not loaded",
-      "badSite": "Not a valid site name"
+      "notLoaded": "The plugin is not loaded"
     },
     "outputs": {
       "messages": "What the pane gives out",

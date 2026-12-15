@@ -51,7 +51,7 @@ function roundTrip(hub: unknown, datatype: string) {
     { id: 'b', type: 'mqtt-broker', broker: '127.0.0.1', port: String(port), clientid: '', autoConnect: true, usetls: false, protocolVersion: '4', keepalive: '60', cleansession: true },
     { id: 'out', type: 'mqtt out', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
     { id: 'in', type: 'mqtt in', broker: 'b', topic: 'ps/#', qos: '0', datatype, inputs: 0, wires: [['psout', 'seen']] },
-    { id: 'psout', type: 'ps out', site: '', wires: [] },
+    { id: 'psout', type: 'ps out', wires: [] },
     { id: 'seen', type: 'helper' },
   ]] as const;
 }
@@ -121,10 +121,10 @@ test('a record the pane plays goes out of ps in, through the broker and back int
     const subscribed = new Promise<void>((done) => broker.once('subscribe', () => done()));
     await helper.load(nodes, [
       { id: 'b', type: 'mqtt-broker', broker: '127.0.0.1', port: String(port), clientid: '', autoConnect: true, usetls: false, protocolVersion: '4', keepalive: '60', cleansession: true },
-      { id: 'psin', type: 'ps in', site: '', wires: [['pub'], []] },
+      { id: 'psin', type: 'ps in', wires: [['pub'], []] },
       { id: 'pub', type: 'mqtt out', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
       { id: 'sub', type: 'mqtt in', broker: 'b', topic: 'ps/#', qos: '0', datatype: 'auto-detect', inputs: 0, wires: [['psout', 'seen']] },
-      { id: 'psout', type: 'ps out', site: '', wires: [] },
+      { id: 'psout', type: 'ps out', wires: [] },
       { id: 'seen', type: 'helper' },
     ]);
     await subscribed;

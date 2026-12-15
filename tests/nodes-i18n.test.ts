@@ -54,6 +54,18 @@ test('each node has help in both languages, with the node\'s own help block, and
   }
 });
 
+test('ps in and ps out have no site setting (2026-12-15): a site is chosen by mqtt in\'s topic', () => {
+  for (const node of ['ps-in', 'ps-out'] as const) {
+    const editor = readFileSync(join(repoRoot, 'src', 'nodes', `${node}.html`), 'utf8');
+    assert.doesNotMatch(editor, /node-input-site|\bsite:\s*\{/, `${node} editor`);
+    for (const lang of ['en-US', 'ja'] as const) {
+      assert.equal(flatten(readCatalog(node, lang))['label.site'], undefined, `${node} ${lang} label`);
+      const help = readFileSync(join(repoRoot, 'src', 'nodes', 'locales', lang, `${node}.html`), 'utf8');
+      assert.doesNotMatch(help, /<b>(Site|現地)<\/b>/, `${node} ${lang} help`);
+    }
+  }
+});
+
 test('every catalog key a template or a node asks for exists in the catalog', () => {
   for (const node of NODES) {
     const keys = flatten(readCatalog(node, 'en-US'));

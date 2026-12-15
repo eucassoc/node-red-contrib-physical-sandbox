@@ -164,8 +164,8 @@ test('the agent makes OpenArm raise both hands, loops the motion, and proposes a
   const flowsBefore = await runningFlows();
   const nodes = [
     { id: 'go', type: 'inject', name: 'bon odori', props: [{ p: 'record', v: JSON.stringify(inline.record), vt: 'json' }, { p: 'loop', v: 'true', vt: 'bool' }], x: 120, y: 80, wires: [['play']] },
-    { id: 'play', type: 'ps out', name: 'pane', site: '', x: 300, y: 80, wires: [] },
-    { id: 'from', type: 'ps in', name: 'pane', site: '', x: 120, y: 140, wires: [['out'], []] },
+    { id: 'play', type: 'ps out', name: 'pane', x: 300, y: 80, wires: [] },
+    { id: 'from', type: 'ps in', name: 'pane', x: 120, y: 140, wires: [['out'], []] },
     { id: 'out', type: 'mqtt out', name: 'to the robot', topic: '', qos: '0', retain: '', x: 300, y: 140, wires: [] },
   ];
   const proposed = json(await call('ps_flow_propose', { nodes, newTab: true }));

@@ -120,6 +120,14 @@ export interface Status {
    * `agent`: the pane shows 「エージェントに映像を渡す」, which posts `agent-frames {on}` (2026-12-15).
    */
   can: { open: boolean; compare: boolean; trials: boolean; pscom: boolean; agent: boolean };
+  /** The site of the scene shown: the site in the topics the pane shows and the hub sends. */
+  site: string;
+  /**
+   * The latest message not shown because its site is not the shown scene's: that site, and when it
+   * was dropped (the hub's clock, ms); null when none was, or the scene is on that site now. The status
+   * goes out for it at most once per site in OTHER_SITE_MS.
+   */
+  otherSite: { site: string; at: number } | null;
 }
 
 /** One picture of a pane for the `ps frames` nodes: a JPEG, its size, when it came (the hub's clock, ms) and the scene's site. */
@@ -364,6 +372,8 @@ export const SCENE_TOPIC = 'ps-pane/scene';
 export const STATE_TOPIC = 'ps-pane/state';
 export const SNAPSHOT_TOPIC = 'ps-pane/snapshot';
 export const STATUS_TOPIC = 'ps-pane/status';
+/** How long after the status went out for another site's message that site's next ones wait (ms). */
+export const OTHER_SITE_MS = 30_000;
 /** Retained: the robots on their way by hand, each with where it goes and the way (hand-drive.ts DriveMark). */
 export const DRIVE_TOPIC = 'ps-pane/drive';
 /** The snapshot goes out at most this often. */
@@ -562,6 +572,19 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   /** Why the last message was or was not taken (accept sets it; take answers it). */
   let why: Taken = { ok: true };
 
+  /** The latest message not shown for another site, and when the status last went out for each site (the hub's clock). */
+  let otherSite: { site: string; at: number } | null = null;
+  const otherSiteTold = new Map<string, number>();
+  /** A message of another site than the scene's was dropped: the status says so, at most once per site in OTHER_SITE_MS. */
+  function noteOtherSite(site: string): void {
+    const now = clock.now();
+    otherSite = { site, at: now };
+    const told = otherSiteTold.get(site);
+    if (told !== undefined && now - told < OTHER_SITE_MS) return;
+    otherSiteTold.set(site, now);
+    publishStatus();
+  }
+
   // ---- robots sent by hand ----
 
   /** The `ps trial` nodes deployed and their folders (hub.useTrialFolder). */
@@ -692,7 +715,11 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     let message = validMessage(raw);
     if (!message) { why = { ok: false, reason: 'invalid' }; return false; }
     const topic = parseTopic(message.topic)!;
-    if (topic.site !== scene.site) { why = { ok: false, reason: 'other-site', site: topic.site, paneSite: scene.site }; return false; }
+    if (topic.site !== scene.site) {
+      why = { ok: false, reason: 'other-site', site: topic.site, paneSite: scene.site };
+      noteOtherSite(topic.site);
+      return false;
+    }
     // A message from outside: its echo is known by the at it came with; then its at is put on the hub's clock
     const echo = from === 'mqtt' && isEcho(message);
     if (from === 'mqtt') message = onHubClock(message);
@@ -1501,6 +1528,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       shown,
       feed: feedNow(),
       can: { open: true, compare: true, trials: true, pscom: true, agent: true },
+      site: scene.site,
+      otherSite: otherSite && otherSite.site !== scene.site ? { ...otherSite } : null,
     };
   }
 

@@ -95,11 +95,11 @@ test('inject → ps out plays a record, ps in → mqtt out, and mqtt in → ps o
     { id: 'tab', type: 'tab', label: 'e2e' },
     { id: 'b', type: 'mqtt-broker', broker: '127.0.0.1', port: String(brokerPort), clientid: '', autoConnect: true, usetls: false, protocolVersion: '4', keepalive: '60', cleansession: true },
     { id: 'go', type: 'inject', z: 'tab', props: [{ p: 'record', v: JSON.stringify(inline), vt: 'json' }, { p: 'position', v: 'false', vt: 'bool' }], once: false, wires: [['play']] },
-    { id: 'play', type: 'ps out', z: 'tab', site: '', wires: [] },
-    { id: 'out', type: 'ps in', z: 'tab', site: '', wires: [['pub'], []] },
+    { id: 'play', type: 'ps out', z: 'tab', wires: [] },
+    { id: 'out', type: 'ps in', z: 'tab', wires: [['pub'], []] },
     { id: 'pub', type: 'mqtt out', z: 'tab', broker: 'b', topic: '', qos: '0', retain: '', wires: [] },
     { id: 'sub', type: 'mqtt in', z: 'tab', broker: 'b', topic: 'ps/#', qos: '0', datatype: 'auto-detect', inputs: 0, wires: [['psin']] },
-    { id: 'psin', type: 'ps out', z: 'tab', site: '', wires: [] },
+    { id: 'psin', type: 'ps out', z: 'tab', wires: [] },
   ];
   const deployed = await fetch(`${base}/flows`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Node-RED-Deployment-Type': 'full' }, body: JSON.stringify(flows) });
   assert.equal(deployed.status, 204, await deployed.text());

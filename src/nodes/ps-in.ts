@@ -16,52 +16,43 @@
  * `{at, event: 'hit' | 'clear', with}`, and `stopped: true` on the robot a stop held). Every `ps in`
  * sends them: two nodes send each event twice. What to do on a hit is the pane's one 衝突時.
  *
- * With a site set, only that site's messages are sent; a site that is not a site name sends nothing
- * and says so in red. The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): what
- * it sends is the shown scene's, so it sends only while its tab is shown.
+ * Every message is on the site of the scene shown (the pane's site): the node has no site of its
+ * own (2026-12-15; a `site` an older flow kept is not read). A flow takes one site's by its topic.
+ * The node works on the scene of its flow tab (hub.joinFlow, 2026-12-08): what it sends is the
+ * shown scene's, so it sends only while its tab is shown.
  */
 import type { Node, NodeAPI, NodeDef } from 'node-red';
 import type { Hub } from '../plugin/hub.js';
-import { isTopicName, parseTopic } from '../pscom/state.js';
-
-interface PsInDef extends NodeDef {
-  site?: string;
-}
 
 export default function psInNode(RED: NodeAPI): void {
   const hubOf = (): Hub | undefined => (RED as any).plugins?.get?.('physical-sandbox')?.hub;
 
-  function PsIn(this: Node, config: PsInDef): void {
+  function PsIn(this: Node, config: NodeDef): void {
     RED.nodes.createNode(this, config);
     const node = this;
-    const site = typeof config.site === 'string' ? config.site.trim() : '';
-    const badSite = site !== '' && !isTopicName(site);
-    if (badSite) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.badSite') });
-    else if (!hubOf()) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.notLoaded') });
+    if (!hubOf()) node.status({ fill: 'red', shape: 'ring', text: RED._('ps-in.status.notLoaded') });
 
     // The scene of this node's flow tab (an older hub has one scene for all)
-    const flow = badSite ? undefined : hubOf()?.joinFlow?.((node as any).z, node.id);
+    const flow = hubOf()?.joinFlow?.((node as any).z, node.id);
     /** Whether the scene shown is this node's (what it sends is the shown scene's). */
     const shown = (): boolean => {
       const now = hubOf()?.shownFlow?.();
       return !flow?.id || now === undefined || now === null || now === flow.id;
     };
-    /** Whether a message is for this node to send: its tab shown, its site's. */
-    const ours = (topic: string): boolean => shown() && (!site || parseTopic(topic)?.site === site);
 
     // The hub's hits and clears on the second output
-    const stopHearing = badSite ? undefined : hubOf()?.onEvent?.((event) => {
-      if (!ours(event.topic)) return;
+    const stopHearing = hubOf()?.onEvent?.((event) => {
+      if (!shown()) return;
       node.send([null, { topic: event.topic, payload: { ...event.payload } }]);
     });
     // What the hand does in a pane on the first output, marked `from: 'pane'`
-    const stopHand = badSite ? undefined : hubOf()?.onHand?.((message) => {
-      if (!ours(message.topic)) return;
+    const stopHand = hubOf()?.onHand?.((message) => {
+      if (!shown()) return;
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'pane' }, null]);
     });
     // The states of a record the pane plays on the first output, marked `from: 'record'` (an older hub has no onPlayed)
-    const stopPlayed = badSite ? undefined : hubOf()?.onPlayed?.((message) => {
-      if (!ours(message.topic)) return;
+    const stopPlayed = hubOf()?.onPlayed?.((message) => {
+      if (!shown()) return;
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'record' }, null]);
     });
 

@@ -153,3 +153,33 @@ test('a play paused by a hit: 再生 says 再開 beside 停止, and goes on', as
     assert.equal(word('playResume'), '再開');
   } finally { await m.done(); }
 });
+
+// 2026-12-15 (the owner): the stage's 現地 is shown with the record open, and with none; another site's motion is said
+test('the line under 再生 says the stage\'s 現地, with a record open and with none', async () => {
+  const m = mounted({ ...PSBX, site: 'site', opened: { file: 'rec.json' } });
+  try {
+    assert.equal((m.menu.querySelector('.ps-opened') as HTMLElement).textContent, '開いている記録: rec.json（現地 site）');
+    m.ui.setStatus({ ...PSBX, site: 'local', opened: { ref: 'taro/a', version: '2', own: true } } as any);
+    assert.equal((m.menu.querySelector('.ps-opened') as HTMLElement).textContent, '開いている記録: taro/a（バージョン 2、現地 local）');
+    m.ui.setStatus({ ...PSBX, site: 'local', opened: null, recorded: 0 } as any);
+    assert.equal((m.menu.querySelector('.ps-opened') as HTMLElement).textContent, '記録は開いていません（現地 local）');
+    assert.equal(m.order()[1], 'opened', 'shown under 再生 with no record too');
+  } finally { await m.done(); }
+});
+
+test('motion of another 現地 not shown is said once each time the hub says a new one', async () => {
+  const m = mounted({ ...PSBX, site: 'local', otherSite: null });
+  try {
+    m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'yard', at: 1000 } } as any);
+    m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'yard', at: 1000 } } as any);
+    assert.deepEqual(m.said, ['現地 yard の動きは、ステージの現地 local と違うので映していません']);
+    // the hub keeps the latest time: a newer one within 30 s of the last said is not said again
+    m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'yard', at: 5000 } } as any);
+    assert.equal(m.said.length, 1);
+    m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'yard', at: 40000 } } as any);
+    assert.equal(m.said.length, 2);
+    // another site is said at once
+    m.ui.setStatus({ ...PSBX, site: 'local', otherSite: { site: 'dock', at: 41000 } } as any);
+    assert.equal(m.said.length, 3);
+  } finally { await m.done(); }
+});

@@ -98,7 +98,6 @@
     "type": "ps out",
     "z": "t1",
     "name": "",
-    "site": "",
     "x": 670,
     "y": 80,
     "wires": []

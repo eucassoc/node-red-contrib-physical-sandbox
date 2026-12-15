@@ -2,17 +2,14 @@
   "ps-out": {
     "palette": "ps out",
     "label": {
-      "site": "Site",
       "name": "Name"
     },
     "placeholder": {
-      "site": "Every site",
       "name": "Name"
     },
     "status": {
       "notLoaded": "The plugin is not loaded",
       "unreadable": "Message that cannot be read",
-      "badSite": "Not a valid site name",
       "otherSite": "Not shown: site __site__ is not the pane's (__pane__)",
       "nothing": "Not shown: nothing to move (__name__)",
       "held": "Not shown: __name__ is stopped",

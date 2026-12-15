@@ -238,6 +238,11 @@ export const WORDS = {
   openedRef: { ja: '開いている記録: {ref}（バージョン {version}）', en: 'Open: {ref} (version {version})' },
   openedFile: { ja: '開いている記録: {file}', en: 'Open: {file}' },
   openedNone: { ja: '記録は開いていません', en: 'No record is open' },
+  // With the stage's 現地 (2026-12-15; PS.com video.openedRef / openedName the same)
+  openedRefAt: { ja: '開いている記録: {ref}（バージョン {version}、現地 {site}）', en: 'Open: {ref} (version {version}, site {site})' },
+  openedFileAt: { ja: '開いている記録: {file}（現地 {site}）', en: 'Open: {file} (site {site})' },
+  openedNoneAt: { ja: '記録は開いていません（現地 {site}）', en: 'No record is open (site {site})' },
+  otherSiteSeen: { ja: '現地 {other} の動きは、ステージの現地 {site} と違うので映していません', en: 'Motion of site {other} is not shown: the stage\'s site is {site}' },
   // what to do on a hit (src/plugin/hub.ts collision), and the hits now
   // 衝突時, under 再生 (PS.com collision-setting.js: collision.title, .off, .notify, .stopRobot, .stopAll)
   collisionTitle: { ja: '衝突時', en: 'On a hit' },

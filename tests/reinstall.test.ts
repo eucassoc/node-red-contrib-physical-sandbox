@@ -62,7 +62,7 @@ async function deploy(flows: unknown[]): Promise<void> {
 /** A flow tab of its own with a `ps out` on it (the node joins the scene of its tab). */
 const outFlow = (tab: string) => [
   { id: tab, type: 'tab', label: `Flow ${tab}` },
-  { id: `${tab}-out`, type: 'ps out', z: tab, site: '', wires: [] },
+  { id: `${tab}-out`, type: 'ps out', z: tab, wires: [] },
 ];
 
 /** The pane's status, until it names flow tab `tab` (the flows start just after the deploy is answered: tried for 2 s). */
