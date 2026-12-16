@@ -302,8 +302,10 @@ export interface Hub {
    * Open a record laid on what stands (its motion alone, 「位置」 off; 2026-12-16, the owner): `record` is
    * what stands with that motion on it. It is the opened record and its states are the stream, as open's,
    * but **the stage is not touched**: what stands, the background, the floor and the camera stay.
+   * `motion`: the record its states are read from (what is played), when `record` carries the stage's own
+   * floor — a floor decided on the stage may be smaller than one a record may bring, and is not read back.
    */
-  lay(record: Json, opened: Opened): void;
+  lay(record: Json, opened: Opened, motion?: Json): void;
   openedRecord(): Opened | null;
   /**
    * A save reached PS.com: the saved record is the opened one (what recordNow merges into). Nothing
@@ -1502,14 +1504,14 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return shown;
   }
 
-  function lay(record: Json, source: Opened): void {
+  function lay(record: Json, source: Opened, motion: Json = record): void {
     stopRun();
     releaseStops();
     opened = source;
     openedFloor = cornersKey(scene.floor);
     emptyStream();
     base = record;
-    loaded = recordToMessages(record, { site: scene.site }).messages;
+    loaded = recordToMessages(motion, { site: scene.site }).messages;
     loadedAll = loaded;
     loadedKeys = new Set(loaded.map((m) => deviceKey(m.topic)));
     tick();

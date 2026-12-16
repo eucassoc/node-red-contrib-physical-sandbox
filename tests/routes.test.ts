@@ -938,6 +938,23 @@ test('stream/play with its motion alone moves what stands from where it was put,
   } finally { await s.close(); await fake.stop(); }
 });
 
+// 2026-12-16: on psbx the floor fitted on a strip of tape (0.061 m) stopped a dataset from playing: the record
+// laid carried the stage's floor and was read back as a record, whose floor must be 0.2 m across
+test('a record is laid on a stage whose floor is smaller than a record may bring', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
+    const small = [{ x: 0, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0.129 }, { x: 0, y: 0, z: 0.129 }];
+    s.hub.setScene({ floor: { corners: small, edgesM: [0.061, 0.129] } } as any);
+    let r = await s.call('POST', '/physical-sandbox/stream/play', { record: moveRecord, file: 'move.record.json', position: false, motion: true });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([r.json.count, r.json.status.opened], [2, { file: 'move.record.json', laid: true }]);
+    r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true, position: false, motion: true });
+    assert.deepEqual([r.status, r.json.count], [200, 2]);
+    assert.equal(r.json.status.playing.source, 'move.record.json');
+  } finally { await s.close(); }
+});
+
 // 2026-12-16 (the owner): 「開いている記録の表示を直して、保存や比べるも確かめて」
 test('a record laid on what stands (its motion alone) is saved as it stands: over it when it is one\'s own, as new based on it; then it is the record saved, no longer laid', async () => {
   const fake = await new FakePsCom().start();

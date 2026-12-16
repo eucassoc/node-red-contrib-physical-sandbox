@@ -475,15 +475,19 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
       // The record laid is the opened one (2026-12-16, the owner: 記録 ▾ named the one stood before, 比べる
       // took it as A, and a save wrote it and not the motion played): what stands, as the stage would write
       // it, with the motion laid on it and the record's name
-      const stage = messagesToRecord(hub.scene(), []).record;
+      // A stage that cannot be written as a record (its floor is smaller than a record's may be: a strip of
+      // tape; a save says so itself): the record laid is the plan, on what stands
+      let stage: Json;
+      try { stage = messagesToRecord(hub.scene(), []).record; } catch { stage = plan.record as Json; }
       const laid: Json = {
         ...stage,
         ...(typeof played.record?.name === 'string' && played.record.name ? { name: played.record.name } : {}),
         routes: (plan.record as Json | null)?.routes ?? [],
         traces: (plan.record as Json | null)?.traces ?? [],
       };
-      hub.lay(laid, { ...played.opened, record: laid, laid: true });
-      result = hub.play(laid, how);
+      // The states are the plan's (read as before): the stage's floor in `laid` is not read back as a record's
+      hub.lay(laid, { ...played.opened, record: laid, laid: true }, plan.record as Json);
+      result = hub.play(plan.record, how);
     }
     lastPlayed = { ...played, openedThen: hub.openedRecord() };
     return { source: played.source, ...result, unmatched, status: hub.status() };
