@@ -19,14 +19,21 @@ import { tError } from './i18n.js';
 
 /** Markers close together magnify the error in heading. Keep them at least this far apart [m]. */
 const MIN_SPAN = 0.2;
+/**
+ * A floor's first two corners (floor-frame.js floorFromWorld) may be this close [m] (2026-12-16): a
+ * floor clicked on a picture and given its size is not AR's measure, and a small one (a strip of
+ * tape on a desk) is a floor. Closer than this the heading cannot be told at all.
+ */
+export const MIN_FLOOR_SPAN = 0.01;
 
-export function siteFrame(markerA, markerB, scale = 1) {
+/** `minSpan`: the least span the caller takes (AR's two markers: MIN_SPAN; a floor's corners: MIN_FLOOR_SPAN). */
+export function siteFrame(markerA, markerB, scale = 1, minSpan = MIN_SPAN) {
   const dx = markerB.x - markerA.x;
   const dz = markerB.z - markerA.z;
   const spanM = Math.hypot(dx, dz);
 
-  if (spanM < MIN_SPAN * Math.min(1, scaleOf({ scale }))) {
-    throw tError('err.markersTooClose', { span: spanM.toFixed(2), min: MIN_SPAN });
+  if (spanM < minSpan * Math.min(1, scaleOf({ scale }))) {
+    throw tError('err.markersTooClose', { span: spanM.toFixed(2), min: minSpan });
   }
 
   const frame = { origin: { x: markerA.x, y: markerA.y, z: markerA.z }, yaw: Math.atan2(dz, dx), spanM };

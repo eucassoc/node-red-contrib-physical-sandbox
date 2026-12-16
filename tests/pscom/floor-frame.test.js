@@ -357,3 +357,15 @@ test('fitFloorFrameInOrder keeps real size when the taps are within 5 % of it', 
   const bigger = floor.corners.map((p) => ({ x: p.x * 1.2, y: 0, z: p.z * 1.2 }));
   assert.ok(near(fitFloorFrameInOrder(floor, bigger).scale, 1.2, 1e-6));
 });
+
+test('a small floor (a strip of tape, 6 cm by 13 cm) is a floor: its corners in millimetres', () => {
+  const tape = [{ x: 0, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0.129 }, { x: 0, y: 0, z: 0.129 }];
+  const { frame, floor } = floorFromWorld(tape, { source: 'corners' });
+  assert.ok(Math.abs(frame.spanM - 0.061) < 1e-9);
+  assert.deepEqual(floor.corners, [{ x: 0, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0.129 }, { x: 0, y: 0, z: 0.129 }]);
+});
+
+test('a floor whose first two corners are under 1 cm apart cannot say which way it faces: refused', () => {
+  const dot = [{ x: 0, y: 0, z: 0 }, { x: 0.005, y: 0, z: 0 }, { x: 0.005, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }];
+  assert.throws(() => floorFromWorld(dot, { source: 'corners' }), (error) => error.i18nKey === 'err.markersTooClose');
+});

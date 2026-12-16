@@ -3,7 +3,7 @@
 // Do not edit here: tools/check-pscom-copy.mjs compares this file with its source.
 // The arithmetic of a "floor frame": four floor corners that stand in for the two markers.
 // Pure maths on {x,y,z} points (y up, metres). No three.js, no DOM.
-import { siteFrame, toSite, fromSite } from './roundtrip.js';
+import { siteFrame, toSite, fromSite, MIN_FLOOR_SPAN } from './roundtrip.js';
 
 export const FLOOR_SOURCES = ['planes', 'corners', 'usd'];
 export const MAX_NOTE = 40;
@@ -71,7 +71,7 @@ export function floorProblems(points4) {
 
 /** Site frame from corner 1 → corner 2, and the four corners in it (millimetres). */
 export function floorFromWorld(points4, { source, notes = [] } = {}) {
-  const frame = siteFrame(points4[0], points4[1]);
+  const frame = siteFrame(points4[0], points4[1], 1, MIN_FLOOR_SPAN);
   const corners = points4.map((point, i) => {
     const s = toSite(point, frame);
     const corner = { x: mm(s.x), y: mm(s.y), z: mm(s.z) };

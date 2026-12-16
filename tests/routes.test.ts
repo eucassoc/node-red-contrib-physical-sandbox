@@ -955,6 +955,20 @@ test('a record is laid on a stage whose floor is smaller than a record may bring
   } finally { await s.close(); }
 });
 
+// 2026-12-16 (the owner): a small floor is a floor: what stands on it is written as a record (export, save)
+test('a stage whose floor is a strip of tape (6 cm by 13 cm) is exported as a record with that floor', async () => {
+  const s = await setup();
+  try {
+    const small = [{ x: 0, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0 }, { x: 0.061, y: 0, z: 0.129 }, { x: 0, y: 0, z: 0.129 }];
+    s.hub.setScene({ devices: twoRecord.equipment.devices, floor: { corners: small, edgesM: [0.061, 0.129] } } as any);
+    const r = await s.call('POST', '/physical-sandbox/record/export', { name: 'tape' });
+    assert.equal(r.status, 200, r.text);
+    const saved = JSON.parse(readFileSync(r.json.file, 'utf8'));
+    assert.deepEqual(saved.floor.corners, small);
+    assert.deepEqual(saved.markers.map((m: any) => [m.x, m.y, m.z]), [[0, 0, 0], [0.061, 0, 0]]);
+  } finally { await s.close(); }
+});
+
 // 2026-12-16 (the owner): 「開いている記録の表示を直して、保存や比べるも確かめて」
 test('a record laid on what stands (its motion alone) is saved as it stands: over it when it is one\'s own, as new based on it; then it is the record saved, no longer laid', async () => {
   const fake = await new FakePsCom().start();

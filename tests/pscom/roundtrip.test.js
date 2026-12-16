@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  siteFrame, toSite, fromSite, checkScale, clampTarget, applyMeasuredDistance, readProject,
+  siteFrame, MIN_FLOOR_SPAN, toSite, fromSite, checkScale, clampTarget, applyMeasuredDistance, readProject,
 } from '../../src/pscom/roundtrip.js';
 
 const A = { x: 1.5, y: 0, z: -2.0 };
@@ -33,6 +33,15 @@ test('toSite and fromSite round-trip', () => {
 test('markers too close together throw', () => {
   assert.throws(() => siteFrame(A, { x: 1.55, y: 0, z: -2.0 }),
     (error) => error.i18nKey === 'err.markersTooClose');
+});
+
+test('a caller may say its own least span (a floor\'s corners): the refusal names that one', () => {
+  const near = { x: A.x + 0.061, y: A.y, z: A.z };
+  const frame = siteFrame(A, near, 1, MIN_FLOOR_SPAN);
+  assert.ok(Math.abs(frame.spanM - 0.061) < 1e-9);
+  assert.throws(() => siteFrame({ x: 0, y: 0, z: 0 }, { x: 0.005, y: 0, z: 0 }, 1, MIN_FLOOR_SPAN),
+    (error) => error.i18nKey === 'err.markersTooClose' && error.i18nParams.min === MIN_FLOOR_SPAN && error.i18nParams.span === '0.01');
+  assert.equal(MIN_FLOOR_SPAN, 0.01);
 });
 
 test('returns the difference from the tape measure', () => {
