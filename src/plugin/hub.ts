@@ -79,10 +79,14 @@ export type From = 'mqtt' | 'record' | 'agent' | 'hand';
 export { realClock, type Clock };
 export type { CollisionEvent, CollisionMode, CollisionStatus };
 
-/** The record the pane opened: from PS.com (`ref` is `handle/name`) or from a file. */
+/**
+ * The record the pane opened: from PS.com (`ref` is `handle/name`) or from a file. `laid`: opened with
+ * its motion alone (「位置」 off), so `record` is what stands with that motion laid on it (lay), not the
+ * record as it was written.
+ */
 export type Opened =
-  | { ref: string; version: string; latest: string; own: boolean; record: Json }
-  | { file: string; record: Json };
+  | { ref: string; version: string; latest: string; own: boolean; record: Json; laid?: true }
+  | { file: string; record: Json; laid?: true };
 
 export interface Status {
   login: LoginStatus;
@@ -93,7 +97,7 @@ export interface Status {
   /** How many state messages the stream buffer holds: the ones recordNow writes (before its 30/s thinning). */
   recorded: number;
   /** The opened record, without its content; `own` says whether it can be saved over. */
-  opened: { ref: string; version: string; own: boolean } | { file: string } | null;
+  opened: ({ ref: string; version: string; own: boolean } | { file: string }) & { laid?: true } | null;
   /** The plugin's site (its settings): 「現地をもとに戻す」 goes back to it. */
   defaultSite: string;
   /** The stream keeps no more (STREAM_MAX): later states move the panes but are not recorded. */
@@ -294,6 +298,12 @@ export interface Hub {
   exclusiveSave<T>(fn: () => Promise<T>): Promise<T>;
   /** Open a record: its scene (keeping the background), its states as the stream, and it is the opened record. */
   open(record: Json, opened: Opened): Scene;
+  /**
+   * Open a record laid on what stands (its motion alone, 「位置」 off; 2026-12-16, the owner): `record` is
+   * what stands with that motion on it. It is the opened record and its states are the stream, as open's,
+   * but **the stage is not touched**: what stands, the background, the floor and the camera stay.
+   */
+  lay(record: Json, opened: Opened): void;
   openedRecord(): Opened | null;
   /**
    * A save reached PS.com: the saved record is the opened one (what recordNow merges into). Nothing
@@ -1492,6 +1502,20 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     return shown;
   }
 
+  function lay(record: Json, source: Opened): void {
+    stopRun();
+    releaseStops();
+    opened = source;
+    openedFloor = cornersKey(scene.floor);
+    emptyStream();
+    base = record;
+    loaded = recordToMessages(record, { site: scene.site }).messages;
+    loadedAll = loaded;
+    loadedKeys = new Set(loaded.map((m) => deviceKey(m.topic)));
+    tick();
+    publishStatus();
+  }
+
   function rebase(saved: Opened): void {
     // Another flow tab was shown while the save was under way: the saved record is the opened one of
     // the tab it was saved from (its loaded states stay as they were: a save over it goes by the record)
@@ -1528,7 +1552,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
       playing: run ? { source: run.source, t: run.player.t(), duration: run.player.duration } : null,
       agentFrames: agentFramesOn(),
       recorded: recordedCount(),
-      opened: !opened ? null : 'ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file },
+      opened: !opened ? null : { ...('ref' in opened ? { ref: opened.ref, version: opened.version, own: opened.own } : { file: opened.file }), ...(opened.laid ? { laid: true as const } : {}) },
       defaultSite: settings.site,
       full: live.length >= streamMax,
       collision: {
@@ -1883,6 +1907,7 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     exclusiveSave,
     open,
     openedRecord: () => opened,
+    lay,
     rebase,
     afterSaves,
     floorIsKnown: () => openedFloor !== null && openedFloor === cornersKey(scene.floor),

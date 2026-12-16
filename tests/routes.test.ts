@@ -854,7 +854,7 @@ test('stream/play opens a record (sent, or from PS.com) and plays it to the pane
 
 // 2026-12-15: the two boxes of PS.com's 記録を開く (record-send.js), as psbx's stage hub answers them
 const moveRecord = {
-  schemaVersion: 3, frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [],
+  schemaVersion: 3, name: 'Move', frame: { frameId: 'site', up: '+Y', unit: 'm' }, markers: [],
   equipment: {
     site: { id: 'local' },
     devices: [
@@ -890,7 +890,7 @@ test('stream/play with its position alone stands the record and plays nothing; w
   } finally { await s.close(); }
 });
 
-test('stream/play with its motion alone moves what stands from where it was put, names the robots with none to move, and opens nothing', async () => {
+test('stream/play with its motion alone moves what stands from where it was put, names the robots with none to move, and opens the record as laid on what stands', async () => {
   const fake = await new FakePsCom().start();
   fake.seed('ada', 'move', '2', moveRecord, { visibility: 'public' });
   const s = await setup({ catalogBase: fake.base });
@@ -899,15 +899,26 @@ test('stream/play with its motion alone moves what stands from where it was put,
     let r = await s.call('POST', '/physical-sandbox/stream/play', { record: moveRecord, file: 'move.record.json', position: false, motion: true });
     assert.equal(r.status, 200, r.text);
     assert.deepEqual([r.json.source, r.json.count, r.json.unmatched], ['move.record.json', 2, ['scout-1']]);
-    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' }, 'the opened record stays');
+    // 2026-12-16 (the owner): the record laid is the one open (its name in 記録 ▾, 比べる's A, what a save writes)
+    assert.deepEqual(r.json.status.opened, { file: 'move.record.json', laid: true }, 'the record laid is the opened one');
     assert.deepEqual(s.hub.scene().devices.map((d) => [d.id, d.pose?.xyz]), [['arm', [0, 0, 0]], ['box', [1, 0, 0]]], 'what stands stays where it was put');
+    let opened = await s.call('GET', '/physical-sandbox/record/opened');
+    assert.deepEqual(opened.json.source, { file: 'move.record.json' });
+    assert.deepEqual(opened.json.record.equipment.devices.map((d: any) => [d.id, d.pose?.xyz]), [['arm', [0, 0, 0]], ['box', [1, 0, 0]]], '比べる\'s A: what stands, as it stands');
+    assert.deepEqual(opened.json.record.traces.map((t: any) => [t.deviceId, t.samples.length]), [['arm', 2]], 'with the motion laid on it, and none of the record stood before');
     const played = s.red.published.filter((p) => p.topic === 'ps-pane/state').map((p) => p.data.topic);
     assert.deepEqual(played, ['ps/local/arm/state'], 'left\'s motion moves the arm of the same product');
     s.clock.advance(1000);
     // played again: the record last played, on what stands
     r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true, position: false, motion: true });
     assert.deepEqual([r.json.source, r.json.count, r.json.unmatched], ['move.record.json', 2, ['scout-1']]);
-    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' });
+    assert.deepEqual(r.json.status.opened, { file: 'move.record.json', laid: true });
+    // what a save writes: what stands, the motion laid, the record's name; nothing of two.record.json
+    r = await s.call('POST', '/physical-sandbox/record/export', { name: 'laid' });
+    const saved = JSON.parse(readFileSync(r.json.file, 'utf8'));
+    assert.deepEqual(saved.equipment.devices.map((d: any) => [d.id, d.pose?.xyz]), [['arm', [0, 0, 0]], ['box', [1, 0, 0]]]);
+    assert.deepEqual(saved.traces.map((t: any) => [t.deviceId, t.samples.length]), [['arm', 2]]);
+    assert.equal(saved.name, moveRecord.name);
     // with its position it is stood
     r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true, position: true, motion: true });
     assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.opened], [4, [], { file: 'move.record.json' }]);
@@ -916,11 +927,47 @@ test('stream/play with its motion alone moves what stands from where it was put,
     await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
     r = await s.call('POST', '/physical-sandbox/stream/play', { ref: 'ada/move', position: false });
     assert.deepEqual([r.status, r.json.source, r.json.count, r.json.unmatched], [200, 'ada/move:2', 2, ['scout-1']]);
-    assert.deepEqual(r.json.status.opened, { file: 'two.record.json' });
+    assert.deepEqual(r.json.status.opened, { ref: 'ada/move', version: '2', own: false, laid: true });
+    opened = await s.call('GET', '/physical-sandbox/record/opened');
+    assert.deepEqual(opened.json.source, { ref: 'ada/move', version: '2', own: false });
+    assert.deepEqual(s.hub.scene().devices.map((d) => d.id), ['arm', 'box'], 'the stage is not stood as the record');
     // another record opened since: 再生 plays the opened one, not the one played on what stood
     s.hub.open(walkRecord, { file: 'walk.record.json', record: walkRecord });
     r = await s.call('POST', '/physical-sandbox/stream/play', { replay: true });
     assert.deepEqual([r.json.source, r.json.count], ['walk.record.json', 2]);
+  } finally { await s.close(); await fake.stop(); }
+});
+
+// 2026-12-16 (the owner): 「開いている記録の表示を直して、保存や比べるも確かめて」
+test('a record laid on what stands (its motion alone) is saved as it stands: over it when it is one\'s own, as new based on it; then it is the record saved, no longer laid', async () => {
+  const fake = await new FakePsCom().start();
+  fake.seed('ada', 'move', '2', moveRecord);
+  fake.seed('bob', 'theirs', '1', moveRecord, { visibility: 'public' });
+  const s = await setup({ catalogBase: fake.base });
+  try {
+    await s.hub.client.loginStart();
+    await s.hub.client.loginPoll();
+    await s.call('POST', '/physical-sandbox/stream/play', { record: twoRecord, file: 'two.record.json', motion: false });
+    let r = await s.call('POST', '/physical-sandbox/stream/play', { ref: 'ada/move', position: false });
+    assert.deepEqual(r.json.status.opened, { ref: 'ada/move', version: '2', own: true, laid: true });
+    // saved as new: what stands with the motion laid, based on the record laid
+    r = await s.call('POST', '/physical-sandbox/record/save', { mode: 'new', name: 'move-here' });
+    assert.deepEqual([r.json.saved, r.json.ref, r.json.version], [true, 'ada/move-here', '1'], JSON.stringify(r.json));
+    const asNew = fake.record('ada', 'move-here', '1');
+    assert.equal(asNew.basedOn, 'ada/move:2');
+    assert.deepEqual(asNew.equipment.devices.map((d: any) => [d.id, d.pose?.xyz]), [['arm', [0, 0, 0]], ['box', [1, 0, 0]]]);
+    assert.deepEqual(asNew.traces.map((t: any) => [t.deviceId, t.samples.length]), [['arm', 2]]);
+    assert.deepEqual(s.red.retained('ps-pane/status').opened, { ref: 'ada/move-here', version: '1', own: true }, 'the record saved is the opened one, as it stands');
+    // laid again and saved over: the record's next version is what stands
+    r = await s.call('POST', '/physical-sandbox/stream/play', { ref: 'ada/move', position: false });
+    r = await s.call('POST', '/physical-sandbox/record/save', { mode: 'over' });
+    assert.deepEqual([r.json.saved, r.json.ref, r.json.version, r.json.mode], [true, 'ada/move', '3', 'over'], JSON.stringify(r.json));
+    assert.deepEqual(fake.record('ada', 'move', '3').equipment.devices.map((d: any) => d.id), ['arm', 'box']);
+    assert.deepEqual(fake.record('ada', 'move', '3').traces.map((t: any) => t.deviceId), ['arm']);
+    // someone else's laid: not saved over
+    await s.call('POST', '/physical-sandbox/stream/play', { ref: 'bob/theirs', position: false });
+    r = await s.call('POST', '/physical-sandbox/record/save', { mode: 'over' });
+    assert.deepEqual([r.status, r.json.reason], [409, 'not-own']);
   } finally { await s.close(); await fake.stop(); }
 });
 
@@ -2130,7 +2177,7 @@ test('stream/play: a dataset\'s episode with both boxes goes onto a robot of its
     s.hub.setScene({ devices: s.hub.scene().devices.map((d) => (d.id === 'arm' ? { ...d, pose: { xyz: [0.3, 0.4, 0], rpy: [0, 0, 0.5] } } : d)) as any });
     let r = await s.call('POST', '/physical-sandbox/stream/play', { record: datasetRecord, file: 'lerobot/demo#3', position: true, motion: true });
     assert.equal(r.status, 200, r.text);
-    assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.opened], [2, [], { file: 'two.record.json' }]);
+    assert.deepEqual([r.json.count, r.json.unmatched, r.json.status.opened], [2, [], { file: 'lerobot/demo#3', laid: true }]);
     assert.deepEqual(s.hub.scene().devices.map((d) => [d.id, d.pose?.xyz]), [['arm', [0.3, 0.4, 0]], ['box', [1, 0, 0]]], 'the arm stays where it was put');
     // with nothing of its product standing it is stood, as before
     s.hub.setScene({ devices: [] });

@@ -112,7 +112,10 @@ test('inject → ps out plays a record, ps in → mqtt out, and mqtt in → ps o
   assert.deepEqual(out.map((m) => m.payload.joints), [{ shoulder: 0 }, { shoulder: 0.5 }]);
   assert.deepEqual(out[1]!.payload.position, [0.1, 0, 0]);
   await new Promise((done) => setTimeout(done, 200));
-  assert.equal(hub.status().recorded, 0, 'what was played, and its echoes, are not kept');
+  // 2026-12-16 (the owner): played with its motion alone, the record is opened as laid on what stands;
+  // its own two states are the stream, and their echoes through the broker are not kept again
+  assert.equal(hub.status().recorded, 2, 'the record laid, and not its echoes');
+  assert.deepEqual(hub.status().opened, { file: 'ps out', laid: true });
   hub.stop();
 
   // a robot sends the same motion live (other times): mqtt in → ps out → the stream
@@ -122,7 +125,8 @@ test('inject → ps out plays a record, ps in → mqtt out, and mqtt in → ps o
     broker.publish({ cmd: 'publish', topic: 'ps/yard/arm/state', payload: Buffer.from(JSON.stringify({ at: at0 + t * 1000, ...fields })), qos: 0, retain: false, dup: false }, () => {});
     assert.ok(i < 2);
   }
-  await until(() => (hub.status().recorded === 2 ? true : undefined), 'two states in the stream');
+  await until(() => (hub.liveBuffer().length === 2 ? true : undefined), 'two live states in the stream');
+  assert.equal(hub.status().recorded, 2, 'the live states take the place of the laid record\'s for the arm');
   assert.deepEqual(hub.streamBuffer().map((m: any) => m.payload.joints.shoulder), [0, 0.5]);
 
   // record/save writes one record to PS.com with the handed record's traces

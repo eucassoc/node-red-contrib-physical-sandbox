@@ -13,7 +13,7 @@ import { autoCatalogName, autoTitle, cleanTitle } from '../core/record-name.js';
 import { deviceStem, parseRef } from '../pscom/catalog-client.js';
 import { isTopicName } from '../pscom/state.js';
 import { boxesFor, sendPlan, sendSteps } from '../pscom/record-send.js';
-import { asVersion3, type Device } from '../core/stream.js';
+import { asVersion3, messagesToRecord, type Device } from '../core/stream.js';
 import { defaultCacheRoot, readBundleJson, type MachineRow } from '../core/machines.js';
 import { filled, Offline, Refused, SignIn, Taken, type Both } from '../core/pscom-client.js';
 import { refusalBoth, save, UNSENT_WORDS, type SaveResult } from '../core/unsent.js';
@@ -472,7 +472,18 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
         throw e;
       }
       unmatched = plan.unmatched;
-      result = hub.play(plan.record, how);
+      // The record laid is the opened one (2026-12-16, the owner: 記録 ▾ named the one stood before, 比べる
+      // took it as A, and a save wrote it and not the motion played): what stands, as the stage would write
+      // it, with the motion laid on it and the record's name
+      const stage = messagesToRecord(hub.scene(), []).record;
+      const laid: Json = {
+        ...stage,
+        ...(typeof played.record?.name === 'string' && played.record.name ? { name: played.record.name } : {}),
+        routes: (plan.record as Json | null)?.routes ?? [],
+        traces: (plan.record as Json | null)?.traces ?? [],
+      };
+      hub.lay(laid, { ...played.opened, record: laid, laid: true });
+      result = hub.play(laid, how);
     }
     lastPlayed = { ...played, openedThen: hub.openedRecord() };
     return { source: played.source, ...result, unmatched, status: hub.status() };
