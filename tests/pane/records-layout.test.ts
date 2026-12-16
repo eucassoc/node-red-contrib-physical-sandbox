@@ -59,21 +59,21 @@ test('on psbx with a record open, 再生 has under it the record, ステージ�
   } finally { await m.done(); }
 });
 
-test('with no record open and nothing recorded, 再生 stands alone, and says to open a record first', async () => {
+test('with no record open and nothing recorded, 再生 stands with ステージに送信 under it (2026-12-16), and says to open a record first', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 0 });
   try {
     await m.listed();
-    assert.deepEqual(m.order(), ['playAgain', 'myCatalog', 'publicRecords', 'openRecord']);
+    assert.deepEqual(m.order(), ['playAgain', 'check:position', 'check:motion', 'myCatalog', 'publicRecords', 'openRecord']);
     (m.menu.querySelector('[data-word="playAgain"]') as HTMLButtonElement).click();
     assert.deepEqual(m.said, [word('playOpenFirst')]);
     assert.equal(m.posted.length, 0);
   } finally { await m.done(); }
 });
 
-test('recording with no record open: only the recording and エクスポート stand under 再生', async () => {
+test('recording with no record open: ステージに送信, the recording and エクスポート stand under 再生', async () => {
   const m = mounted({ ...PSBX, opened: null, recorded: 5, can: { open: true, compare: true } });
   try {
-    assert.deepEqual(m.order(), ['playAgain', 'recording', 'clearRecording', 'exportRecord', 'openRecord']);
+    assert.deepEqual(m.order(), ['playAgain', 'check:position', 'check:motion', 'recording', 'clearRecording', 'exportRecord', 'openRecord']);
   } finally { await m.done(); }
 });
 

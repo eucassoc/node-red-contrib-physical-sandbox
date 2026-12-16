@@ -58,6 +58,11 @@ test('on Node-RED the menu has no 「記録を開く」, but 再生 and 停止 a
     assert.equal(m.shown('playAgain'), false);
     m.ui.setStatus({ recorded: 0, login: { signedIn: false, handle: null }, opened: null, playing: null });
     assert.equal(m.shown('playAgain'), true);
+    // 2026-12-16 (the owner): ステージに送信 always under 再生, so 「位置」 can be taken off before a record is opened
+    const send = m.root.querySelector('.ps-send') as HTMLElement;
+    for (let e: HTMLElement | null = send; e && e !== m.root.parentElement; e = e.parentElement) assert.equal(e.hidden, false, e.className);
+    assert.equal(send.textContent?.includes(word('sendTitle')), true);
+    assert.deepEqual([...send.querySelectorAll('input[type=checkbox]')].map((b) => (b as HTMLInputElement).name), ['position', 'motion']);
     assert.equal(m.root.querySelector('[data-word="saveSignIn"], [data-word="saveSignInPsbx"]'), null);
   } finally { m.done(); }
 });

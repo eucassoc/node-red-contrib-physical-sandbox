@@ -598,7 +598,9 @@ export function mountRecordsUi(opts: {
     againButton.hidden = Boolean(status.playing) && !paused;
     relabel(againButton, paused ? 'playResume' : 'playAgain');
     openedText.hidden = !opened && !status.site;
-    sendBlock.hidden = !opened;
+    // ステージに送信 always (2026-12-16, the owner): 「位置」 is taken off before a record is opened, or the
+    // first opening stands the record and moves what was put by hand to the record's place
+    sendBlock.hidden = false;
     collisionRow.hidden = !opened || !status.collision;
     if (status.collision) collisionSelect.value = status.collision.mode;
     recordingRow.hidden = !opened && !status.recorded;
