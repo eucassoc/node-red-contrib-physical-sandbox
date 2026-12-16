@@ -8,7 +8,10 @@
  *   `ps/<site>/<name>/event` `{at, event: 'arrived'}`; one put somewhere or turned by hand says one
  *   state (hub.onHand);
  * - the states of a record the pane plays (opened from its 記録 ▾, `stream/play`, or a `ps out`),
- *   with `from: 'record'` (hub.onPlayed). A held one (its robot stopped on a hit) is not sent.
+ *   with `from: 'record'` (hub.onPlayed). A held one (its robot stopped on a hit) is not sent;
+ * - what came into the pane from outside it (2026-12-16: whatever moved a robot in the pane comes
+ *   out here): a message a `ps out` brought (a function's, MQTT's) with `from: 'flow'`, and a state
+ *   the agent plays with `from: 'agent'` (hub.onCame), their `at` on the hub's clock.
  * They are in the hub already; sent on to a broker and back through `mqtt in` and `ps out`, they
  * are known as their echoes and not kept twice.
  *
@@ -68,7 +71,13 @@ export default function psInNode(RED: NodeAPI): void {
       node.send([{ topic: message.topic, payload: { ...message.payload }, from: 'record' }, null]);
     });
 
-    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); tab?.leave(); });
+    // What a ps out or the agent brought into the pane on the first output, marked `from: 'flow'` or `from: 'agent'` (an older hub has no onCame)
+    const stopCame = hubOf()?.onCame?.((message) => {
+      if (!shown()) return;
+      node.send([{ topic: message.topic, payload: { ...message.payload }, from: message.from }, null]);
+    });
+
+    node.on('close', () => { stopHearing?.(); stopHand?.(); stopPlayed?.(); stopCame?.(); tab?.leave(); });
   }
   RED.nodes.registerType('ps in', PsIn);
 }

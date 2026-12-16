@@ -5,7 +5,8 @@
     <li>What the pane gives out
       <p>What the hand does in the pane, with <code>from: "pane"</code>: a robot driven to a floor click sends <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> <code>{ at, type: "mover", position, yaw }</code> ten times a second, then <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> <code>{ at, event: "arrived" }</code>; one put somewhere or turned sends one state.</p>
       <p>The states of a record the pane plays (opened from <b>Record ▾</b>, or sent to <code>ps out</code>), with <code>from: "record"</code>: <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> as they are shown. The state of a robot a stop holds is not sent.</p>
-      <p>Sent on to a broker and back through <code>mqtt in</code> and <code>ps out</code>, these move the pane but are not recorded twice.</p>
+      <p>What came into the pane from outside it: a message sent to <code>ps out</code> (from a <code>function</code> node, MQTT and so on) with <code>from: "flow"</code>, and a state an agent (MCP) plays with <code>from: "agent"</code>. Their <code>at</code> is the time the pane took them. So whatever moves a robot in the pane comes out here, and <code>msg.from</code> says what moved it.</p>
+      <p>Sent on to a broker and back through <code>mqtt in</code> and <code>ps out</code>, these move the pane but are not recorded twice, and this node does not send them again (a <code>ps in</code> wired to a <code>ps out</code> stops after one round).</p>
     </li>
     <li>Hits and clears
       <dl class="message-properties">

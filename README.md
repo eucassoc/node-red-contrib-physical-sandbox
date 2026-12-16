@@ -239,9 +239,12 @@ first one (taken again when `at` goes back or drifts from the time it comes by m
 
 `ps in` has no input, as `mqtt in`; wire it to `mqtt out` or a `debug` node. Its first output sends, as
 `ps/<site>/<id>/<kind>` messages, what the hand does in the pane (a robot driven to a floor click, put somewhere
-or turned; `msg.from = "pane"`, see above) and the states of a record the pane plays (`msg.from = "record"`;
-the state of a robot a stop holds is not sent). Sent on to a broker and back through `mqtt in` and `ps out`,
-they move the robots but are not recorded twice. Their site is the pane's (the site of the scene it shows);
+or turned; `msg.from = "pane"`, see above), the states of a record the pane plays (`msg.from = "record"`;
+the state of a robot a stop holds is not sent), and what came into the pane from outside it: a message sent to
+`ps out` (from a `function` node, MQTT and so on; `msg.from = "flow"`) and a state an agent plays
+(`msg.from = "agent"`). So whatever moves a robot in the pane comes out of `ps in`, and `msg.from` says what moved
+it. Sent on to a broker and back through `mqtt in` and `ps out`, they move the robots but are not recorded twice,
+and `ps in` does not send them again. Their site is the pane's (the site of the scene it shows);
 `ps in` has no site setting. It sends only what belongs to the scene of its tab of the pane, while that tab is shown.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with

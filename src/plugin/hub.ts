@@ -17,7 +17,7 @@
  *   save then writes only what came in after. What a play sends (`record`) is never kept: the
  *   record is in the buffer already, so half a play, a faster one or a loop leave it as it was.
  *   Nor is its echo: a live state with the topic and `at` of a state the hub's own play gave out
- *   (`onPlayed`) or the hand made, in the last 30 s (`ps in` → `mqtt out` → broker → `mqtt in` →
+ *   (`onPlayed`), the hand made, or a `ps in` sent on from a `ps out` or the agent (`onCame`), in the last 30 s (`ps in` → `mqtt out` → broker → `mqtt in` →
  *   `ps out`), moves the panes but is not kept.
  * - The latest state of every device, so that a pane opened late shows what the others show.
  *
@@ -371,6 +371,15 @@ export interface Hub {
    */
   onPlayed(listener: (message: { topic: string; payload: Json }) => void): () => void;
   /**
+   * Hear each message that came into the scene from outside the pane, as `ps in` sends them on
+   * (2026-12-16: whatever moved a robot in the pane comes out of `ps in`): one a `ps out` brought
+   * (`from: 'flow'`, its `at` on the hub's clock) and one the agent plays (`from: 'agent'`, at the
+   * time it is shown). A held one, another site's and an invalid one are not heard. Each is noted so
+   * that it coming back (a `ps in` wired to a `ps out`, or through a broker) is known as its echo:
+   * shown, but neither kept twice nor heard again. Returns the function that stops hearing.
+   */
+  onCame(listener: (message: { topic: string; payload: Json; from: 'flow' | 'agent' }) => void): () => void;
+  /**
    * The folders the trials are read from (trials.ts): `<userDir>/physical-sandbox/trials` first,
    * then each deployed `ps trial` node's folder, each once, in the order the nodes told it.
    */
@@ -614,6 +623,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   const handListeners = new Set<(message: { topic: string; payload: Json }) => void>();
   /** The listeners of the hub's own play (onPlayed). */
   const playedListeners = new Set<(message: { topic: string; payload: Json }) => void>();
+  /** The listeners of what came in from outside the pane (onCame). */
+  const cameListeners = new Set<(message: { topic: string; payload: Json; from: 'flow' | 'agent' }) => void>();
 
   /** The outside name a device's states go under: its name in `names`, else in `streamNames`, else its id when that names it. */
   function nameOfDevice(id: string): string | null {
@@ -771,6 +782,8 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     }
     publish(STATE_TOPIC, { ...message, from }, false);
     if (topic.kind === 'state') scheduleTick();
+    if (from === 'mqtt' && !echo) sayCame(message, 'flow');
+    else if (from === 'agent') sayCame({ ...message, at: clock.now() }, 'agent');
     why = { ok: true };
     if (topic.kind === 'state' && deviceIdOf(topic.id) === undefined) why = { ok: true, warning: { reason: 'no-device', name: topic.id } };
     else if (topic.kind === 'state' && from === 'mqtt' && run?.topics.has(message.topic)) {
@@ -953,6 +966,15 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     if (message) notePlayed(message);
     for (const listener of playedListeners) {
       try { listener({ topic: raw.topic, payload: { ...raw.payload } }); } catch { /* a listener's fault stays its own */ }
+    }
+  }
+
+  /** A message that came in from outside the pane, to `onCame` (noted for its echo when anyone hears it). */
+  function sayCame(message: Message, from: 'flow' | 'agent'): void {
+    if (!cameListeners.size) return;
+    notePlayed(message);
+    for (const listener of cameListeners) {
+      try { listener({ topic: message.topic, payload: { ...message.payload, at: message.at }, from }); } catch { /* a listener's fault stays its own */ }
     }
   }
 
@@ -1943,6 +1965,10 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     onPlayed(listener) {
       playedListeners.add(listener);
       return () => { playedListeners.delete(listener); };
+    },
+    onCame(listener) {
+      cameListeners.add(listener);
+      return () => { cameListeners.delete(listener); };
     },
     close,
   };

@@ -22,6 +22,7 @@ function stubHub(opts: { clock?: ReturnType<typeof fakeClock>; client?: unknown;
   const listeners = new Set<(event: any) => void>();
   const handListeners = new Set<(message: any) => void>();
   const playedListeners = new Set<(message: any) => void>();
+  const cameListeners = new Set<(message: any) => void>();
   return {
     pushed,
     listeners,
@@ -37,6 +38,12 @@ function stubHub(opts: { clock?: ReturnType<typeof fakeClock>; client?: unknown;
       return () => { playedListeners.delete(listener); };
     },
     played(message: any) { for (const listener of playedListeners) listener(message); },
+    cameListeners,
+    onCame(listener: (message: any) => void) {
+      cameListeners.add(listener);
+      return () => { cameListeners.delete(listener); };
+    },
+    came(message: any) { for (const listener of cameListeners) listener(message); },
     onEvent(listener: (event: any) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -106,6 +113,28 @@ test('ps in sends the states of a record the pane plays on its first output, as 
   assert.deepEqual(olderOut.map((m) => m.topic), ['ps/local/arm/state'], 'the site an older flow set is not a filter any more');
   await helper.unload();
   assert.equal(hub.playedListeners.size, 0, 'a node that is closed stops hearing');
+});
+
+test('ps in sends what a ps out or the agent brought into the pane on its first output, marked from: flow or from: agent', async () => {
+  const hub = stubHub();
+  await helper.load(withHub(hub), [
+    { id: 'in', type: 'ps in', name: '', wires: [['out'], ['events']] },
+    { id: 'out', type: 'helper' }, { id: 'events', type: 'helper' },
+  ]);
+  const out = collect('out');
+  const events = collect('events');
+  const state = { topic: 'ps/local/scout-1/state', payload: { at: 1000, position: [1, 2, 0], yaw: 0.5 }, from: 'flow' };
+  hub.came(state);
+  hub.came({ topic: 'ps/local/scout-1/state', payload: { at: 1100, position: [1, 3, 0] }, from: 'agent' });
+  await settle();
+  assert.deepEqual(out.map((m) => ({ topic: m.topic, payload: m.payload, from: m.from })), [
+    { topic: 'ps/local/scout-1/state', payload: { at: 1000, position: [1, 2, 0], yaw: 0.5 }, from: 'flow' },
+    { topic: 'ps/local/scout-1/state', payload: { at: 1100, position: [1, 3, 0] }, from: 'agent' },
+  ]);
+  assert.notEqual(out[0].payload, state.payload, 'the node sends a copy of the payload');
+  assert.equal(events.length, 0);
+  await helper.unload();
+  assert.equal(hub.cameListeners.size, 0, 'a node that is closed stops hearing');
 });
 
 test('ps in takes no input: a message sent to it reaches neither the hub nor its outputs, and it says nothing', async () => {

@@ -5,7 +5,8 @@
     <li>ペインが出すもの
       <p>ペインで手で動かしたこと（<code>from: "pane"</code> 付き）。床のクリックで走らせたロボットは、走っている間 1 秒に 10 回 <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> の <code>{ at, type: "mover", position, yaw }</code> を、着いたら <code>ps/&lt;site&gt;/&lt;id&gt;/event</code> の <code>{ at, event: "arrived" }</code> を送ります。置き直したり向きを変えたりしたときは、state を 1 つ送ります。</p>
       <p>ペインが再生している記録の動き（<b>「記録 ▾」</b>で開いた記録や、<code>ps out</code> に送った記録。<code>from: "record"</code> 付き）。表示した <code>ps/&lt;site&gt;/&lt;id&gt;/state</code> を送ります。「止める」で止まっているロボットの state は送りません。</p>
-      <p>これらをブローカーに送り、<code>mqtt in</code> と <code>ps out</code> で戻しても、画面は動きますが記録には二重に残りません。</p>
+      <p>ペインの外から入ってきたもの。<code>ps out</code> に送ったメッセージ（<code>function</code> ノードや MQTT など）は <code>from: "flow"</code> 付き、エージェント（MCP）が動かした state は <code>from: "agent"</code> 付きです。<code>at</code> は、ペインが受け取った時刻です。つまり、ペインのロボットを動かしたものは、何がきっかけでもここから出ます。何が動かしたかは <code>msg.from</code> で分かります。</p>
+      <p>これらをブローカーに送り、<code>mqtt in</code> と <code>ps out</code> で戻しても、画面は動きますが記録には二重に残らず、このノードからもう一度は送りません（<code>ps in</code> を <code>ps out</code> につないでも 1 回で止まります）。</p>
     </li>
     <li>衝突したとき・離れたとき
       <dl class="message-properties">

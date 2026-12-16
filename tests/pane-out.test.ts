@@ -47,7 +47,7 @@ test('onPlayed hears each state the hub\'s own play shows, as MQTT\'s messages; 
   assert.deepEqual(heard.map((m) => m.topic), ['ps/local/a/state', 'ps/local/a/state']);
   assert.deepEqual(heard.map((m) => m.payload.position[0]), [0, 0.5]);
   assert.ok(heard.every((m) => typeof m.payload.at === 'number'));
-  // a live state is not the hub's play: not heard
+  // a live state is not the hub's play: onPlayed does not hear it (onCame does)
   hub.push({ topic: 'ps/local/b/state', payload: { at: 1, position: [3, 1, 0] } }, 'mqtt');
   assert.equal(heard.length, 2);
   stop();
@@ -66,6 +66,67 @@ test('a state the hub\'s play gave out that comes back through a broker moves th
   const recorded = hub.status().recorded;
   for (const m of heard) hub.push({ topic: m.topic, payload: { ...m.payload } }, 'mqtt');
   assert.equal(hub.status().recorded, recorded, 'the echoes are not kept');
+  hub.close();
+});
+
+test('onCame hears each state a ps out brings in, on the hub\'s clock and marked from: flow; a held one, another site\'s and an invalid one are not heard', async () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  const stop = hub.onCame((m) => heard.push(m));
+  clock.advance(5000);
+  hub.take({ topic: 'ps/local/a/state', payload: { at: 100, position: [1, 0, 0], yaw: 0 } }, 'mqtt', { source: 'out1' });
+  hub.push({ topic: 'ps/yard/a/state', payload: { at: 200, position: [1, 0, 0] } }, 'mqtt');
+  hub.push({ topic: 'nothing', payload: {} }, 'mqtt');
+  assert.deepEqual(heard, [{ topic: 'ps/local/a/state', payload: { at: 5000, position: [1, 0, 0], yaw: 0 }, from: 'flow' }]);
+  // a robot a stop holds takes nothing: not heard
+  hub.useBundles(async () => ({ dimensions: { lengthM: 0.89, widthM: 0.58, heightM: 0.353 } }));
+  await hub.sizesReady();
+  hub.setCollisionMode('stopRobot');
+  hub.useLiveSource('out1');
+  clock.advance(100);
+  hub.take({ topic: 'ps/local/a/state', payload: { at: 300, position: [2.5, 0, 0], yaw: 0 } }, 'mqtt', { source: 'out1' });
+  assert.equal(hub.status().collision.stopped.length, 1);
+  assert.equal(heard.length, 1, 'the held state is not heard');
+  stop();
+  hub.setCollisionMode('off');
+  hub.push({ topic: 'ps/local/b/state', payload: { at: 400, position: [3, 1, 0] } }, 'mqtt');
+  assert.equal(heard.length, 1, 'no more once stopped hearing');
+  hub.close();
+});
+
+test('a state onCame gave out that comes back (ps in wired to ps out, or through a broker) moves the panes once more but is neither heard again nor kept twice', () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  // the loop itself: what is heard goes straight back in
+  hub.onCame((m) => { heard.push(m); hub.push({ topic: m.topic, payload: { ...m.payload } }, 'mqtt'); });
+  clock.advance(5000);
+  hub.push({ topic: 'ps/local/a/state', payload: { at: 100, position: [1, 0, 0] } }, 'mqtt');
+  clock.advance(100);
+  hub.push({ topic: 'ps/local/a/state', payload: { at: 200, position: [1.1, 0, 0] } }, 'mqtt');
+  assert.deepEqual(heard.map((m) => m.payload.position[0]), [1, 1.1], 'each state heard once');
+  assert.equal(hub.status().recorded, 2, 'the echoes are not kept');
+  hub.close();
+});
+
+test('with no one hearing, live states are not noted: the same topic and at twice are both kept', () => {
+  const { hub } = setup();
+  hub.push({ topic: 'ps/local/a/state', payload: { at: 100, position: [1, 0, 0] } }, 'mqtt');
+  hub.push({ topic: 'ps/local/a/state', payload: { at: 100, position: [1.1, 0, 0] } }, 'mqtt');
+  assert.equal(hub.status().recorded, 2);
+  hub.close();
+});
+
+test('onCame hears the states the agent plays, marked from: agent', async () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  hub.onCame((m) => heard.push(m));
+  hub.playMessages([
+    { topic: 'ps/local/a/state', payload: { at: 0, position: [0, 0, 0], yaw: 0 } },
+    { topic: 'ps/local/a/state', payload: { at: 500, position: [0.5, 0, 0], yaw: 0 } },
+  ]);
+  await playOut(clock);
+  assert.deepEqual(heard.map((m) => [m.topic, m.from, m.payload.position[0]]), [['ps/local/a/state', 'agent', 0], ['ps/local/a/state', 'agent', 0.5]]);
+  assert.ok(heard.every((m) => typeof m.payload.at === 'number'));
   hub.close();
 });
 
