@@ -644,7 +644,7 @@ test('bundle files: a local file is served, anything outside the bundle is not; 
 test('place takes a height: a robot\'s feet at it, a box half its own height above it; none is 0; a move with one takes it', async () => {
   const local = tmp();
   makeBundle(join(local, 'myarm'), 'myarm');
-  makeBundle(join(local, 'crate'), 'crate', { kind: 'object', dimensions: { length: 0.6, width: 0.4, height: 0.3 } });
+  makeBundle(join(local, 'crate'), 'crate', { kind: 'object', links: {}, dimensions: { length: 0.6, width: 0.4, height: 0.3 } });
   const s = await setup({ localDirs: [local] });
   try {
     let r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 2, 0.74] });
@@ -662,11 +662,24 @@ test('place takes a height: a robot\'s feet at it, a box half its own height abo
   } finally { await s.close(); }
 });
 
+test('an object whose bundle draws something is placed as its own shape, as PS.com places it; one that draws nothing is a box of its size', async () => {
+  const local = tmp();
+  makeBundle(join(local, 'statue'), 'statue', { kind: 'object', dimensions: { lengthM: 10.3, widthM: 6.8, heightM: 4.3 } });
+  makeBundle(join(local, 'block'), 'block', { kind: 'object', links: {}, dimensions: { lengthM: 1.2, widthM: 0.8, heightM: 0.5 } });
+  const s = await setup({ localDirs: [local] });
+  try {
+    let r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'statue', xyz: [1, 2] });
+    assert.deepEqual(r.json.device, { id: 'statue-1', product: 'statue', owner: 'viewer', parent: 'site', pose: { xyz: [1, 2, 0], rpy: [0, 0, 0] } }, 'no box: the pane draws its bundle, standing on the floor');
+    r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'block', xyz: [0, 0] });
+    assert.deepEqual([r.json.device.type, r.json.device.shape, r.json.device.pose.xyz], ['item', { sizeM: [1.2, 0.8, 0.5] }, [0, 0, 0.25]], 'the size as bundle.json writes it (lengthM, widthM, heightM)');
+  } finally { await s.close(); }
+});
+
 test('place adds robots and boxes with ids <name>-<n>; placing an id again moves it; remove takes it away', async () => {
   const local = tmp();
   makeBundle(join(local, 'myarm'), 'myarm');
-  makeBundle(join(local, 'crate'), 'crate', { kind: 'object', dimensions: { length: 0.6, width: 0.4, height: 0.3 } });
-  makeBundle(join(local, 'pallet'), 'pallet', { kind: 'object' });
+  makeBundle(join(local, 'crate'), 'crate', { kind: 'object', links: {}, dimensions: { length: 0.6, width: 0.4, height: 0.3 } });
+  makeBundle(join(local, 'pallet'), 'pallet', { kind: 'object', links: {} });
   const s = await setup({ localDirs: [local] });
   try {
     let r = await s.call('POST', '/physical-sandbox/scene/place', { product: 'myarm', xyz: [1, 2, 5], yaw: 0.5 });

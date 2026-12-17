@@ -128,13 +128,22 @@ export class Answer extends Error {
   }
 }
 
-/** [length, width, height] from a bundle's `dimensions` (an array or {length,width,height}/{x,y,z}), as PS.com's catalog reads it. */
+/**
+ * [length, width, height] from a bundle's `dimensions`: {lengthM,widthM,heightM} (what psbx and
+ * PS.com's page write), an array, or {length,width,height}/{x,y,z}.
+ */
 function dimensionsOf(bundle: unknown): [number, number, number] | null {
   const own = isObject(bundle) ? bundle.dimensions : undefined;
   const numbers = (list: unknown[]) => (list.length === 3 && list.every((n) => finite(n) && (n as number) > 0) ? list as [number, number, number] : null);
   if (Array.isArray(own)) return numbers(own);
-  if (isObject(own)) return numbers([own.length ?? own.x, own.width ?? own.y, own.height ?? own.z].map(Number));
+  if (isObject(own)) return numbers([own.lengthM ?? own.length ?? own.x, own.widthM ?? own.width ?? own.y, own.heightM ?? own.height ?? own.z].map(Number));
   return null;
+}
+
+/** Whether a bundle draws anything: a link with a visual. The pane draws such a thing by its bundle, as a robot. */
+function drawn(bundle: unknown): boolean {
+  const links = isObject(bundle) ? bundle.links : undefined;
+  return isObject(links) && Object.values(links).some((link) => isObject(link) && Array.isArray(link.visuals) && link.visuals.length > 0);
 }
 
 /** A small cache of the catalog's manifests and bundle.json files (a version never changes), by ref. */
@@ -253,8 +262,10 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     const height = given ? xyz[2] as number : null;
     const turn = finite(yaw) ? yaw : 0;
 
-    // An object of the catalog is an item: a box of its own size (bundle.json's dimensions), else
-    // 0.2 m; a robot found nowhere is refused. Asked before the scene is read: from reading it to
+    // An object whose bundle draws something stands as its own shape, as PS.com places one (a
+    // device with no type: the pane draws its bundle). Only an object that draws nothing, or whose
+    // bundle cannot be read, is an item: a box of its own size (bundle.json's dimensions), else
+    // 0.2 m. A robot found nowhere is refused. Asked before the scene is read: from reading it to
     // setScene nothing may wait, or two places at once (or a record opened meanwhile) would write
     // over each other
     const moving = id !== undefined && hub.scene().devices.some((d) => d.id === id);
@@ -298,7 +309,7 @@ export function createActions(hub: Hub, opts: ActionOptions = {}): Actions {
     }
 
     // A box is drawn centred on its pose (PS.com devices/view.js): half its height up, it stands on the floor
-    const sizeM = kind === 'object' ? dimensionsOf(bundle) ?? [0.2, 0.2, 0.2] : null;
+    const sizeM = kind === 'object' && !drawn(bundle) ? dimensionsOf(bundle) ?? [0.2, 0.2, 0.2] : null;
     const device: Device = {
       id: newId, product, owner: 'viewer', parent: 'site',
       pose: { xyz: [xyz[0], xyz[1], (height ?? 0) + (sizeM ? sizeM[2] / 2 : 0)], rpy: [0, 0, turn] },

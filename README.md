@@ -121,7 +121,8 @@ recording).
   1 m grid with no floor) over the picture. With no background the grid is always shown.
 - **Robots.** "Place…" lists the robots of three places: the PS.com catalog, the psbx cache
   (`~/.cache/physical-sandbox`) and local folders (below). Choose one, then click the floor to place it there.
-  Without a connection to PS.com, only the robots on this computer are listed.
+  An object of the catalog is placed in its registered shape at its real size too, as on PS.com (only one with
+  no shape to draw becomes a box of its size). Without a connection to PS.com, only the robots on this computer are listed.
 - **Lists.** Signed in to PS.com ("Sign in to PS.com" in the bar), "Place…" is your PS.com lists, each a heading over the robots and
   things in it (the lists are made on PS.com: "Add to a list" on each catalog page, and `/catalog/me`), then
   "Folders on this computer". Signed out or offline, it lists everything by where it comes from, as before lists.
