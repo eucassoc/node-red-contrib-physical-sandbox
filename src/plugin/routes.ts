@@ -23,7 +23,7 @@ import {
   contentTypeOf, fetchCatalogBundleFile, listMachines, resolveBundle, resolveListed, serveBundleFile,
 } from '../core/machines.js';
 import { isRecordRef, Offline, Refused, SignIn } from '../core/pscom-client.js';
-import { removeCopy } from '../core/unsent.js';
+import { pending, removeCopy } from '../core/unsent.js';
 import { isFileBackground, type Scene } from '../core/stream.js';
 import { checkCamera, checkFixedSite } from '../core/scene-camera.js';
 import { backgroundKind, KIND_HEAD_BYTES, mediaKind, type BackgroundKind } from '../core/background-kind.js';
@@ -788,6 +788,17 @@ export function registerRoutes(RED: any, hub: Hub, opts: RouteOptions): void {
   }));
 
   app.post(`${P}/unsent/send`, write, handle(async (req, res) => { res.json(await hub.sendUnsent()); }));
+
+  // 「ダウンロード」 on a red line (2026-12-23, growth pending 39): the kept copy as it would have gone, to
+  // take out of `<userDir>` (a local robot's record goes up with psbx push). The name is matched against the copies, never used as a path
+  app.get(`${P}/unsent/record`, read, handle((req, res) => {
+    const name = typeof req.query?.name === 'string' ? req.query.name : '';
+    const copy = pending(hub.dirs.unsent).find((p) => p.name === name);
+    let record: unknown;
+    try { record = copy ? JSON.parse(readFileSync(join(hub.dirs.unsent, `${copy.name}.record.json`), 'utf8')) : undefined; } catch { /* gone meanwhile */ }
+    if (!copy || record === undefined) throw new Answer(404, WORDS.noUnsent, 'no-unsent');
+    res.set('Cache-Control', 'no-store').json({ name: copy.name, file: `${copy.name}.record.json`, record });
+  }));
 
   // 「取り除く」 on a red line: that kept copy's two files, not while a save or a send is under way
   app.post(`${P}/unsent/remove`, write, jsonBody, handle(async (req, res) => {

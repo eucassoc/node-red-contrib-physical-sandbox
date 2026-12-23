@@ -128,6 +128,7 @@ test('reads ask for flows.read and everything that changes something for flows.w
       ['POST', '/physical-sandbox/record/export', 'flows.write'],
       ['POST', '/physical-sandbox/unsent/send', 'flows.write'],
       ['POST', '/physical-sandbox/unsent/remove', 'flows.write'],
+      ['GET', '/physical-sandbox/unsent/record', 'flows.read'],
       ['POST', '/physical-sandbox/login/start', 'flows.write'],
       ['GET', '/physical-sandbox/login/poll', 'flows.write'],
     ];
@@ -1074,7 +1075,7 @@ test('saving: signed out keeps an unsent copy; after signing in it is sent; new,
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.saved, false);
     assert.equal(r.json.unsent, 'walk');
-    assert.deepEqual(s.red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new', title: '歩く' }]);
+    assert.deepEqual(s.red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new', title: '歩く', file: join(s.hub.dirs.unsent, 'walk.record.json') }]);
 
     // signing in sends what was kept
     r = await s.call('POST', '/physical-sandbox/login/start');
@@ -1127,8 +1128,36 @@ test('a record naming a robot only this machine has is kept, not sent', async ()
     const r = await s.call('POST', '/physical-sandbox/record/save', { mode: 'new', name: 'mine' });
     assert.deepEqual([r.json.saved, r.json.code, r.json.unsent], [false, 'local-machine', 'mine']);
     assert.match(r.json.reason, /手元のロボット myarm/);
+    assert.match(r.json.reason, /psbx push/);
     assert.equal(fake.calls.some((c) => c.method === 'PUT'), false);
+    // the red line says which robot keeps it here and where it is (growth pending 39)
+    const [line] = s.red.retained('ps-pane/status').unsent;
+    assert.deepEqual([line.name, line.local, line.file], ['mine', ['myarm'], join(s.hub.dirs.unsent, 'mine.record.json')]);
+    // and it can be taken out as it would have gone
+    const got = await s.call('GET', '/physical-sandbox/unsent/record?name=mine');
+    assert.equal(got.status, 200, got.text);
+    assert.equal(got.json.file, 'mine.record.json');
+    assert.deepEqual(got.json.record.equipment.devices.map((d: any) => d.product), ['myarm']);
+    assert.deepEqual(got.json.record, JSON.parse(readFileSync(line.file, 'utf8')));
   } finally { await s.close(); await fake.stop(); }
+});
+
+test('unsent/record gives one kept copy by its name only: another name or a path is 404', async () => {
+  const s = await setup();
+  try {
+    await s.call('POST', '/physical-sandbox/stream/play', { record: walkRecord });
+    await s.call('POST', '/physical-sandbox/record/save', { mode: 'new', name: 'kept' });
+    let r = await s.call('GET', '/physical-sandbox/unsent/record?name=kept');
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.name, 'kept');
+    assert.equal(s.red.retained('ps-pane/status').unsent[0].local, undefined, 'no local robot, none said');
+    for (const name of ['other', '../scene', '', 'kept.record.json']) {
+      r = await s.call('GET', `/physical-sandbox/unsent/record?name=${encodeURIComponent(name)}`);
+      assert.equal(r.status, 404, name);
+      assert.equal(r.json.error, WORDS.noUnsent);
+    }
+    assert.equal(PANE_WORDS.downloadUnsent.ja, 'ダウンロード');
+  } finally { await s.close(); }
 });
 
 test('unsent/send sends the kept copies', async () => {

@@ -326,7 +326,7 @@ test('a kept copy shows in the status as unsent', () => {
   writeFileSync(join(dir, 'walk.record.json'), '{}');
   writeFileSync(join(dir, 'walk.send.json'), JSON.stringify({ ref: 'walk', mode: 'new', base: null }));
   const { red } = setup(userDir);
-  assert.deepEqual(red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new' }]);
+  assert.deepEqual(red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new', file: join(dir, 'walk.record.json') }]);
   assert.ok(existsSync(join(dir, 'walk.send.json')));
 });
 
@@ -378,7 +378,7 @@ test('the status keeps the unsent list and the login it last read, until it is t
   assert.equal(red.retained('ps-pane/status').recorded, 1);
   assert.deepEqual(red.retained('ps-pane/status').unsent, [], 'no file is read for a status about the stream');
   hub.refreshStatus();
-  assert.deepEqual(red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new' }]);
+  assert.deepEqual(red.retained('ps-pane/status').unsent, [{ name: 'walk', ref: 'walk', mode: 'new', file: join(dir, 'walk.record.json') }]);
 });
 
 test('a scene\'s background name with a path separator or .. is not taken', () => {

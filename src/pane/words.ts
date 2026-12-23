@@ -279,6 +279,10 @@ export const WORDS = {
   exported: { ja: 'エクスポートしました: {file}', en: 'Exported: {file}' },
   unsent: { ja: 'PS.com 未保存: {name}', en: 'Not on PS.com: {name}' },
   unsentTitled: { ja: 'PS.com 未保存: {title}（{name}）', en: 'Not on PS.com: {title} ({name})' },
+  // A copy naming a robot only this computer has never goes as it is (2026-12-23, growth pending 39)
+  unsentLocal: { ja: '（手元のロボット {robots} を使うため、psbx push で上げてください）', en: ' (it uses the robot {robots} of this computer: upload it with psbx push)' },
+  downloadUnsent: { ja: 'ダウンロード', en: 'Download' },
+  downloadedUnsent: { ja: '{name} をダウンロードしました', en: '{name} was downloaded' },
   resend: { ja: '再送信する', en: 'Send again' },
   resent: { ja: '{n} 件を送信しました', en: '{n} sent' },
   removeUnsentAsk: { ja: '{name} をこのパソコンから取り除きます。PS.com には保存されていません。よろしいですか', en: 'Remove {name} from this computer? It is not on PS.com' },

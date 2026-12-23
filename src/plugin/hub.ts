@@ -16,9 +16,9 @@
  *   Emptying the stream (「記録を空にする」, another site) lets the opened record's traces go too: a
  *   save then writes only what came in after. What a play sends (`record`) is never kept: the
  *   record is in the buffer already, so half a play, a faster one or a loop leave it as it was.
- *   Nor is its echo: a live state with the topic and `at` of a state the hub's own play gave out
+ *   Nor is its echo: a live state with the topic, the `at` and the content of a state the hub's own play gave out
  *   (`onPlayed`), the hand made, or a `ps in` sent on from a `ps out` or the agent (`onCame`), in the last 30 s (`ps in` → `mqtt out` → broker → `mqtt in` →
- *   `ps out`), moves the panes but is not kept.
+ *   `ps out`), moves the panes but is not kept. One with the same topic and `at` that says something else is kept.
  * - The latest state of every device, so that a pane opened late shows what the others show.
  *
  * Panes hear the hub through `RED.comms`: `ps-pane/scene` (retained, the whole scene),
@@ -50,6 +50,7 @@
  * it is neither drawn nor kept. `scene.json` stays the scene shown; the tabs, their names, the
  * parked scenes and which tab is shown are kept in `pane-tabs.json` beside it.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { checkFixedSite } from '../core/scene-camera.js';
@@ -57,7 +58,7 @@ import { applyState, decode, isTopicName, newStore, parseTopic } from '../pscom/
 import {
   asVersion3, backgroundOfAnchor, isFileBackground, DEVICE_TRACE_MIN_GAP_MS, mergeStreamInto, messagesToRecord, recordToMessages, type Device, type Message, type Scene,
 } from '../core/stream.js';
-import { PsComClient, tokenFileIn, type LoginStatus } from '../core/pscom-client.js';
+import { localProducts, PsComClient, tokenFileIn, type LoginStatus } from '../core/pscom-client.js';
 import { pending, sendAll, unsentDirIn, type SendAllResult, type Sender, type SentCopy } from '../core/unsent.js';
 import { isLocalMachine } from '../core/machines.js';
 import { createPlayer, realClock, type Clock, type Player } from '../core/player.js';
@@ -91,7 +92,11 @@ export type Opened =
 export interface Status {
   login: LoginStatus;
   /** `title`: the name the record's person gave it, when it is not the file's name. */
-  unsent: { name: string; ref: string; mode: 'new' | 'over'; title?: string }[];
+  /**
+   * The copies kept on this computer: `local`, the robots only this computer has that a copy names (it
+   * never goes to PS.com as it is), and `file`, where it is (2026-12-23, growth pending 39).
+   */
+  unsent: { name: string; ref: string; mode: 'new' | 'over'; title?: string; local?: string[]; file: string }[];
   playing: { source: string; t: number; duration: number } | null;
   agentFrames: boolean;
   /** How many state messages the stream buffer holds: the ones recordNow writes (before its 30/s thinning). */
@@ -428,6 +433,19 @@ export class Busy extends Error {
 }
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** JSON with every object's keys in order, so that the same content reads the same whatever order its keys came in. */
+function sortedJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(sortedJson).join(',')}]`;
+  if (isObject(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** What a state says besides its `at`, short: an echo is known by it (with its topic and `at`). */
+export function contentKey(payload: Json): string {
+  const { at: _at, ...rest } = payload;
+  return createHash('sha1').update(sortedJson(rest)).digest('base64');
+}
 const isPoint = (c: unknown): boolean => isObject(c) && ['x', 'y', 'z'].every((k) => Number.isFinite(c[k]));
 const nameTable = (v: unknown): Record<string, string> =>
   isObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, id]) => isTopicName(k) && typeof id === 'string')) : {};
@@ -830,9 +848,14 @@ export function createHub(RED: any, opts: HubOptions): Hub {
     keep(at === undefined ? message : { ...message, payload: { ...message.payload, at }, at }, from);
   }
 
-  /** The states played lately (`topic` and `at`) and until when an echo of each is known, oldest first. */
+  /**
+   * The states played lately (`topic`, `at` and what they say) and until when an echo of each is known,
+   * oldest first. An echo says what its state said: a state with the same topic and `at` that says
+   * something else (a function that changed it, a real robot answering with the `at` it was sent) is
+   * a state of its own, and kept (2026-12-23, growth pending 34).
+   */
   const played = new Map<string, number>();
-  const playedKey = (m: Message) => `${m.topic}\n${m.at}`;
+  const playedKey = (m: Message) => `${m.topic}\n${m.at}\n${contentKey(m.payload)}`;
 
   function notePlayed(m: Message): void {
     const now = clock.now();
@@ -1605,9 +1628,16 @@ export function createHub(RED: any, opts: HubOptions): Hub {
   let loginHeld: LoginStatus = { signedIn: false, handle: null };
   function readHeld(): void {
     unsentHeld = pending(dirs.unsent).map(({ name, ref, mode }) => {
-      let title: unknown;
-      try { title = JSON.parse(readFileSync(join(dirs.unsent, `${name}.record.json`), 'utf8'))?.name; } catch { /* told by its file name */ }
-      return { name, ref, mode, ...(typeof title === 'string' && title && title !== name ? { title } : {}) };
+      const file = join(dirs.unsent, `${name}.record.json`);
+      let record: any;
+      try { record = JSON.parse(readFileSync(file, 'utf8')); } catch { /* told by its file name */ }
+      const title: unknown = record?.name;
+      const local = localProducts(record).filter((product) => isLocalMachine(product, settings.localMachineDirs));
+      return {
+        name, ref, mode, file,
+        ...(typeof title === 'string' && title && title !== name ? { title } : {}),
+        ...(local.length ? { local } : {}),
+      };
     });
     loginHeld = client.status();
   }

@@ -35,10 +35,13 @@ test('the lines: what the stream holds, the opened record, what is playing, the 
   assert.equal(openedLine({ opened: null }), ja('openedNone'));
   assert.equal(playingLine({ playing: { source: 'ada/walk:3', t: 1, duration: 12.34 } }), '再生中: ada/walk:3（12.3 秒）');
   assert.equal(playingLine({ playing: null }), null);
-  assert.deepEqual(unsentLines({ unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }] }), [{ name: 'walk', text: 'PS.com 未保存: walk' }]);
+  assert.deepEqual(unsentLines({ unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }] }), [{ name: 'walk', text: 'PS.com 未保存: walk', local: '' }]);
+  // 2026-12-23 (growth pending 39): a copy naming a robot only this computer has says which, and where it is kept
+  assert.deepEqual(unsentLines({ unsent: [{ name: 'mine', ref: 'mine', mode: 'new', local: ['myarm', 'tool'], file: '/u/mine.record.json' }] }),
+    [{ name: 'mine', text: 'PS.com 未保存: mine', local: '（手元のロボット myarm、tool を使うため、psbx push で上げてください）', file: '/u/mine.record.json' }]);
   // 2026-12-09: a kept copy is told by the name its person gave it, not only by the made catalog name
   assert.deepEqual(unsentLines({ unsent: [{ name: 'rec-r-1-abcdef', ref: 'rec-r-1-abcdef', mode: 'new', title: '東京駅 テスト' }] }),
-    [{ name: 'rec-r-1-abcdef', text: 'PS.com 未保存: 東京駅 テスト（rec-r-1-abcdef）' }]);
+    [{ name: 'rec-r-1-abcdef', text: 'PS.com 未保存: 東京駅 テスト（rec-r-1-abcdef）', local: '' }]);
   assert.deepEqual(unsentLines({}), []);
 });
 

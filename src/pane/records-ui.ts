@@ -1,7 +1,7 @@
 /**
  * 記録 ▾: what the stream holds (「流れている動きを記録中（n 件）」, 「記録を空にする」), which record a
  * save over writes (the opened one), the two saves, the export, and the copies kept while PS.com
- * could not be reached (red, with 「再送信する」, and 「取り除く」 on each).
+ * could not be reached (red, with 「再送信する」, and 「ダウンロード」 and 「取り除く」 on each).
  *
  * What to do on a hit (衝突時) is under 再生; the agent's frames are 「エージェントに映像を渡す」 on the bar
  * (agent-frames-ui.ts), and signing in is 「PS.com ログイン」 at the end of the bar. A record is opened here, or played by a
@@ -21,7 +21,8 @@ type Json = Record<string, any>;
 /** The hub's status (src/plugin/hub.ts Status), as the pane reads it. */
 export interface PaneStatus {
   login?: { signedIn: boolean; handle: string | null };
-  unsent?: { name: string; ref: string; mode: string; title?: string }[];
+  /** `local`: the robots only this computer has that a copy names; `file`: where it is kept (absent from an older hub). */
+  unsent?: { name: string; ref: string; mode: string; title?: string; local?: string[]; file?: string }[];
   playing?: { source: string; t: number; duration: number } | null;
   agentFrames?: boolean;
   /** While a ps frames node is deployed: how often and how large the picture may go to the flow (absent from an older hub). */
@@ -163,8 +164,29 @@ export function playingLine(status: PaneStatus | null): string | null {
   return word('playing', { source: named, d: Math.round(playing.duration * 10) / 10 });
 }
 
-export const unsentLines = (status: PaneStatus | null): { name: string; text: string }[] =>
-  (status?.unsent ?? []).map((u) => ({ name: u.name, text: u.title ? word('unsentTitled', { title: u.title, name: u.name }) : word('unsent', { name: u.name }) }));
+/**
+ * The red lines of the kept copies: a copy that names a robot only this computer has says so (it never
+ * goes to PS.com as it is: 「再送信する」 cannot send it), and `file` says where it is kept.
+ */
+export const unsentLines = (status: PaneStatus | null): { name: string; text: string; local: string; file?: string }[] =>
+  (status?.unsent ?? []).map((u) => ({
+    name: u.name,
+    text: u.title ? word('unsentTitled', { title: u.title, name: u.name }) : word('unsent', { name: u.name }),
+    local: Array.isArray(u.local) && u.local.length ? word('unsentLocal', { robots: u.local.join(word('nameSeparator')) }) : '',
+    ...(typeof u.file === 'string' ? { file: u.file } : {}),
+  }));
+
+/** Save a text as a file from the browser. */
+function saveFile(name: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
 export interface RecordsUi {
   setStatus(status: PaneStatus): void;
@@ -574,6 +596,18 @@ export function mountRecordsUi(opts: {
     for (const line of unsent) {
       const item = el('li', 'ps-error');
       item.dataset.unsent = line.name;
+      if (line.file) item.title = line.file;
+      // A copy can be taken out (2026-12-23, growth pending 39): a local robot's record goes up with psbx push
+      const downloadButton = buttonOf('downloadUnsent', 'ps-button ps-small');
+      downloadButton.addEventListener('click', async () => {
+        try {
+          const answer = await api.get(`unsent/record?name=${encodeURIComponent(line.name)}`);
+          saveFile(String(answer.file ?? `${line.name}.record.json`), JSON.stringify(answer.record, null, 1) + '\n', 'application/json');
+          say(word('downloadedUnsent', { name: line.name }));
+        } catch (e) {
+          fail(e);
+        }
+      });
       // A copy that will never go (another account's, a local robot's) can be taken away
       const removeButton = buttonOf('remove', 'ps-button ps-small');
       removeButton.addEventListener('click', async () => {
@@ -585,7 +619,7 @@ export function mountRecordsUi(opts: {
           fail(e);
         }
       });
-      item.append(line.text, ' ', removeButton);
+      item.append(line.text + line.local, ' ', downloadButton, ' ', removeButton);
       unsentList.append(item);
     }
     resendButton.hidden = unsent.length === 0;

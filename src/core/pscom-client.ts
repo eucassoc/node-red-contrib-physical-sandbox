@@ -101,8 +101,8 @@ export const CLIENT_WORDS = {
   /** A record is saved only under the signed-in handle (as psbx push). */
   notMine: { ja: '{ref} は {mine} の記録ではないため保存できません', en: '{ref} is not a record of {mine}, so it cannot be saved' },
   localMachine: {
-    ja: '手元のロボット {name} は PS.com にありません。psbx push でロボットを上げてから保存してください',
-    en: 'The robot {name} on this computer is not on PS.com. Upload it with psbx push, then save',
+    ja: '手元のロボット {name} は PS.com にないため、記録はこのパソコンに残しました。ダウンロードして psbx push に --machine-dir でロボットのフォルダを付けて上げると、ロボットも一緒に上がります',
+    en: 'The robot {name} on this computer is not on PS.com, so the record was kept here. Download it and upload it with psbx push and --machine-dir (the robot\'s folder): the robot goes up with it',
   },
   noHandle: { ja: 'PS.com でハンドルを決定してから保存してください', en: 'Choose a handle on PS.com, then save' },
   notARecord: { ja: '{ref} は記録ではありません', en: '{ref} is not a record' },

@@ -155,7 +155,7 @@ test('another refusal keeps that copy with a sentence and the round goes on', as
   assert.deepEqual(out.left.map((p) => p.name), ['a1', 'c1']);
   assert.deepEqual(out.notes, [
     'a1 を送れませんでした（記録の数が上限に達しています）',
-    'c1 を送れませんでした（手元のロボット so101 は PS.com にありません。psbx push でロボットを上げてから保存してください）',
+    'c1 を送れませんでした（手元のロボット so101 は PS.com にないため、記録はこのパソコンに残しました。ダウンロードして psbx push に --machine-dir でロボットのフォルダを付けて上げると、ロボットも一緒に上がります）',
   ]);
 });
 
@@ -264,7 +264,7 @@ test('save of a record naming a robot only this machine has answers local-machin
     const out = await save(dir, client.saveRecord.bind(client), record('r', 'myarm'), { ref: 'walk', mode: 'new', base: null });
     assert.deepEqual(out, {
       saved: false, unsent: 'walk', code: 'local-machine',
-      reason: '手元のロボット myarm は PS.com にありません。psbx push でロボットを上げてから保存してください',
+      reason: '手元のロボット myarm は PS.com にないため、記録はこのパソコンに残しました。ダウンロードして psbx push に --machine-dir でロボットのフォルダを付けて上げると、ロボットも一緒に上がります',
       reasonWords: filled(CLIENT_WORDS.localMachine, { name: 'myarm' }),
     });
     assert.equal(fake.calls.length, before);

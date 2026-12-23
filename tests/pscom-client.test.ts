@@ -207,7 +207,7 @@ test('a record naming a robot only this machine has is refused before any reques
     const err = await client.saveRecord('walk', local, 'new').catch((e) => e);
     assert.ok(err instanceof Refused);
     assert.equal(err.code, 'local-machine');
-    assert.equal(err.message, '手元のロボット myarm は PS.com にありません。psbx push でロボットを上げてから保存してください');
+    assert.equal(err.message, '手元のロボット myarm は PS.com にないため、記録はこのパソコンに残しました。ダウンロードして psbx push に --machine-dir でロボットのフォルダを付けて上げると、ロボットも一緒に上がります');
     assert.equal(fake.calls.length, before);
   } finally { await fake.stop(); }
 });

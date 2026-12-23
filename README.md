@@ -244,7 +244,8 @@ the state of a robot a stop holds is not sent), and what came into the pane from
 `ps out` (from a `function` node, MQTT and so on; `msg.from = "flow"`) and a state an agent plays
 (`msg.from = "agent"`). So whatever moves a robot in the pane comes out of `ps in`, and `msg.from` says what moved
 it. Sent on to a broker and back through `mqtt in` and `ps out`, they move the robots but are not recorded twice,
-and `ps in` does not send them again. Their site is the pane's (the site of the scene it shows);
+and `ps in` does not send them again. One that comes back changed (another position or joints with the same
+`at`, as a real robot answering might) is a state of its own: it is recorded and sent on. Their site is the pane's (the site of the scene it shows);
 `ps in` has no site setting. It sends only what belongs to the scene of its tab of the pane, while that tab is shown.
 
 The second output tells when two robots hit each other in the pane: `ps/<site>/<id>/event` with
@@ -341,7 +342,10 @@ physicalSandbox: {
 ```
 
 Each robot goes in its own folder under the configured folder (`--out` is the folder `bundle.json` is written into). `~` is your home folder, and other relative paths are taken from the user directory. A record that uses such a
-robot cannot be saved to PS.com (PS.com does not have the robot); it stays on this computer as "Not on PS.com".
+robot cannot be saved to PS.com (PS.com does not have the robot); it stays on this computer as "Not on PS.com", and
+its line names the robot. Press "Download" on the line to take the record out, then upload it with the robot through
+psbx: `psbx push <handle>/<name> <file> --machine-dir <folder>`, where the folder holds the robot's URDF folder
+(`<folder>/<robot>/`). The robot goes up privately with the record.
 
 ## PS.com: sign-in and saving
 
@@ -353,7 +357,8 @@ computer.
 If a save cannot reach PS.com (offline, signed out, PS.com failing), the record is kept in
 `<userDir>/physical-sandbox/unsent/` and the pane shows "Not on PS.com" with a button "Send again". It survives a restart of Node-RED. If the record you saved over was changed elsewhere meanwhile, your
 copy is saved as a new record and the pane says so. A copy that can never go (it uses a robot only this
-computer has, or belongs to another account) can be taken away with "Remove" on its line.
+computer has, or belongs to another account) can be taken away with "Remove" on its line. "Download" on a line saves
+that copy as a file, and hovering over the line shows where it is kept.
 
 ## Claude Desktop
 

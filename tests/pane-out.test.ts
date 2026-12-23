@@ -69,6 +69,53 @@ test('a state the hub\'s play gave out that comes back through a broker moves th
   hub.close();
 });
 
+test('an echo says what its state said: keys in another order are the same echo, not kept', async () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  hub.onPlayed((m) => heard.push(m));
+  hub.play(record);
+  await playOut(clock);
+  const recorded = hub.status().recorded;
+  // a broker and a JSON parse may give the keys back in another order
+  for (const m of heard) {
+    const reordered = Object.fromEntries(Object.entries(m.payload).reverse());
+    hub.push({ topic: m.topic, payload: JSON.stringify(reordered) }, 'mqtt');
+  }
+  assert.equal(hub.status().recorded, recorded, 'the echoes are not kept');
+  hub.close();
+});
+
+test('a state with the topic and at of a played one that says something else is no echo: it is kept (growth pending 34)', async () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  hub.onPlayed((m) => heard.push(m));
+  hub.play(record);
+  await playOut(clock);
+  const recorded = hub.status().recorded;
+  // a real robot answers with the at it was sent, from where it really stands
+  const last = heard.at(-1)!;
+  hub.push({ topic: last.topic, payload: { ...last.payload, position: [0.48, 0.01, 0] } }, 'mqtt');
+  assert.equal(hub.status().recorded, recorded + 1, 'the answer is kept');
+  const kept = hub.streamBuffer().filter((m) => m.topic === last.topic).at(-1)!;
+  assert.deepEqual(kept.payload.position, [0.48, 0.01, 0]);
+  hub.close();
+});
+
+test('a state onCame gave out that comes back changed is no echo: it is heard and kept', () => {
+  const { hub, clock } = setup();
+  const heard: any[] = [];
+  clock.advance(5000);
+  hub.onCame((m) => heard.push(m));
+  hub.push({ topic: 'ps/local/a/state', payload: { at: 100, position: [1, 0, 0] } }, 'mqtt');
+  const out = heard[0];
+  // a function on the way moves it 10 cm, with the at it came with
+  clock.advance(50);
+  hub.push({ topic: out.topic, payload: { ...out.payload, position: [1.1, 0, 0] } }, 'mqtt');
+  assert.equal(heard.length, 2, 'heard as a state of its own');
+  assert.equal(hub.status().recorded, 2, 'and kept');
+  hub.close();
+});
+
 test('onCame hears each state a ps out brings in, on the hub\'s clock and marked from: flow; a held one, another site\'s and an invalid one are not heard', async () => {
   const { hub, clock } = setup();
   const heard: any[] = [];

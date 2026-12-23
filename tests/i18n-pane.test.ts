@@ -130,7 +130,7 @@ async function render(language: string): Promise<string> {
     records.setStatus({
       recorded: 3, full: true, login: { signedIn: true, handle: 'ada' }, agentFrames: true, defaultSite: 'local',
       opened: { ref: 'ada/walk', version: '2', own: true, latest: '2' }, playing: { source: 'ada/walk:2', t: 1, duration: 4 },
-      unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }],
+      unsent: [{ name: 'walk', ref: 'ada/walk', mode: 'over' }, { name: 'mine', ref: 'mine', mode: 'new', local: ['myarm'], file: '/u/physical-sandbox/unsent/mine.record.json' }],
       collision: { mode: 'stopAll', pairs: [['arm-1', 'walk']], stopped: [{ name: 'arm-1', with: 'walk', kind: 'robot' }], paused: true, solid: [], stops: ['arm-1'] },
     } as any);
     const texts = [...doc.querySelectorAll('*')].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? ''));
@@ -146,7 +146,7 @@ async function render(language: string): Promise<string> {
 
 test('in Japanese the pane\'s panels show no English, in English no Japanese', async () => {
   // what stays the same in both: the product's own names, the shape of a ref and a colour's code (#ff8a3d)
-  const names = /#[0-9a-f]{6}\b|ps in|physical-sandbox\/so101|SO-101|PS\.com|Physical Sandbox|handle\/name|ada\/walk|ada\/arm|yard|local|walk|arm-1|arm|ada|Deploy|m\b/g;
+  const names = /#[0-9a-f]{6}\b|psbx push|myarm|mine|\/u\/physical-sandbox\/unsent\/mine\.record\.json|ps in|physical-sandbox\/so101|SO-101|PS\.com|Physical Sandbox|handle\/name|ada\/walk|ada\/arm|yard|local|walk|arm-1|arm|ada|Deploy|m\b/g;
   const ja = await render('ja');
   const en = await render('en');
   assert.ok(ja.length > 200 && en.length > 200, 'something was drawn');
